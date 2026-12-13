@@ -1,6 +1,7 @@
-// Your agents on the screen's edge: the main agent and five others (made-up names) in every state,
-// one of them idle (so not there), and the pointer over the one waiting for an OK, for its name.
-// Measures: who's drawn and in what state, the name inside the window, the characters on the edge,
+// Your agents on the screen's edge: Hope (the main agent) and his two helpers, Work and Your day,
+// each standing for its chats that have something going on (made-up names), one of them idle (so not
+// listed), and the pointer over Your day, which has a chat waiting for an OK, for its list.
+// Measures: who's drawn and in what state, the list inside the window, the characters on the edge,
 // and that nothing an agent said is on the page (only names and states).
 (async () => {
   const dm = window.__dm;
@@ -14,11 +15,11 @@
     waiting: {},
     threads: [
       t(1, "Main", "idle", { main: true }),
-      t(2, "Inbox sweep", "working"),
-      t(3, "Trip planner", "needs-you"),
-      t(4, "Weekly report", "done"),
-      t(5, "Photo cleanup", "failed"),
-      t(6, "Quiet one", "idle"),
+      t(2, "Inbox sweep", "working", { job: "day" }),
+      t(3, "Trip planner", "needs-you", { job: "day" }),
+      t(4, "Weekly report", "done", { job: "work" }),
+      t(5, "Photo cleanup", "failed", { job: "work" }),
+      t(6, "Quiet one", "idle", { job: "work" }),
     ],
   });
   await sleep(900);
