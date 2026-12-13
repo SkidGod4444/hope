@@ -3,6 +3,7 @@ import { CalendarClock, History, Search, Settings, ShieldCheck, Square, SquarePe
 import { agentName, call, errorText, get, isOwnAgent, markSeen, openThread, set, shownState, STATE_TEXT, toast, useStore, type AgentState, type Thread } from "./store";
 import { RefusalCard } from "./HopeAccount";
 import { MascotAvatar, type Dot } from "./parts";
+import { furOf } from "./jobs";
 import { plainPreview } from "./reply";
 import { Activity } from "./Activity";
 import { Fixes } from "./Fixes";
@@ -212,7 +213,7 @@ function AgentRow({ t, active, state }: { t: Thread; active: boolean; state: Age
       aria-current={active ? "page" : undefined}
       className={`mb-0.5 flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-left ${active ? "bg-white shadow-[0_1px_2px_rgba(0,0,0,.06)]" : "hover:bg-black/[.04]"}`}
     >
-      <MascotAvatar id={t.id} state={state} main={t.main} size={38} dot={DOT[state]} />
+      <MascotAvatar id={t.id} fur={furOf(t)} state={state} main={t.main} size={38} dot={DOT[state]} />
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
           <span className="truncate text-[14.5px] font-semibold">{t.title}</span>
@@ -240,7 +241,7 @@ function FiledRow({ t, active, state }: { t: Thread; active: boolean; state: Age
       aria-current={active ? "page" : undefined}
       className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] ${active ? "bg-white shadow-[0_1px_2px_rgba(0,0,0,.06)]" : "hover:bg-black/[.04]"}`}
     >
-      <MascotAvatar id={t.agent} state={state} size={20} dot={DOT[state]} />
+      <MascotAvatar id={t.agent} fur={furOf(t)} state={state} size={20} dot={DOT[state]} />
       <span className="truncate font-medium">{agentName(t.agent)}</span>
       <span className="ml-auto shrink-0 text-[12px] text-muted">{STATE_TEXT[state] || when(t.updatedAt)}</span>
     </button>

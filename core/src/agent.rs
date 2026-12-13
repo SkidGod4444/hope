@@ -534,6 +534,8 @@ pub async fn send(app: Arc<App>, thread_id: &str, text: &str, spoken: bool, orig
         t
     });
     let _ = app.db(|d| d.update_thread(&thread.id, title.as_deref(), Some(text)));
+    // Its job, until a tool says: a guess from its first words (job.rs).
+    app.job_guess(&thread.id, text);
     app.thread_changed(&thread.id);
     crate::history::save(&app, &thread.id);
     // The engine it runs on (a bot's own: claude, codex, anthropic-api…), for the app's log.

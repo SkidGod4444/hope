@@ -17,6 +17,7 @@ mod deepgram;
 mod hope_gate;
 mod hope_voice;
 mod history;
+mod job;
 mod mcp;
 mod policy;
 mod protocol;

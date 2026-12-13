@@ -1,11 +1,11 @@
-// Hope, for every agent: the same character (a fuzzy robot head under white headphones, a white face
-// plate, a knit sweater with its mark), in the agent's own fur colour, with a face drawn here that
-// changes with the agent's state. The main agent is Hope himself, in his own deep blue.
+// Hope, for every agent. There are three of him: blue Hope in headphones is the main agent, the one
+// you talk to; red Hope in a cap does work on your computer; cream Hope in a beanie looks after your
+// day. Every chat is drawn as the one whose job it has (jobs.ts says which), with a face drawn here
+// that changes with the agent's state.
 //
-// The head is a picture (rendered from Hope's 3D model, once per colour, with no eyes or mouth: the
-// files beside art.ts); the face is drawn over its plate, where the model's own eyes and mouth sit.
-// Which colour: the family the agent's kept Look already chose (look.colours.hue, palette.ts). The
-// Look itself is untouched, and nothing else of it is drawn but its tile, its blink and its glance.
+// The head is a picture (rendered from Hope's 3D model with no eyes or mouth: the files beside
+// art.ts); the face is drawn over its plate, where the model's own eyes and mouth sit. An agent's kept
+// Look is untouched: it gives the drawing its ids, its blink and its resting glance, nothing else.
 //
 // Pure, like mascot.ts: a Look and the pictures' addresses in, an SVG string out. No DOM, no imports
 // of pictures (art.ts hands them in), so the checks run it bare. Motion is mascot.css's and live.ts's:
@@ -18,37 +18,20 @@ import type { Look } from "./mascot";
 export { STATES };
 export type { AgentState };
 
-/** The pictures there are: Hope's own blue, and one per colour family (palette.ts HUES). */
-export const FURS = ["hope", "red", "orange", "yellow", "lime", "green", "mint", "sky", "blue", "periwinkle", "violet", "lilac", "hot-pink", "pink", "cream"] as const;
+/** The three Hopes, by fur: blue (headphones), red (a cap), cream (a beanie). */
+export const FURS = ["blue", "red", "cream"] as const;
 export type Fur = (typeof FURS)[number];
 /** Each picture's address, by fur (art.ts, from the bundler). */
 export type Art = Partial<Record<Fur, string>>;
 
-// A family's name is looked up here and never written into the markup.
-const FUR_OF: Record<string, Fur> = {
-  red: "red", orange: "orange", yellow: "yellow", lime: "lime", green: "green", mint: "mint", sky: "sky", blue: "blue",
-  periwinkle: "periwinkle", violet: "violet", lilac: "lilac", "hot pink": "hot-pink", pink: "pink", cream: "cream",
-};
-
-/** Which fur an agent wears: the main agent Hope's own, whatever its look; the others their look's
- * colour family (one this code doesn't know, from a newer Hope: one of today's, the same every time). */
-export function furOf(look: Pick<Look, "seed" | "colours">, main = false): Fur {
-  if (main) return "hope";
-  const hue: unknown = look.colours?.hue;
-  if (typeof hue === "string" && Object.prototype.hasOwnProperty.call(FUR_OF, hue)) return FUR_OF[hue];
-  return FURS[1 + (hash(`${look.seed}/fur`) % (FURS.length - 1))];
-}
-
 // ---- where things are on the picture ---------------------------------------------------------------
 // In hundredths of the (square) picture from its top left, as the 3D model measured them
-// (<colour>-noface.json beside each render; the same for every colour).
+// (<fur>-noface.json beside each render; the same for all three).
 export const PICTURE = {
   /** The face plate's front. */
   plate: [23.37, 36.03, 76.63, 67.08],
   /** The head's fur, without the headphones. */
   head: [13.17, 24.9, 86.83, 76.4],
-  /** Everything drawn: the headphones' cups to each side, the band on top, the sweater off the bottom. */
-  all: [5.5, 16.5, 94.5, 100],
   eyes: [{ x: 36.52, y: 49.53 }, { x: 63.48, y: 49.53 }],
   /** Half an eye's width and height. */
   eye: { rx: 3.5, ry: 4 },
@@ -56,8 +39,15 @@ export const PICTURE = {
   mouth: { x: 51.32, y: 52.09, hw: 5.26 },
 } as const;
 
-/** Hope's own blues (the character sheet's palette), for the main agent's tile and its shadow. */
-export const HOPE_BLUES = { tileTop: "#E8ECF6", tileBottom: "#A9BFF3", shade: "#12327A" } as const;
+/** What differs between the three: where each picture's paint ends (`all`: blue's headphones reach
+ * furthest sideways, cream's bobble furthest up; the sweater runs off the bottom of all three), and
+ * the tile each sits on in a list, with the shade its edge is drawn in. Blue's are Hope's own blues
+ * (his character sheet's palette). */
+export const HOPES: Record<Fur, { all: readonly [number, number, number, number]; tileTop: string; tileBottom: string; shade: string }> = {
+  blue: { all: [5.5, 16.4, 94.5, 100], tileTop: "#E8ECF6", tileBottom: "#A9BFF3", shade: "#12327A" },
+  red: { all: [14.6, 14.8, 85.4, 100], tileTop: "#FCEBE7", tileBottom: "#F2B3A8", shade: "#7E1D14" },
+  cream: { all: [14.6, 6.1, 85.4, 100], tileTop: "#F6F1E6", tileBottom: "#E0CBA2", shade: "#6B5635" },
+};
 
 const INK = "#0B0D18";
 const SHINE = "#FFFFFF";
@@ -68,26 +58,30 @@ const OH = "#C9532F";
 export type HopeOptions = {
   /** Pixels across (it is square). 24 and below draws the small face: bigger, bolder, no shine. */
   size?: number;
-  /** The main agent: Hope's own blue, and his blues on the tile. */
+  /** Which Hope (jobs.ts: the main agent is blue, the others their job's). Blue if not said. */
+  fur?: Fur;
+  /** The main agent (marked on the drawing; it looks straight out). */
   main?: boolean;
   /** On a rounded-square tile, head and shoulders, big, running off the bottom: for lists. */
   tile?: boolean;
   /** Read out by screen readers. */
   title?: string;
-  /** The pictures' addresses. A missing one: Hope's own; none at all: only the face is drawn. */
+  /** The pictures' addresses. Without its picture, only the face is drawn. */
   art?: Art;
 };
 
 /** Where the picture goes in the 48-unit box: `k` box units per picture unit, and its top left. */
-export function placeOf(tile: boolean, small: boolean) {
+export function placeOf(fur: Fur, tile: boolean, small: boolean) {
+  const top = HOPES[fur].all[1];
   if (!tile) {
-    // the crew: all of it, the headphones just inside the sides, the band's top just inside the top
-    const k = 0.53;
-    return { k, tx: 24 - 50 * k, ty: 1.2 - PICTURE.all[1] * k };
+    // the crew: all of it inside the box, the three heads the same size but for the tall beanie
+    const k = Math.min(0.53, 46.6 / (100 - top));
+    return { k, tx: 24 - 50 * k, ty: 0.8 - top * k };
   }
-  // a tile: the head fills it, the cups reach the sides, the sweater runs off the bottom
+  // a tile: the head fills it, the sweater runs off the bottom; a hat keeps its top inside
   const k = small ? 0.6 : 0.57;
-  return { k, tx: 24 - 50 * k, ty: (small ? 2.2 : 3) - PICTURE.all[1] * k };
+  const room = small ? 2.2 : 3;
+  return { k, tx: 24 - 50 * k, ty: Math.min(room - top * k, 43.6 - PICTURE.head[3] * k) };
 }
 
 // ---- the face, in picture units ---------------------------------------------------------------------
@@ -180,23 +174,18 @@ function mouthSvg(f: Face, small: boolean, id: string): string {
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const HEX = /^#[0-9A-Fa-f]{6}$/;
-const hex = (v: unknown, or: string) => (typeof v === "string" && HEX.test(v) ? v : or);
 
-/** Hope as this agent: from its Look (its colour family, tile, blink and glance), in this state. */
+/** Hope as this agent, in this state: the Hope of its job (`fur`), with its Look's blink and glance. */
 export function hopeSvg(look: Look, state: AgentState, opts: HopeOptions = {}): string {
   const size = opts.size ?? 48;
   const main = !!opts.main, tile = !!opts.tile;
   const small = size <= 24;
-  const fur = furOf(look, main);
-  const src = opts.art?.[fur] ?? opts.art?.hope ?? "";
-  const id = `hh${hash(`${look.seed}|${state}|${size}|${main}|${tile}`).toString(36)}`;
-  const place = placeOf(tile, small);
+  const fur: Fur = FURS.includes(opts.fur as Fur) ? (opts.fur as Fur) : "blue";
+  const src = opts.art?.[fur] ?? "";
+  const id = `hh${hash(`${look.seed}|${state}|${size}|${main}|${tile}|${fur}`).toString(36)}`;
+  const place = placeOf(fur, tile, small);
   const f = FACE[state];
-  const c = look.colours;
-  const tileTop = main ? HOPE_BLUES.tileTop : hex(c?.tileTop, HOPE_BLUES.tileTop);
-  const tileBottom = main ? HOPE_BLUES.tileBottom : hex(c?.tileBottom, HOPE_BLUES.tileBottom);
-  const shade = main ? HOPE_BLUES.shade : hex(c?.shade, HOPE_BLUES.shade);
+  const { tileTop, tileBottom, shade } = HOPES[fur];
   const bottom = tile ? 48 : place.ty + 100 * place.k; // the pivot of its hops: where it stands
 
   // Hope himself looks straight out, as on his sheet; the others rest a little off, each its own way.
@@ -214,7 +203,7 @@ export function hopeSvg(look: Look, state: AgentState, opts: HopeOptions = {}): 
     (tile
       ? `<clipPath id="${id}-t"><rect width="48" height="48" rx="11"/></clipPath>` +
         `<linearGradient id="${id}-tg" x1="0" y1="0" x2="0" y2="1"><stop offset="0.1" stop-color="${tileTop}"/><stop offset="1" stop-color="${tileBottom}"/></linearGradient>` +
-        // the white headphones on the tile's light top: a soft edge in the fur's own shade
+        // light things on the tile's light top (the headphones, the cap's brim): a soft edge in the fur's shade
         `<filter id="${id}-e" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="0.5" stdDeviation="${small ? 0.9 : 0.7}" flood-color="${shade}" flood-opacity="${small ? 0.7 : 0.55}"/></filter>`
       : // on its own (the crew): the sweater fades out under its mark instead of ending in a cut
         `<linearGradient id="${id}-f" gradientUnits="userSpaceOnUse" x1="0" y1="90" x2="0" y2="100"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>` +
@@ -234,7 +223,7 @@ export function hopeSvg(look: Look, state: AgentState, opts: HopeOptions = {}): 
   const label = esc(opts.title ?? "An agent");
   const blink = Number.isFinite(look.blink) ? look.blink : 0;
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="${size}" height="${size}" class="hm-mascot hm-hope" data-state="${state}"` +
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="${size}" height="${size}" class="hm-mascot hm-hope" data-state="${state}" data-fur="${fur}"` +
     `${tile ? ' data-tile=""' : ""}${main ? ' data-main=""' : ""} role="img" aria-label="${label}"` +
     ` style="--hm-oy:${r2(bottom)}px;--hm-blink:${r2(blink)}s">` +
     defs +

@@ -50,6 +50,11 @@ pub fn tools() -> Vec<Value> {
     if !available() {
         return Vec::new();
     }
+    all_tools()
+}
+
+/// Every tool there is here, available or not (job.rs checks each has a job or none).
+pub fn all_tools() -> Vec<Value> {
     let mut all = notes::tools();
     all.extend(mail::tools());
     all.extend(messages::tools());

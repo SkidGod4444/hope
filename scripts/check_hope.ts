@@ -1,14 +1,14 @@
-// Hope, drawn for every agent (ui/src/mascot/hope.ts): each colour family has its picture, the main
-// agent is always Hope's own blue, and every state, colour and size carries the parts the motion
-// needs (mascot.css, live.ts). Runs bare, with no window, DOM or bundler: the pictures' addresses are
-// handed in, which is itself a check.
+// Hope, drawn for every agent (ui/src/mascot/hope.ts): the three Hopes each have their picture, the
+// main agent is always the blue one and a chat its job's (ui/src/jobs.ts), and every state, Hope and
+// size carries the parts the motion needs (mascot.css, live.ts). Runs bare, with no window, DOM or
+// bundler: the pictures' addresses are handed in, which is itself a check.
 // `bun scripts/check_hope.ts`
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { faceIn, furOf, FURS, HOPE_BLUES, hopeSvg, PICTURE, placeOf, type Art, type Fur } from "../ui/src/mascot/hope";
+import { faceIn, FURS, HOPES, hopeSvg, PICTURE, placeOf, type Art, type Fur } from "../ui/src/mascot/hope";
 import { lookOf, STATES, type Look } from "../ui/src/mascot/mascot";
-import { HUES } from "../ui/src/mascot/palette";
+import { furOf, JOB_ORDER, JOBS, jobOf, otherJob } from "../ui/src/jobs";
 
 let failed = 0;
 const check = (name: string, got: unknown, want: unknown) => {
@@ -29,23 +29,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const dir = path.join(here, "..", "ui", "src", "mascot");
 const ART = Object.fromEntries(FURS.map((f) => [f, `./pictures/${f}.webp`])) as Required<Art>;
 
-// ---- a picture for every colour --------------------------------------------------------------------
-check("one fur for Hope and one for each colour family", FURS.length, HUES.length + 1);
-// an agent of each family (ids as the app might make them)
-const OF: Record<string, Look> = {};
-for (let i = 0; Object.keys(OF).length < HUES.length && i < 5000; i++) {
-  const l = lookOf(`agent-${i}`);
-  OF[l.colours.hue] ??= l;
-}
-check("every family turns up among agents", Object.keys(OF).length, HUES.length);
-every("every colour family has its own fur", HUES.map((h) => h[0]), (hue) => {
-  const fur = furOf(OF[hue]);
-  if (fur === "hope") return `${hue}: Hope's own blue`;
-  if (fur !== hue.replace(/ /g, "-")) return `${hue}: wears ${fur}`;
-  return null;
-});
-check("no two families share a fur", new Set(HUES.map((h) => furOf(OF[h[0]]))).size, HUES.length);
-every("every fur's picture is there: a WebP, bundled by art.ts", [...FURS], (fur) => {
+// ---- three Hopes, a picture each -------------------------------------------------------------------
+check("there are three Hopes", [...FURS], ["blue", "red", "cream"]);
+every("every Hope's picture is there: a WebP, bundled by art.ts", [...FURS], (fur) => {
   const file = path.join(dir, "hope", `${fur}.webp`);
   if (!fs.existsSync(file)) return `${fur}: no ui/src/mascot/hope/${fur}.webp`;
   const b = fs.readFileSync(file);
@@ -54,25 +40,22 @@ every("every fur's picture is there: a WebP, bundled by art.ts", [...FURS], (fur
   if (!fs.readFileSync(path.join(dir, "art.ts"), "utf8").includes(`from "./hope/${fur}.webp"`)) return `${fur}: art.ts doesn't bring it in`;
   return null;
 });
-check("no picture without a fur", fs.readdirSync(path.join(dir, "hope")).filter((f) => f.endsWith(".webp")).sort(), FURS.map((f) => `${f}.webp`).sort());
+check("no picture without a Hope", fs.readdirSync(path.join(dir, "hope")).filter((f) => f.endsWith(".webp")).sort(), FURS.map((f) => `${f}.webp`).sort());
 
-// ---- the main agent is Hope himself ----------------------------------------------------------------
-every("the main agent wears Hope's blue, whatever its look", HUES.map((h) => h[0]), (hue) => {
-  if (furOf(OF[hue], true) !== "hope") return `${hue}: ${furOf(OF[hue], true)}`;
-  const svg = hopeSvg(OF[hue], "idle", { main: true, tile: true, art: ART });
-  if (!svg.includes(`href="${ART.hope}"`)) return `${hue}: not Hope's picture`;
-  if (!svg.includes(HOPE_BLUES.tileTop) || !svg.includes(HOPE_BLUES.tileBottom)) return `${hue}: not Hope's blues on the tile`;
-  if (hue !== "blue" && (svg.includes(OF[hue].colours.tileTop) || svg.includes(OF[hue].colours.tileBottom))) return `${hue}: its own tile`;
-  if (!svg.includes('data-main=""')) return `${hue}: not marked main`;
-  return null;
-});
-check("the sprout is gone: Hope's own blue is the main agent's mark", hopeSvg(OF.red, "idle", { main: true, art: ART }).includes("hm-sprout"), false);
+// ---- which Hope a chat is (ui/src/jobs.ts) ---------------------------------------------------------
+check("two jobs, each its own Hope, neither the main agent's blue", [JOB_ORDER, JOB_ORDER.map((j) => JOBS[j].fur)], [["work", "day"], ["red", "cream"]]);
+check("a chat is its job's Hope; one with no job said is Work", [furOf({ job: "work" }), furOf({ job: "day" }), furOf({}), furOf({ job: "boss" })], ["red", "cream", "red", "red"]);
+check("the main agent is blue Hope, whatever its job", [furOf({ main: true }), furOf({ main: true, job: "day" }), furOf({ main: true, job: "work" })], ["blue", "blue", "blue"]);
+check("moving goes to the other job", [otherJob("work"), otherJob("day"), jobOf({ job: "day" }), jobOf({})], ["day", "work", "day", "work"]);
+check("each job has a name of its own to show", [new Set(JOB_ORDER.map((j) => JOBS[j].label)).size, JOB_ORDER.every((j) => JOBS[j].label.trim() && JOBS[j].about.trim())], [2, true]);
 {
-  const odd = { ...OF.red, colours: { ...OF.red.colours, hue: "teal" } } as unknown as Look; // a family from a newer Hope
-  const fur = furOf(odd);
-  check("a family this code doesn't know: one of today's furs, the same every time", [FURS.includes(fur) && fur !== "hope", furOf(odd)], [true, fur]);
-  check("a family's name never reaches the SVG", hopeSvg(odd, "idle", { art: ART }).includes("teal"), false);
+  // The names live in jobs.ts and nowhere else, so they can change in one place.
+  const src = path.join(here, "..", "ui", "src");
+  const files = fs.readdirSync(src, { recursive: true }).map(String).filter((f) => /\.(tsx?|css)$/.test(f) && f !== "jobs.ts");
+  const said = files.filter((f) => JOB_ORDER.some((j) => fs.readFileSync(path.join(src, f), "utf8").includes(`"${JOBS[j].label}"`) || fs.readFileSync(path.join(src, f), "utf8").includes(`>${JOBS[j].label}<`)));
+  check("a job's name is written only in jobs.ts", said, []);
 }
+const OF: Record<Fur, Look> = { blue: lookOf("the-main-agent"), red: lookOf("a-work-chat"), cream: lookOf("a-day-chat") };
 
 // ---- every state, colour and size: a sound SVG with every part the motion needs --------------------
 function svgProblem(svg: string): string | null {
@@ -96,13 +79,13 @@ function svgProblem(svg: string): string | null {
 }
 const idsOf = (svg: string) => [...svg.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
 
-type Who = { name: string; look: Look; main: boolean };
-const WHO: Who[] = [{ name: "main", look: OF.orange, main: true }, ...HUES.map((h) => ({ name: h[0] as string, look: OF[h[0]], main: false }))];
+type Who = { name: Fur; look: Look; main: boolean };
+const WHO: Who[] = FURS.map((fur) => ({ name: fur, look: OF[fur], main: fur === "blue" }));
 const SHOWN = [{ size: 48 }, { size: 38, tile: true }, { size: 34, tile: true }, { size: 30, tile: true }, { size: 20, tile: true }];
 const cases = WHO.flatMap((w) => STATES.flatMap((st) => SHOWN.map((v) => ({ w, st, v }))));
-every("every state, every colour (and the main agent), every size: sound, with every hook", cases, ({ w, st, v }) => {
+every("every state, every Hope, every size: sound, with every hook", cases, ({ w, st, v }) => {
   const at = `${w.name} ${st} ${JSON.stringify(v)}`;
-  const svg = hopeSvg(w.look, st, { ...v, main: w.main, art: ART });
+  const svg = hopeSvg(w.look, st, { ...v, main: w.main, fur: w.name, art: ART });
   const p = svgProblem(svg);
   if (p) return `${at}: ${p}`;
   if (!/^<svg [^>]*viewBox="0 0 48 48"/.test(svg)) return `${at}: not the 48-unit box mascot.css moves in`;
@@ -118,31 +101,33 @@ every("every state, every colour (and the main agent), every size: sound, with e
   if (gazes.length !== 2 || svg.split('class="hm-gaze"').length !== 3) return `${at}: the eyes and the mouth each need a bare hm-gaze`;
   if (!gazes.every((g) => +g[1] > 0 && +g[2] > 0)) return `${at}: a glance that goes nowhere`;
   if (!/<g class="hm-gaze"[^>]*><g class="hm-eyes">/.test(svg) || !/<g class="hm-gaze"[^>]*><g class="hm-mouth">/.test(svg)) return `${at}: a glance doesn't hold its part`;
-  const fur = w.main ? "hope" : (w.name.replace(/ /g, "-") as Fur);
-  if (svg.split("<image ").length !== 2 || !svg.includes(`href="${ART[fur]}"`)) return `${at}: not its fur's picture`;
+  if (svg.split("<image ").length !== 2 || !svg.includes(`href="${ART[w.name]}"`) || !svg.includes(`data-fur="${w.name}"`)) return `${at}: not its Hope's picture`;
   if (!v.tile && svg.includes("<filter")) return `${at}: a filter on the screen's edge`;
-  if (v.tile && !(svg.includes(w.main ? HOPE_BLUES.tileTop : w.look.colours.tileTop) && svg.includes("<clipPath"))) return `${at}: no tile`;
+  if (v.tile && !(svg.includes(HOPES[w.name].tileTop) && svg.includes(HOPES[w.name].tileBottom) && svg.includes("<clipPath"))) return `${at}: not its Hope's tile`;
   if (svg.length > 4000) return `${at}: ${svg.length} bytes`;
   return null;
 });
-check("the same agent, the same drawing", hopeSvg(OF.mint, "working", { art: ART }), hopeSvg(OF.mint, "working", { art: ART }));
+check("the same agent, the same drawing", hopeSvg(OF.red, "working", { fur: "red", art: ART }), hopeSvg(OF.red, "working", { fur: "red", art: ART }));
+check("no fur said: blue Hope", hopeSvg(OF.red, "idle", { art: ART }).includes(`href="${ART.blue}"`), true);
+check("a fur there isn't: blue Hope", hopeSvg(OF.red, "idle", { fur: "teal" as Fur, art: ART }).includes("teal"), false);
+check("a look's own colours are not drawn any more (three Hopes, three tiles)", Object.values(OF.red.colours).filter((c) => typeof c === "string" && c.startsWith("#")).some((c) => hopeSvg(OF.red, "idle", { fur: "red", tile: true, art: ART }).includes(c as string)), false);
 {
   // a list shows many at once: ids are per agent, state, size and place
-  const all = cases.map(({ w, st, v }) => idsOf(hopeSvg(w.look, st, { ...v, main: w.main, art: ART }))).flat();
+  const all = cases.map(({ w, st, v }) => idsOf(hopeSvg(w.look, st, { ...v, main: w.main, fur: w.name, art: ART }))).flat();
   check("on one page, no two drawings share an id", new Set(all).size, all.length);
-  const twice = [...idsOf(hopeSvg(OF.red, "done", { size: 48, art: ART })), ...idsOf(hopeSvg(OF.red, "done", { size: 38, tile: true, art: ART })), ...idsOf(hopeSvg(OF.red, "done", { size: 38, tile: true, main: true, art: ART }))];
-  check("…nor one agent on the edge, in the list and as the main agent", new Set(twice).size, twice.length);
+  // a chat that moves job, or becomes the main agent, while both drawings are on the page
+  const twice = [{ size: 48, fur: "red" }, { size: 38, tile: true, fur: "red" }, { size: 38, tile: true, fur: "cream" }, { size: 38, tile: true, main: true, fur: "blue" }].flatMap((v) => idsOf(hopeSvg(OF.red, "done", { ...(v as object), art: ART })));
+  check("…nor one agent on the edge, in the list, moved and as the main agent", new Set(twice).size, twice.length);
 }
 {
-  const svg = hopeSvg(OF.red, "idle", { title: `Bob's <b>"bot"</b> & co`, art: { ...ART, red: `x" onload="alert(1)` } });
+  const svg = hopeSvg(OF.red, "idle", { title: `Bob's <b>"bot"</b> & co`, fur: "red", art: { ...ART, red: `x" onload="alert(1)` } });
   check("a title is escaped", svg.includes('aria-label="Bob&#39;s &#60;b&#62;&#34;bot&#34;&#60;/b&#62; &#38; co"'), true);
   check("a picture's address can't break out of its attribute", [svg.includes('onload="'), svgProblem(svg)], [false, null]);
-  const bare = hopeSvg(OF.red, "idle", {});
+  const bare = hopeSvg(OF.red, "idle", { fur: "red" });
   check("with no pictures: still a face, and sound", [bare.includes("<image"), bare.includes('class="hm-eyes"'), svgProblem(bare)], [false, true, null]);
-  check("a missing picture: Hope's own", hopeSvg(OF.red, "idle", { art: { hope: ART.hope } }).includes(`href="${ART.hope}"`), true);
-  const broken = { ...OF.red, colours: { ...OF.red.colours, tileTop: `"><script>`, shade: "red" }, blink: NaN } as unknown as Look;
-  const drawn = hopeSvg(broken, "idle", { tile: true, art: ART });
-  check("a look's colours go in only as colours", [drawn.includes("script"), svgProblem(drawn)], [false, null]);
+  const broken = { ...OF.red, seed: `"><script>`, colours: { ...OF.red.colours, tileTop: `"><script>` }, gaze: { x: "<b>", y: NaN }, blink: NaN } as unknown as Look;
+  const drawn = hopeSvg(broken, "idle", { tile: true, fur: "cream", art: ART });
+  check("nothing of a look reaches the SVG as markup", [drawn.includes("script"), drawn.includes("<b>"), svgProblem(drawn)], [false, false, null]);
 }
 
 // ---- the face: Hope's own, on the plate ------------------------------------------------------------
@@ -150,7 +135,7 @@ check("happy is closed arches (live.ts doesn't blink them); the rest are open ey
 check("each state has its own mouth", new Set(STATES.map((st) => faceIn(st).mouth)).size, STATES.length);
 check("didn't finish: brows, smaller eyes, a frown", [faceIn("failed").brows, faceIn("failed").scale < 1, faceIn("failed").mouth], [true, true, "frown"]);
 every("the face stays on the plate, wherever it glances", cases, ({ w, st, v }) => {
-  const svg = hopeSvg(w.look, st, { ...v, main: w.main, art: ART });
+  const svg = hopeSvg(w.look, st, { ...v, main: w.main, fur: w.name, art: ART });
   const [x0, y0, x1, y1] = PICTURE.plate;
   const rest = svg.match(/class="hm-face" transform="translate\((-?[\d.]+) (-?[\d.]+)\)"/)!;
   const [tx, ty] = svg.match(/class="hm-gaze" data-tx="([\d.]+)" data-ty="([\d.]+)"/)!.slice(1).map(Number);
@@ -169,7 +154,7 @@ every("the face stays on the plate, wherever it glances", cases, ({ w, st, v }) 
   return null;
 });
 every("small (24 px and under): a bolder face with no shine", STATES.map((st) => st), (st) => {
-  const big = hopeSvg(OF.pink, st, { size: 38, tile: true, art: ART }), small = hopeSvg(OF.pink, st, { size: 20, tile: true, art: ART });
+  const big = hopeSvg(OF.cream, st, { size: 38, tile: true, fur: "cream", art: ART }), small = hopeSvg(OF.cream, st, { size: 20, tile: true, fur: "cream", art: ART });
   const widest = (s: string) => Math.max(0, ...[...s.matchAll(/stroke-width="([\d.]+)"/g)].map((m) => +m[1]));
   const eye = (s: string) => +(s.match(/<ellipse cx="[\d.]+" cy="[\d.]+" rx="([\d.]+)"/)?.[1] ?? 0);
   if (small.includes('fill="#FFFFFF"')) return `${st}: a shine at 20 px`;
@@ -179,17 +164,22 @@ every("small (24 px and under): a bolder face with no shine", STATES.map((st) =>
 });
 
 // ---- where it sits ---------------------------------------------------------------------------------
-{
+// `all` is where each picture's paint ends (measured from its alpha): hats reach higher than headphones.
+every("on the edge: all of each Hope is inside its 48 px, and stands on its bottom", [...FURS], (fur) => {
   // electron/crew-place.mjs gives a character 48 px and 8 px around it to hop in
-  const { k, tx, ty } = placeOf(false, false);
-  const [l, t, r] = PICTURE.all.map((v, i) => (i % 2 ? ty : tx) + v * k);
-  check("on the edge: the headphones and the band's top are inside its 48 px", [l >= 0, r <= 48, t >= 0, ty + 100 * k <= 48], [true, true, true, true]);
-  for (const small of [false, true]) {
-    const p = placeOf(true, small);
-    const head = PICTURE.head.map((v, i) => (i % 2 ? p.ty : p.tx) + v * p.k);
-    check(`on a${small ? " small" : ""} tile: the whole head shows, the sweater runs off the bottom`, [head[0] > 0, head[1] > 0, head[2] < 48, head[3] < 44, p.ty + 100 * p.k > 48], [true, true, true, true, true]);
-  }
-}
+  const { k, tx, ty } = placeOf(fur, false, false);
+  const [l, t, r] = HOPES[fur].all.map((v, i) => (i % 2 ? ty : tx) + v * k);
+  const bottom = ty + 100 * k;
+  return l >= 0 && r <= 48 && t >= 0 && bottom <= 48 && bottom > 45 ? null : `${fur}: ${[l, t, r, bottom].map((v) => v.toFixed(1))}`;
+});
+check("on the edge: the three heads are near enough one size", Math.min(...FURS.map((f) => placeOf(f, false, false).k)) / Math.max(...FURS.map((f) => placeOf(f, false, false).k)) > 0.9, true);
+every("on a tile: the whole head and what it wears on top show, the sweater runs off the bottom", FURS.flatMap((fur) => [false, true].map((small) => ({ fur, small }))), ({ fur, small }) => {
+  const p = placeOf(fur, true, small);
+  const head = PICTURE.head.map((v, i) => (i % 2 ? p.ty : p.tx) + v * p.k);
+  const top = p.ty + HOPES[fur].all[1] * p.k;
+  return head[0] > 0 && head[2] < 48 && head[3] < 44 && top >= -0.6 && p.ty + 100 * p.k > 48 ? null : `${fur}${small ? " small" : ""}: head ${head.map((v) => v.toFixed(1))}, top ${top.toFixed(1)}`;
+});
+every("the plate is clear of what each Hope wears", [...FURS], (fur) => (HOPES[fur].all[1] < PICTURE.head[1] && PICTURE.head[1] < PICTURE.plate[1] ? null : fur));
 
 console.log(failed ? `${failed} FAILED` : "ALL PASS");
 process.exit(failed ? 1 : 0);

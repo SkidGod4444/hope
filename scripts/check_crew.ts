@@ -1,9 +1,10 @@
 // The crew (your agents on the screen's edge): who's there, in what order, and where the window goes.
 // `bun scripts/check_crew.ts`
 (globalThis as any).window = { hope: { platform: "darwin", onEvent() {}, call: async () => ({}) } };
-const { crewOf } = await import("../ui/src/crew-list");
+const { crewOf, CREW_MAX } = await import("../ui/src/crew-list");
 const { lookOf } = await import("../ui/src/mascot/mascot");
-const { hopeSvg, furOf } = await import("../ui/src/mascot/hope");
+const { hopeSvg } = await import("../ui/src/mascot/hope");
+const { furOf, JOBS } = await import("../ui/src/jobs");
 const { placeCrew, slotAt, SIZE, REST, PAD, GAP, MORE, MAX, WIDE } = await import("../electron/crew-place.mjs");
 
 let failed = 0;
@@ -18,41 +19,43 @@ const agent = (id: string, state = "idle", extra: Record<string, unknown> = {}) 
   id, title: id.toUpperCase(), agent: "claude", cwd: "~", createdAt: ++made, updatedAt: 0, preview: "said something private",
   state, overall: state, ...extra,
 }) as any;
-const ids = (r: { shown: { id: string }[] }) => r.shown.map((m) => m.id);
+const day = (id: string, state = "idle", extra: Record<string, unknown> = {}) => agent(id, state, { job: "day", ...extra });
+const who = (r: { shown: { key: string }[] }) => r.shown.map((m) => m.key);
+const chats = (r: { shown: { key: string; chats: { id: string }[] }[] }, key: string) => r.shown.find((m) => m.key === key)?.chats.map((c) => c.id) ?? [];
 
-// Who's there.
-check("nobody yet: nobody", ids(crewOf([], {}, {})), []);
+// Who's there: Hope always, a helper while a chat of its job has something going on.
+check("nobody yet: nobody", who(crewOf([], {}, {})), []);
 const main = agent("main", "idle", { main: true });
-check("the main agent is always there", ids(crewOf([main, agent("a")], {}, {})), ["main"]);
-check("idle agents aren't", ids(crewOf([agent("a"), agent("b")], {}, {})), []);
-check("working, waiting, news: there", ids(crewOf([agent("w", "working"), agent("n", "needs-you"), agent("d", "done"), agent("f", "failed")], {}, {})), ["w", "n", "d", "f"]);
-check("a bot's chat never gets its own", ids(crewOf([agent("lead", "idle", { overall: "needs-you" }), agent("ops", "needs-you", { parent: "lead" })], {}, {})), ["lead"]);
+check("the main agent is always there", who(crewOf([main, agent("a")], {}, {})), ["main"]);
+check("idle chats bring no helper", who(crewOf([agent("a"), day("b")], {}, {})), []);
+check("a work chat working: the Work helper", who(crewOf([main, agent("w", "working")], {}, {})), ["main", "work"]);
+check("a day chat with news: the Your day helper", who(crewOf([main, day("d", "done")], {}, {})), ["main", "day"]);
+check("a chat with no job said (an older core): work", who(crewOf([agent("x", "failed", { job: undefined })], {}, {})), ["work"]);
+const full = crewOf([main, agent("w", "working"), day("n", "needs-you"), agent("d", "done"), day("f", "failed"), agent("idle")], {}, {});
+check("three at most: Hope, Work, Your day, always in that order", who(full), ["main", "work", "day"]);
+check("never more than fit", who(full).length <= CREW_MAX && CREW_MAX === MAX, true);
+check("a helper lists its chats, the most pressing first", [chats(full, "work"), chats(full, "day")], [["w", "d"], ["n", "f"]]);
+check("and shows the most pressing state among them", full.shown.map((m) => m.state), ["idle", "working", "needs-you"]);
+check("the main agent is never counted under a helper", crewOf([agent("main", "working", { main: true, job: "day" }), day("x", "done")], {}, {}).shown.map((m) => [m.key, m.chats.length]), [["main", 1], ["day", 1]]);
+check("the same state: the oldest chat first", chats(crewOf([agent("b", "working", { createdAt: 9 }), agent("a", "working", { createdAt: 2 })], {}, {}), "work"), ["a", "b"]);
+check("a bot's chat is never listed on its own", chats(crewOf([agent("lead", "idle", { overall: "needs-you" }), agent("ops", "needs-you", { parent: "lead" })], {}, {}), "work"), ["lead"]);
 check("its bot needs you: shown on it", crewOf([agent("lead", "idle", { overall: "needs-you" })], {}, {}).shown[0].state, "needs-you");
-check("a scheduled run never gets one", ids(crewOf([agent("run", "needs-you", { schedule: 3 })], {}, {})), []);
-check("a turn starting here shows at once", ids(crewOf([agent("x")], { x: true }, {})), ["x"]);
-check("a card here shows at once", crewOf([agent("x", "working")], { x: true }, { x: 1 }).shown[0].state, "needs-you");
-check("only the name and state: no words of its own", Object.keys(crewOf([agent("x", "done")], {}, {}).shown[0]).sort(), ["engine", "id", "main", "state", "title"]);
+check("a scheduled run brings no helper", who(crewOf([day("run", "needs-you", { schedule: 3 })], {}, {})), []);
+check("a turn starting here shows at once", who(crewOf([agent("x")], { x: true }, {})), ["work"]);
+check("a card here shows at once", crewOf([day("x", "working")], { x: true }, { x: 1 }).shown[0].state, "needs-you");
+check("moved to the other job: the other helper", who(crewOf([agent("x", "working", { job: "day", jobMoved: true })], {}, {})), ["day"]);
+{
+  const m = crewOf([agent("x", "done")], {}, {}).shown[0];
+  check("only names and states: no words of its own", [Object.keys(m).sort(), Object.keys(m.chats[0]).sort(), JSON.stringify(m).includes("private")], [["chats", "key", "main", "state", "title"], ["id", "state", "title"], false]);
+  check("a helper is named by its job", [m.title, crewOf([day("y", "done")], {}, {}).shown[0].title], [JOBS.work.label, JOBS.day.label]);
+}
 
-// Order: the main agent first, then as made (nobody jumps about when states change).
-const a = agent("a", "working"), b = agent("b", "done"), c = agent("c", "needs-you");
-check("main first, then oldest first", ids(crewOf([c, b, a, main], {}, {})), ["main", "a", "b", "c"]);
-check("a state change doesn't reorder", ids(crewOf([agent("a", "done", { createdAt: a.createdAt }), b, c, main], {}, {})), ["main", "a", "b", "c"]);
-
-// Too many: the most pressing stay, "+N" counts the rest.
-const many = ["w1", "w2", "w3", "d1", "n1", "f1"].map((id) => agent(id, id[0] === "w" ? "working" : id[0] === "d" ? "done" : id[0] === "n" ? "needs-you" : "failed"));
-const r = crewOf([main, ...many], {}, {}, 5);
-check("five at most, main included", r.shown.length, 5);
-check("needs you and failed always kept", ["n1", "f1"].every((id) => ids(r).includes(id)), true);
-check("the rest counted", r.more, 2);
-check("done goes before working", ids(r).includes("d1"), false);
-
-// Each character is Hope in its agent's own fur (ui/src/mascot/hope.ts; scripts/check_hope.ts checks
-// it whole), the colour its look chose (scripts/check_mascot.ts).
-const art = { hope: "hope.webp" };
-check("its Hope is the same every time", hopeSvg(lookOf("abc"), "working", { size: 48, art }), hopeSvg(lookOf("abc"), "working", { size: 48, art }));
-const furs = ["crew1", "crew2", "crew3", "crew4", "crew5"].map((id) => furOf(lookOf(id)));
-check("ids made one after another: not all one colour, and none Hope's own", [new Set(furs).size > 1, furs.includes("hope")], [true, false]);
-check("the main agent is Hope's own blue, and marked", [furOf(lookOf("abc"), true), hopeSvg(lookOf("abc"), "idle", { size: 48, main: true, art }).includes('data-main=""')], ["hope", true]);
+// Each character is one of the three Hopes (ui/src/mascot/hope.ts; scripts/check_hope.ts checks it whole).
+const art = { blue: "blue.webp", red: "red.webp", cream: "cream.webp" };
+check("its Hope is the same every time", hopeSvg(lookOf("abc"), "working", { size: 48, art, fur: "red" }), hopeSvg(lookOf("abc"), "working", { size: 48, art, fur: "red" }));
+check("the main agent is blue Hope, whatever its job says", [furOf({ main: true, job: "day" }), furOf({ job: "day" }), furOf({ job: "work" }), furOf({})], ["blue", JOBS.day.fur, JOBS.work.fur, JOBS.work.fur]);
+check("three Hopes, three furs", new Set(["blue", JOBS.day.fur, JOBS.work.fur]).size, 3);
+check("the main agent is marked", hopeSvg(lookOf("abc"), "idle", { size: 48, main: true, art, fur: "blue" }).includes('data-main=""'), true);
 
 // Where the window goes: on the work area's edge, only as big as the characters.
 const wa = { x: 0, y: 25, width: 1440, height: 875 };

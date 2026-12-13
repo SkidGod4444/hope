@@ -55,6 +55,18 @@ def still_running(unix_pattern):
 t = send("threads.create", agent="echo")["result"]
 tid = t["id"]
 
+# Each chat's job (core/src/job.rs): Hope's pick from its first words, then from the first tool it uses
+# that belongs to a job; the user's own move wins, for every window, and is kept.
+ok(t.get("job") == "work" and "jobMoved" not in t, "a new chat is Work until it says or does otherwise")
+tj = send("threads.create", agent="echo")["result"]["id"]
+job_of = lambda i: next(({"job": x.get("job"), "moved": x.get("jobMoved", False)} for x in send("threads.list")["result"] if x["id"] == i), None)
+send("threads.send", id=tj, text="what's on my calendar tomorrow")
+wait(lambda m: m.get("event") == "turn.ended" and m["threadId"] == tj)
+ok(job_of(tj) == {"job": "day", "moved": False}, "its first words say it's about your day")
+moved = send("threads.job", id=tj, job="work").get("result", {})
+ok(moved.get("job") == "work" and moved.get("jobMoved") is True, "the user moves it to Work")
+ok("error" in send("threads.job", id=tj, job="boss") and "error" in send("threads.job", id="no-such-chat", job="day"), "a job or a chat there isn't is refused")
+
 # Each chat's mascot (ui/src/mascot/saved.ts), kept with it: the first one drawn stays, and only for a
 # chat or bot that exists. The core keeps it whole; the windows check it before drawing it.
 look = {"v": 1, "seed": tid, "body": {"d": "M1 1Z"}}
@@ -338,6 +350,9 @@ here = os.path.dirname(os.path.abspath(__file__))
 r = subprocess.run(["node", os.path.join(here, "check_mdx.mjs"), hist], capture_output=True, text=True)
 ok(r.returncode == 0, "history files compile as MDX: " + (r.stdout.strip() or r.stderr.strip()[-300:]))
 ok(send("looks.list")["result"].get(tid) == look, "a kept mascot is still there after Hope restarts")
+ok(job_of(tj) == {"job": "work", "moved": True}, "a chat moved to another job is still there after Hope restarts")
+back = send("threads.job", id=tj).get("result", {})
+ok(back.get("job") == "day" and "jobMoved" not in back, "handed back: Hope's own pick again, kept too")
 send("looks.keep", id=t3, look={"v": 1, "seed": t3})
 send("threads.delete", id=t3)
 ok(not os.path.exists(os.path.join(hist, mine[0])), "deleting a chat deletes its history file")
