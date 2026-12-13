@@ -6,7 +6,6 @@
 // - assets/icon/hope.icns: macOS, on Apple's grid as drawn (macOS only: it needs iconutil).
 // - assets/icon/hope.ico: Windows, 16 to 256 px, cropped to the rounded square without the shadow.
 // - electron/assets/icon.png: the window icon on Windows and Linux (512 px), cropped the same way.
-// - ui/src/mascot.svg: the mark the app's own pages show (setup, a new chat), cropped the same way.
 // - electron/assets/tray*.png: the menu bar (tray) icons, idle and busy (see trayHead below).
 // scripts/package.mjs gives the .icns or .ico to the packaged app; electron/main.mjs uses the .png.
 import { execFileSync } from "node:child_process";
@@ -92,10 +91,6 @@ async function main() {
     return Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
   };
 
-  // The mark on the app's pages: the drawing itself (sharp at any size), cropped, without the header.
-  const page = crop(full).replace(/^<!--.*?-->\s*/s, "");
-  fs.writeFileSync(path.join(root, "ui", "src", "mascot.svg"), `<!-- Hope's mark on its pages: drawn by scripts/icon.mjs from assets/icon/hope.svg. -->\n${page}`);
-
   // The window icon.
   fs.writeFileSync(path.join(root, "electron", "assets", "icon.png"), await draw(square(512), 512));
 
@@ -141,6 +136,6 @@ async function main() {
     fs.rmSync(path.dirname(set), { recursive: true, force: true });
   } else console.log("icon: .icns left as it is (it needs macOS)");
 
-  console.log("icon: assets/icon/hope.ico, assets/icon/hope.icns, electron/assets/icon.png, ui/src/mascot.svg, electron/assets/tray*.png");
+  console.log("icon: assets/icon/hope.ico, assets/icon/hope.icns, electron/assets/icon.png, electron/assets/tray*.png");
   app.quit();
 }

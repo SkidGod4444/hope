@@ -3,11 +3,11 @@ import { Reply, Typing, TypingLine } from "./reply";
 import { useSmoothText, type StreamStats } from "./smooth";
 import { Check, ChevronDown, ShieldAlert, ShieldCheck, ShieldX, Trash2, Wrench } from "lucide-react";
 import { AGENT_LOOK, agentName, answer, call, errorText, toast, type Message } from "./store";
-import mascot from "./mascot.svg";
 import { botLook } from "./bots";
 import { drawHope } from "./mascot/art";
 import type { AgentState as MascotState, Fur } from "./mascot/hope";
 import { savedLook } from "./mascot/saved";
+import { lookOf } from "./mascot/mascot";
 import "./mascot/mascot.css";
 import { isSendKey } from "./ui";
 
@@ -162,9 +162,11 @@ export function TeachFix({ failure, detail, threadId }: { failure: string; detai
 
 const firstLine = (s?: string) => (s ?? "").split("\n").map((l) => l.trim()).find(Boolean)?.slice(0, 200) ?? "";
 
-/** Hope's own mark: the app's icon (the white kitten on its black tile), drawn by scripts/icon.mjs. */
+/** Hope's own mark on his pages (the bar, setup, a new agent): blue Hope in his headphones, the main
+ * agent's Hope (ui/src/mascot/hope.ts), on his tile and looking out. Grown from a fixed seed, never kept. */
 export function Mascot({ size = 40 }: { size?: number }) {
-  return <img src={mascot} width={size} height={size} alt="" draggable={false} className="shrink-0 select-none" />;
+  const svg = useMemo(() => drawHope(lookOf("hope"), "idle", { size, tile: true, main: true, fur: "blue" }), [size]);
+  return <span aria-hidden className="block shrink-0 select-none" style={{ width: size, height: size }} dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
 /** The dot on an agent's picture: what it's doing, if that's worth a look. */

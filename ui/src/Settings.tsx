@@ -34,7 +34,7 @@ const CREW = [
   ["off", "Off"],
 ] as const;
 
-/** Your agents as little characters on the screen's edge (electron/crew.mjs): which edge, or off. */
+/** Hope and his two helpers on the screen's edge (electron/crew.mjs): which edge, or off. */
 function CrewSettings() {
   const saved = useStore((s) => s.prefs.crew);
   const now = CREW.some(([k]) => k === saved) ? saved : "right";
@@ -45,8 +45,9 @@ function CrewSettings() {
         <Segmented label="Agents on the screen's edge" value={now} options={CREW} onChange={(value) => savePref("crew", value)} />
       </div>
       <p className="mt-1.5 text-[13px] text-muted">
-        Your main agent, and any other while it works, needs your OK or has news, as a little character at the side of your main screen. Point at one for
-        its name; click it to open it. Agents never see them in pictures of the screen; your own screen shares do.
+        Hope, your main agent, at the side of your main screen. Work and Your day join him while one of their chats works, needs your OK or has
+        news, each with how many chats it has. Point at one to see its chats; click it to open its chat, or Hope when it has several. Agents never see
+        them in pictures of the screen; your own screen shares do.
         {window.hope.platform === "linux"
           ? " Not under Wayland yet: there a window can't place itself at the screen's edge."
           : " They step aside for full-screen apps."}
