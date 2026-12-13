@@ -44,6 +44,20 @@ pub struct Thread {
     /// The main agent: the one the bar (⌥⌘) talks to.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub main: bool,
+    /// Its job as kept (job.rs): Hope's pick ("work" or "day"; none before its first message), whether
+    /// a tool fixed that pick, and the user's own choice, if they moved it.
+    #[serde(skip)]
+    pub job_pick: Option<String>,
+    #[serde(skip)]
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub job_firm: bool,
+    #[serde(skip)]
+    pub job_chosen: Option<String>,
+    /// Filled by `App::view`: the job it shows ("work" or "day": the user's choice, else Hope's pick;
+    /// a chat filed under another shows that one's), and whether the user moved it there.
+    pub job: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub job_moved: bool,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -178,6 +192,9 @@ fn thread_row(r: &Row) -> rusqlite::Result<Thread> {
         last: r.get(7)?,
         finished_at: r.get(8)?,
         seen_at: r.get(9)?,
+        job_pick: r.get(10)?,
+        job_firm: r.get(11)?,
+        job_chosen: r.get(12)?,
         ..Default::default()
     })
 }
@@ -194,7 +211,27 @@ fn message_row(r: &Row) -> rusqlite::Result<Message> {
     })
 }
 
-const THREAD_COLS: &str = "id, title, agent, cwd, created_at, updated_at, preview, last, finished_at, seen_at";
+const THREAD_COLS: &str = "id, title, agent, cwd, created_at, updated_at, preview, last, finished_at, seen_at, job_pick, job_firm, job_chosen";
+
+/// For chats from before jobs: the pick Hope would have made, from the first tool each used that
+/// belongs to a job, else from the words of its first message. A chat that said nothing yet is left
+/// to its first message.
+fn pick_jobs_from_history(conn: &Connection) -> rusqlite::Result<()> {
+    let ids: Vec<String> = conn.prepare("SELECT id FROM threads")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    for id in ids {
+        let rows: Vec<(String, String)> = conn
+            .prepare("SELECT role, text FROM messages WHERE thread_id = ?1 AND role IN ('user', 'tool') ORDER BY created_at, rowid")?
+            .query_map([&id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        // (a tool card's text is the tool's name: mcp.rs run_tool)
+        let used = rows.iter().filter(|(role, _)| role == "tool").find_map(|(_, name)| crate::job::of_tool(name));
+        let said = rows.iter().find(|(role, _)| role == "user").map(|(_, text)| crate::job::guess(text));
+        if let Some(job) = used.or(said) {
+            conn.execute("UPDATE threads SET job_pick = ?2, job_firm = ?3 WHERE id = ?1", params![id, job, used.is_some()])?;
+        }
+    }
+    Ok(())
+}
 
 impl Store {
     pub fn open(path: &Path) -> anyhow::Result<Self> {
@@ -211,6 +248,16 @@ impl Store {
                  ALTER TABLE threads ADD COLUMN finished_at INTEGER NOT NULL DEFAULT 0;
                  ALTER TABLE threads ADD COLUMN seen_at INTEGER NOT NULL DEFAULT 0;",
             )?;
+        }
+        // Each chat's job (job.rs): additive and nullable, so an older Hope opening this data reads and
+        // writes its chats as before. Chats from before get Hope's pick now, from what they did.
+        if !conn.prepare("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'job_pick'")?.exists([])? {
+            conn.execute_batch(
+                "ALTER TABLE threads ADD COLUMN job_pick TEXT;
+                 ALTER TABLE threads ADD COLUMN job_firm INTEGER NOT NULL DEFAULT 0;
+                 ALTER TABLE threads ADD COLUMN job_chosen TEXT;",
+            )?;
+            pick_jobs_from_history(&conn)?;
         }
         // A bot's model (working agents on the Claude API engine, 0.3): a bot there from before moves
         // to the first of api_agent::BOT_MODELS, off the main agent's.
@@ -282,6 +329,22 @@ impl Store {
     /// A new name; its place in the list stays.
     pub fn rename_thread(&self, id: &str, title: &str) -> rusqlite::Result<usize> {
         self.conn.execute("UPDATE threads SET title = ?2 WHERE id = ?1", params![id, title])
+    }
+
+    /// Hope's starting guess at a chat's job, if it has none yet. Whether it took.
+    pub fn job_guess(&self, id: &str, job: &str) -> rusqlite::Result<bool> {
+        Ok(self.conn.execute("UPDATE threads SET job_pick = ?2 WHERE id = ?1 AND job_pick IS NULL", params![id, job])? > 0)
+    }
+
+    /// The chat used a tool of this job: that fixes Hope's pick, unless a tool already did. Whether
+    /// it took.
+    pub fn job_used(&self, id: &str, job: &str) -> rusqlite::Result<bool> {
+        Ok(self.conn.execute("UPDATE threads SET job_pick = ?2, job_firm = 1 WHERE id = ?1 AND job_firm = 0", params![id, job])? > 0)
+    }
+
+    /// The user's own choice of job for a chat (None: back to Hope's pick). Whether there is such a chat.
+    pub fn job_choose(&self, id: &str, job: Option<&str>) -> rusqlite::Result<bool> {
+        Ok(self.conn.execute("UPDATE threads SET job_chosen = ?2 WHERE id = ?1", params![id, job])? > 0)
     }
 
     pub fn delete_thread(&self, id: &str) -> rusqlite::Result<()> {
@@ -719,6 +782,87 @@ mod tests {
         s.keep_look("bot-1", "{}").unwrap();
         s.bot_delete("bot-1").unwrap();
         assert!(s.looks().unwrap().is_empty());
+    }
+
+    #[test]
+    fn chats_from_before_jobs_get_hopes_pick_and_an_older_hope_can_still_use_the_data() {
+        // The threads table as it was before jobs (0.2.x, with states).
+        let dir = std::env::temp_dir().join(format!("hope-store-jobs-{}-{}", std::process::id(), now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("old.db");
+        let _ = std::fs::remove_file(&path);
+        let old_insert = "INSERT INTO threads(id, title, agent, cwd, created_at, updated_at, preview) VALUES (?1, ?1, 'echo', '/tmp', 1, 1, '')";
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE threads(
+                   id TEXT PRIMARY KEY, title TEXT NOT NULL, agent TEXT NOT NULL, cwd TEXT NOT NULL,
+                   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, preview TEXT NOT NULL DEFAULT '',
+                   last TEXT NOT NULL DEFAULT '', finished_at INTEGER NOT NULL DEFAULT 0, seen_at INTEGER NOT NULL DEFAULT 0);
+                 CREATE TABLE messages(
+                   id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL,
+                   meta TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL);",
+            )
+            .unwrap();
+            for id in ["coded", "mailed", "asked-day", "asked-work", "silent"] {
+                conn.execute(old_insert, [id]).unwrap();
+            }
+            let say = |id: &str, thread: &str, role: &str, text: &str, at: i64| {
+                conn.execute("INSERT INTO messages(id, thread_id, role, text, created_at) VALUES (?1, ?2, ?3, ?4, ?5)", params![id, thread, role, text, at]).unwrap();
+            };
+            // its words said "mail", its first job's tool said work: the tool wins
+            say("m1", "coded", "user", "mail me the build log", 1);
+            say("m2", "coded", "tool", "look_at_screen", 2);
+            say("m3", "coded", "tool", "run_command", 3);
+            say("m4", "coded", "tool", "search_mail", 4);
+            say("m5", "mailed", "user", "tidy up", 1);
+            say("m6", "mailed", "tool", "search_mail", 2);
+            say("m7", "asked-day", "user", "what's on my calendar", 1);
+            say("m8", "asked-work", "user", "rename these files", 1);
+        }
+        let picks = |s: &Store| -> Vec<(String, Option<String>, bool, Option<String>)> {
+            let mut all: Vec<_> = s.list_threads().unwrap().into_iter().map(|t| (t.id, t.job_pick, t.job_firm, t.job_chosen)).collect();
+            all.sort();
+            all
+        };
+        let s = Store::open(&path).unwrap();
+        let some = |j: &str| Some(j.to_string());
+        assert_eq!(
+            picks(&s),
+            vec![
+                ("asked-day".to_string(), some("day"), false, None),
+                ("asked-work".to_string(), some("work"), false, None),
+                ("coded".to_string(), some("work"), true, None),
+                ("mailed".to_string(), some("day"), true, None),
+                ("silent".to_string(), None, false, None),
+            ]
+        );
+        // a guess gives way to the first tool, once; a tool's pick to nothing; a guess never to a guess
+        assert!(!s.job_guess("asked-day", "work").unwrap());
+        assert!(s.job_guess("silent", "day").unwrap());
+        assert!(s.job_used("asked-day", "work").unwrap());
+        assert!(!s.job_used("asked-day", "day").unwrap());
+        assert!(!s.job_used("coded", "day").unwrap());
+        assert!(s.job_choose("coded", Some("day")).unwrap());
+        assert!(!s.job_choose("nobody", Some("day")).unwrap());
+        drop(s);
+        // An older Hope on the same data: its own insert and its own columns still work.
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute(old_insert, ["by-old-hope"]).unwrap();
+            let n: i64 = conn.query_row("SELECT count(*) FROM threads WHERE last = '' AND seen_at = 0", [], |r| r.get(0)).unwrap();
+            assert_eq!(n, 6);
+        }
+        // And back in this one: everything kept, nothing picked twice, the user's move still there.
+        let s = Store::open(&path).unwrap();
+        let now = picks(&s);
+        assert_eq!(now.len(), 6);
+        assert!(now.contains(&("by-old-hope".to_string(), None, false, None)));
+        assert!(now.contains(&("coded".to_string(), some("work"), true, some("day"))));
+        assert!(now.contains(&("asked-day".to_string(), some("work"), true, None)));
+        assert!(now.contains(&("silent".to_string(), some("day"), false, None)));
+        s.delete_thread("coded").unwrap();
+        assert_eq!(picks(&s).len(), 5);
     }
 
     #[test]

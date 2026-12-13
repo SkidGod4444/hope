@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, FolderOpen, FolderPlus, Monitor, RotateCcw, Square, Star, Trash2, Undo2 } from "lucide-react";
+import { ArrowUp, ChevronDown, FolderOpen, FolderPlus, Monitor, RotateCcw, Square, Star, Trash2, Undo2 } from "lucide-react";
 import { agentName, call, errorText, isOwnAgent, loadAgents, openThread, send, startChat, startFresh, toast, useStore, type Message, type Thread } from "./store";
 import { when } from "./format";
 import { AgentAvatar, ApprovalCard, MascotAvatar, AssistantBubble, Confirm, Mascot, TeachFix, ThinkingBubble, UserBubble, failureOf } from "./parts";
 import { useStickToBottom } from "./stick";
+import { furOf, jobOf, JOBS, otherJob, type Job } from "./jobs";
 import { isSendKey } from "./ui";
 
 function shortPath(p: string) {
@@ -184,6 +185,54 @@ function MakeMain({ id }: { id: string }) {
   );
 }
 
+/** Which helper the chat belongs to, and its menu: move it to the other one, or (once moved) let Hope
+ * pick again. Hope picks from what the chat does (core/src/job.rs); your move wins until you hand it back. */
+export function JobMenu({ id, job, moved }: { id: string; job: Job; moved: boolean }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => setOpen(false), [id]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => (document.removeEventListener("pointerdown", away), document.removeEventListener("keydown", esc));
+  }, [open]);
+  const move = (to: Job | null) => {
+    setOpen(false);
+    call("threads.job", { id, job: to }).catch((e) => toast(errorText(e)));
+  };
+  const other = otherJob(job);
+  const item = "block w-full rounded-lg px-2.5 py-1.5 text-left text-[13px] text-ink hover:bg-black/5";
+  return (
+    <span ref={box} className="no-drag relative mr-1.5 shrink-0">
+      <button
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={`${JOBS[job].about}. ${moved ? "You moved it here." : "Hope picked this from what the chat does."}`}
+        onClick={() => setOpen((o) => !o)}
+        className="inline-flex items-center gap-0.5 rounded-md bg-black/[.06] py-px pr-1 pl-1.5 text-[11.5px] font-medium text-ink/75 hover:bg-black/10 hover:text-ink"
+      >
+        {JOBS[job].label}
+        <ChevronDown size={12} aria-hidden />
+      </button>
+      {open && (
+        <span role="menu" aria-label="Move this chat" className="absolute top-full left-0 z-20 mt-1 block w-max min-w-[168px] rounded-xl border border-line bg-white p-1 shadow-[0_8px_24px_rgba(0,0,0,.14)]">
+          <button role="menuitem" className={item} onClick={() => move(other)}>
+            Move to {JOBS[other].label}
+          </button>
+          {moved && (
+            <button role="menuitem" className={item} onClick={() => move(null)}>
+              Let Hope pick
+            </button>
+          )}
+        </span>
+      )}
+    </span>
+  );
+}
+
 function FreshNote({ m }: { m: Message }) {
   return (
     <div role="separator" aria-label={m.text} className="my-2 flex items-center gap-3 text-[12px] text-muted">
@@ -217,12 +266,16 @@ export function ThreadView() {
   return (
     <>
       <header className="dm-top drag flex h-[56px] shrink-0 items-center gap-3 border-b border-line px-5">
-        <MascotAvatar id={thread.id} main={thread.main} size={30} />
+        <MascotAvatar id={thread.id} fur={furOf(thread)} main={thread.main} size={30} />
         <div className="min-w-0">
           <AgentName t={thread} />
-          <div className="truncate text-[12px] text-muted">
-            <Filed t={thread} />
-            {agentName(thread.agent)} · {shortPath(thread.cwd)}
+          {/* (the job's menu sits outside the line that cuts long text short, or it would be cut too) */}
+          <div className="flex min-w-0 items-center text-[12px] text-muted">
+            {isOwnAgent(thread) && !thread.main && <JobMenu id={id} job={jobOf(thread)} moved={!!thread.jobMoved} />}
+            <span className="truncate">
+              <Filed t={thread} />
+              {agentName(thread.agent)} · {shortPath(thread.cwd)}
+            </span>
           </div>
         </div>
         <div className="ml-auto flex items-center gap-1">

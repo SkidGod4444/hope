@@ -91,6 +91,8 @@ pub async fn run_tool(app: &Arc<App>, thread: &crate::store::Thread, name: &str,
     let kept = tools::recorded_args(name, args);
     let meta = json!({ "tool": name, "args": kept, "status": "running" });
     let card = app.add_message(&thread.id, "tool", name, meta).ok();
+    // What the chat does says which of Hope's helpers it is (job.rs).
+    app.job_used(&thread.id, name);
     let (text, is_error, image) = tools::call(app, thread, name, args).await;
     if let Some(card) = card {
         let output: String = text.chars().take(4000).collect();

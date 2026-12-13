@@ -566,6 +566,42 @@ impl App {
         }
     }
 
+    /// Hope's starting guess at a chat's job, from the words of its first message (job.rs). The
+    /// caller says the chat changed.
+    pub fn job_guess(&self, id: &str, text: &str) {
+        let _ = self.db(|d| d.job_guess(id, crate::job::guess(text)));
+    }
+
+    /// The chat is using this tool: the first one that belongs to a job fixes Hope's pick (job.rs).
+    pub fn job_used(&self, id: &str, tool: &str) {
+        let Some(job) = crate::job::of_tool(tool) else { return };
+        if self.db(|d| d.job_used(id, job)).unwrap_or(false) {
+            self.job_changed(id);
+        }
+    }
+
+    /// The user moves a chat to a job (None: Hope picks again). The chat as it shows now.
+    pub fn set_job(&self, id: &str, job: Option<&str>) -> anyhow::Result<Thread> {
+        if job.is_some_and(|j| !crate::job::valid(j)) {
+            bail!("no such job");
+        }
+        let t = self.db(|d| d.get_thread(id)).map_err(|_| anyhow::anyhow!("no such agent"))?;
+        if self.view(t.clone()).parent.is_some() {
+            bail!("this chat moves with the one it's filed under");
+        }
+        self.db(|d| d.job_choose(id, job))?;
+        self.job_changed(id);
+        Ok(self.view(t))
+    }
+
+    /// Says a chat's job changed: the chat, and those filed under it (they show its job).
+    fn job_changed(&self, id: &str) {
+        let Ok(all) = self.views() else { return };
+        for t in all.iter().filter(|t| t.id == id || t.parent.as_deref() == Some(id)) {
+            self.out.event("thread.updated", json!({ "thread": t }));
+        }
+    }
+
     /// One chat as the user sees it (`views` has the reasoning).
     pub fn view(&self, t: Thread) -> Thread {
         let id = t.id.clone();
@@ -594,6 +630,13 @@ impl App {
             t.parent = (root != t.id).then_some(root);
             t.schedule = if t.parent.is_none() { runs.get(&t.id).copied() } else { None };
             t.main = main.as_deref() == Some(t.id.as_str());
+        }
+        // Its job (job.rs): its own, or that of the chat it's filed under.
+        let jobs: HashMap<String, (&'static str, bool)> = all.iter().map(|t| (t.id.clone(), (crate::job::shown(t), t.job_chosen.is_some()))).collect();
+        for t in all.iter_mut() {
+            let (job, moved) = jobs.get(t.parent.as_deref().unwrap_or(&t.id)).copied().unwrap_or((crate::job::WORK, false));
+            t.job = job.to_string();
+            t.job_moved = moved;
         }
         let mut overall: HashMap<String, &'static str> = HashMap::new();
         for t in &all {

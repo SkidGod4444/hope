@@ -1,4 +1,5 @@
-/* Hope's mascots in motion (ui/src/mascot/mascot.ts draws them). The state is data-state on the
+/* Hope's mascots in motion (ui/src/mascot/hope.ts draws them: the three Hopes; mascot.ts drew the
+   ones before, with the same parts). The state is data-state on the
    svg; the parts are found by class. Each mascot carries its own pivot (--hm-oy, its body's bottom)
    and its own blink offset (--hm-blink), so a crew never blinks in step. Hops stay within 8 px. */
 

@@ -11,8 +11,8 @@ export const REST = 28; // the main agent while idle: small (and faded, Crew.tsx
 export const GAP = 8; // between characters
 export const PAD = 8; // room around them (a character bounces)
 export const MORE = 28; // the "+3" under them when there are more than fit
-export const MAX = 5; // characters shown at most
-export const WIDE = 260; // with a name beside one
+export const MAX = 3; // characters shown at most: Hope and his two helpers (ui/src/crew-list.ts)
+export const WIDE = 300; // with a name beside one (a helper: its chats' names and states)
 const EDGE = 4; // from the screen's edge
 const LOW = 0.58; // the column's middle, down the screen
 

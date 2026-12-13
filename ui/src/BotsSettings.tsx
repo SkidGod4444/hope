@@ -3,6 +3,7 @@ import { Pencil, Plus } from "lucide-react";
 import { agentName, call, errorText, loadAgents, toast, useStore } from "./store";
 import { BOT_MODELS, runsClaude, MAY, MAY_ACCOUNTS, MAY_NEW, mayText, modelText, useBots, type Bot } from "./bots";
 import { DeleteButton, MascotAvatar } from "./parts";
+import { JOBS } from "./jobs";
 
 type Draft = { id?: string; name: string; role: string; engine: string; may: string[]; model: string };
 
@@ -43,7 +44,8 @@ export function BotsSettings() {
             <Editor key={b.id} draft={draft} engines={engines} onChange={setDraft} onDone={() => setDraft(null)} />
           ) : (
             <div key={b.id} className="flex items-start gap-3 px-4 py-3">
-              <MascotAvatar id={b.id} size={34} />
+              {/* A bot is a worker you hand a task to: the Work Hope (blue is only ever the main agent). */}
+              <MascotAvatar id={b.id} fur={JOBS.work.fur} size={34} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[14.5px] font-medium text-ink">{b.name}</p>
                 <p className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-ink/70 select-text">{b.role}</p>

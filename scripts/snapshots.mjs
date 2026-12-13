@@ -491,15 +491,31 @@ for (const theme of ["light", "dark"])
       else note += ` ${want[0]} picked: ${res.before.body} → ${res.after.body}`;
     }
     if (name === "crew") {
-      // The main agent and the four that aren't idle, in order; a name beside the one under the
-      // pointer, inside the window; on the edge; nothing any of them said.
+      // Hope, then Work and Your day, each in its most pressing chat's state and counting the chats
+      // that aren't idle; the list beside the one under the pointer, inside the window; on the edge;
+      // nothing any of them said.
       let res = null;
       try {
         res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
       } catch {}
-      if (!res?.found || res.states.join() !== "idle,working,needs-you,done,failed" || !/Trip planner/.test(res.named) || !/Needs your OK/.test(res.named) || !res.nameInside || !res.onEdge || res.said)
+      const [hope, work, day] = res?.labels ?? [];
+      if (
+        !res?.found ||
+        res.states.join() !== "idle,failed,needs-you" ||
+        !/^Main \(main agent\)/.test(hope ?? "") ||
+        !/^Work: 2 chats\./.test(work ?? "") ||
+        !/^Your day: 2 chats\./.test(day ?? "") ||
+        res.labels.some((l) => /Quiet one/.test(l)) ||
+        !/Your day/.test(res.named) ||
+        !/Trip planner/.test(res.named) ||
+        !/Needs your OK/.test(res.named) ||
+        !/Inbox sweep/.test(res.named) ||
+        !res.nameInside ||
+        !res.onEdge ||
+        res.said
+      )
         problems.push(`${name} ${theme}: ${JSON.stringify(res)}`);
-      else note += " five characters, every state, the name inside the window, nothing they said";
+      else note += " Hope, Work and Your day, each its most pressing state and count, the idle chat left out, the list inside the window, nothing they said";
     }
     if (name === "caption-hover") {
       // Pointer over the card: Open in Agents and Close in the row under the words, none over the answer.

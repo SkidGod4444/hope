@@ -172,6 +172,8 @@ pub(crate) async fn handle(app: &Arc<App>, method: &str, p: &Value) -> anyhow::R
             app.move_engine(s(p, "id")?, s(p, "engine")?).await?;
             json!({ "ok": true })
         }
+        // Moves an agent to a job ("work" or "day"); with no `job`, Hope picks again (job.rs).
+        "threads.job" => json!(app.set_job(s(p, "id")?, p.get("job").and_then(Value::as_str))?),
         // The agent ⌥⌘ talks to; `id` makes another one it.
         "threads.main" => json!(app.main_agent(p.get("id").and_then(Value::as_str))?),
         "approvals.respond" => app.respond(s(p, "id")?, s(p, "decision")?)?,

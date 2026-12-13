@@ -1,7 +1,7 @@
-/* The crew (Crew.tsx): your agents as little characters on the screen's edge, over other apps. The
-   page is see-through; only the characters, a "+N" and the name beside the one under the pointer are
-   drawn. Each character is its agent's own mascot (ui/src/mascot: its shape, colour and face grown from
-   its id); the shadow keeps it readable on light and dark apps alike. */
+/* The crew (Crew.tsx): Hope and his two helpers as little characters on the screen's edge, over other
+   apps. The page is see-through; only the characters, a helper's count and the names beside the one
+   under the pointer are drawn. Each is one of the three Hopes (ui/src/mascot/hope.ts); the shadow
+   keeps it readable on light and dark apps alike. */
 html.crew, html.crew body { background: transparent; overflow: hidden; }
 .dm-crew { position: fixed; inset: 0; user-select: none; font: 500 13px/18px "Geist", ui-sans-serif, system-ui, sans-serif; }
 .dm-crew-col { position: absolute; top: 8px; display: flex; flex-direction: column; gap: 8px; }
@@ -44,22 +44,32 @@ html.crew, html.crew body { background: transparent; overflow: hidden; }
 .dm-crew-badge[data-state="done"] { background: #2f9e5b; }
 .dm-crew-badge[data-state="failed"] { background: #d4483d; }
 
-.dm-crew-more {
-  height: 28px; min-width: 36px; padding: 0 9px; border-radius: 9999px; border: 1px solid rgba(255, 255, 255, 0.16);
-  background: #1c1c1e; color: #f5f5f7; font: 600 12px/26px "Geist", ui-sans-serif, system-ui, sans-serif; cursor: pointer;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 3px 10px rgba(0, 0, 0, 0.3);
+/* How many chats a helper stands for: under it, on its inward side (the state's mark is above). */
+.dm-crew-count {
+  position: absolute; bottom: -3px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 9999px;
+  display: grid; place-items: center; font: 700 10.5px/1 "Geist", ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums;
+  background: #1c1c1e; color: #f5f5f7; pointer-events: none; box-shadow: 0 0 0 1.5px #fff, 0 1px 3px rgba(0, 0, 0, 0.4);
 }
-/* The name beside the character under the pointer (inward from the edge). */
+.dm-crew[data-edge="right"] .dm-crew-count { left: -3px; }
+.dm-crew[data-edge="left"] .dm-crew-count { right: -3px; }
+
+/* The name beside the character under the pointer (inward from the edge); Crew.tsx says how far down,
+   so a helper's list of chats stays inside the window. */
 .dm-crew-name {
-  position: absolute; top: 50%; transform: translateY(-50%); max-width: 180px; box-sizing: border-box;
+  position: absolute; max-width: 228px; box-sizing: border-box; /* crew-place.mjs WIDE, less the character */
   padding: 5px 11px; border-radius: 14px; background: #1c1c1e; color: #f5f5f7; border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 6px 18px rgba(0, 0, 0, 0.35); pointer-events: none; white-space: nowrap;
   animation: dm-crew-fade 0.15s ease-out both;
 }
-.dm-crew[data-edge="right"] .dm-crew-name { right: 58px; }
-.dm-crew[data-edge="left"] .dm-crew-name { left: 58px; }
+.dm-crew[data-edge="right"] .dm-crew-name { right: 66px; }
+.dm-crew[data-edge="left"] .dm-crew-name { left: 66px; }
 .dm-crew-name b { display: block; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .dm-crew-name span { display: block; color: rgba(245, 245, 247, 0.72); font-size: 12px; line-height: 16px; }
+/* A helper's chats: each one's name, then what it's doing. */
+.dm-crew-name[data-list] { padding: 6px 11px; min-width: 150px; }
+.dm-crew-name .dm-crew-chat { display: flex; gap: 8px; line-height: 17px; white-space: nowrap; }
+.dm-crew-name .dm-crew-chat em { font-style: normal; color: #f5f5f7; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dm-crew-name .dm-crew-chat[data-state="needs-you"], .dm-crew-name .dm-crew-chat[data-state="failed"] { color: #ffd9a0; }
 .dm-crew-name i { font-style: normal; margin-left: 6px; padding: 0 5px; border-radius: 9999px; background: rgba(255, 255, 255, 0.14); font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; }
 
 @keyframes dm-crew-in { from { transform: translateX(120%); opacity: 0; } to { transform: none; opacity: 1; } }

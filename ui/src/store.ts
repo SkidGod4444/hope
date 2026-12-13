@@ -25,6 +25,9 @@ export type Thread = {
   overall?: AgentState;
   /** The main agent: the one the bar (⌥⌘) talks to. */
   main?: boolean;
+  /** Which helper it belongs to (jobs.ts; the core picks: core/src/job.rs), and whether you moved it. */
+  job?: "work" | "day";
+  jobMoved?: boolean;
 };
 
 /** An agent the user started (not a handoff or a scheduled run). */
