@@ -6,7 +6,7 @@
 // - assets/icon/hope.icns: macOS, on Apple's grid as drawn (macOS only: it needs iconutil).
 // - assets/icon/hope.ico: Windows, 16 to 256 px, cropped to the rounded square without the shadow.
 // - electron/assets/icon.png: the window icon on Windows and Linux (512 px), cropped the same way.
-// - electron/assets/tray*.png: the menu bar (tray) icons, idle and busy (see trayHead below).
+// - electron/assets/tray*.png: the menu bar (tray) icons, idle and busy (see trayHead and trayTile below).
 // scripts/package.mjs gives the .icns or .ico to the packaged app; electron/main.mjs uses the .png.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -20,7 +20,7 @@ const dir = path.join(root, "assets", "icon");
 const read = (name) => fs.readFileSync(path.join(dir, name), "utf8");
 const full = read("hope.svg");
 const small = read("hope-small.svg");
-// The drawing for an image this many pixels wide: the simpler one at 32 px and below.
+// The drawing for an image this many pixels wide: the heavier, flatter one at 32 px and below.
 const mac = (px) => (px <= 32 ? small : full);
 // Windows and Linux icons fill their square: no shadow, the view cut to the rounded square and its rim.
 const crop = (svg) => {
@@ -31,29 +31,29 @@ const crop = (svg) => {
 const square = (px) => crop(mac(px));
 
 // The menu bar icons. macOS: template images (black and clear; macOS colours them to suit its bar),
-// the kitten's head (the icon's own shape: a wide round head, ears set apart) with its eyes and nose
-// cut out. Busy adds a dot at the top right, cut clear of the head. 36 units, drawn at 18 and 36 px.
+// the "H" from Hope's sweater: the logo's three round strokes with their ends as the logo has them,
+// spanning the width of the box (the H is about twice as wide as it is tall). The strokes are 24 for
+// the model's 18, which makes the bar two whole pixels at 18 px and still leaves a slit between the
+// slanted strokes. Busy adds a dot at the top right (on whole pixels at 18 px), with a gap cut
+// around it so that it never touches a stroke; the cut trims the tip of the right stroke by under a
+// pixel. 36 units, drawn at 18 and 36 px.
+const LOGO = "M-100 0H100M30-52L-40 52M68-52L-2 52";
 const trayHead = (busy) => {
-  const ear = (f) =>
-    `M${f(4.6)} 21.5 C${f(4.2)} 16 ${f(5.2)} 11 ${f(7.3)} 7.4 C${f(7.8)} 6.5 ${f(8.8)} 6.3 ${f(9.6)} 6.8 C${f(11.9)} 8.4 ${f(14)} 10.8 ${f(15.4)} 14 Z`;
-  const head =
-    "M2.6 29.2 C2 23.2 4.6 18 9.6 15.4 C12 14.1 14.9 13.5 18 13.5 C21.1 13.5 24 14.1 26.4 15.4 " +
-    "C31.4 18 34 23.2 33.4 29.2 C33.2 31.6 31.4 33 29 33 L7 33 C4.6 33 2.8 31.6 2.6 29.2 Z";
-  const holes =
-    '<ellipse cx="12.4" cy="24.2" rx="2.6" ry="3.05"/><ellipse cx="23.6" cy="24.2" rx="2.6" ry="3.05"/>' +
-    '<path d="M16.7 27.9 L19.3 27.9 L18 29.4 Z" stroke="#000" stroke-width=".9" stroke-linejoin="round"/>' +
-    (busy ? '<circle cx="31" cy="5.4" r="6.2"/>' : "");
+  const dot = (r) => `<circle cx="32" cy="4" r="${r}"/>`;
+  const h = `<path d="${LOGO}" transform="translate(18 18) scale(.16)" fill="none" stroke="#000" stroke-width="24" stroke-linecap="round"/>`;
   return (
     '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">' +
-    `<defs><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="36" height="36"><rect width="36" height="36" fill="#fff"/><g fill="#000">${holes}</g></mask></defs>` +
-    `<g mask="url(#m)"><path d="${head}"/><path d="${ear((x) => x)}"/><path d="${ear((x) => 36 - x)}"/></g>` +
-    (busy ? '<circle cx="31" cy="5.4" r="4.2"/>' : "") +
+    (busy
+      ? `<defs><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="36" height="36"><rect width="36" height="36" fill="#fff"/><g fill="#000">${dot(6)}</g></mask></defs>` +
+        `<g mask="url(#m)">${h}</g>${dot(4)}`
+      : h) +
     "</svg>"
   );
 };
 // Windows and Linux trays have no template images: they show the app's icon itself (its small
-// drawing, which reads on light and dark taskbars). Busy adds a white dot at the top right (the app
-// is black and white only).
+// drawing, the white H on the blue tile, which reads on light and dark taskbars). Busy adds a white
+// dot at the top right, ringed in Hope's navy so that it stands clear of the tile, of the H and of a
+// light taskbar.
 const trayTile = (busy) => {
   const tile = square(32).replace(/^<!--.*?-->\s*/s, "");
   if (!busy) return tile;
@@ -62,7 +62,7 @@ const trayTile = (busy) => {
   return (
     '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">' +
     inner +
-    '<circle cx="26.2" cy="5.8" r="5.4" fill="#ffffff" stroke="#060607" stroke-width="1.8"/></svg>'
+    '<circle cx="26.8" cy="5.2" r="4.2" fill="#ffffff" stroke="#12327A" stroke-width="1.8"/></svg>'
   );
 };
 
