@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import "./crew.css";
 import { crewOf, type Member } from "./crew-list";
-import { mascotSvg } from "./mascot/mascot";
+import { drawHope } from "./mascot/art";
 import { liveFace, type LiveFace } from "./mascot/live";
 import { savedLook } from "./mascot/saved";
 import "./mascot/mascot.css";
@@ -123,16 +123,16 @@ function glanceAt(shown: Member[], hover: string | null, i: number): number | nu
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const SHUT = [{ transform: "scaleY(1)" }, { transform: "scaleY(0.08)" }];
 
-/** One character: the agent's own mascot (ui/src/mascot, its look kept from the first time it was
- * drawn), with a live face (live.ts): glancing about as its state suggests, blinking, looking at the
- * pointer or at the crewmate under it. A new state blinks through: the old face shuts its eyes, the
- * new one opens them. The main agent wears a sprout with a glowing bud. */
+/** One character: Hope in the agent's own fur colour (ui/src/mascot/hope.ts; the colour is its look's,
+ * kept from the first time it was drawn), with a live face (live.ts): glancing about as its state
+ * suggests, blinking, looking at the pointer or at the crewmate under it. A new state blinks through:
+ * the old face shuts its eyes, the new one opens them. The main agent is Hope himself, in his own blue. */
 function Mate({ m, edge, glanceAt }: { m: Member; edge: Edge; glanceAt: number | null }) {
   const look = useMemo(() => savedLook(m.id), [m.id]);
   const [state, setState] = useState(m.state);
   const art = useRef<HTMLSpanElement>(null);
   const face = useRef<LiveFace | null>(null);
-  const svg = useMemo(() => mascotSvg(look, state, { size: 48, main: m.main }), [look, state, m.main]);
+  const svg = useMemo(() => drawHope(look, state, { size: 48, main: m.main }), [look, state, m.main]);
 
   useEffect(() => {
     if (m.state === state) return;

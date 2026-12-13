@@ -1,3 +1,7 @@
+// What the app shows is now Hope in the agent's colour (hope.ts), drawn from the Look made here: its
+// colour family, tile, blink and glance. The rest of a Look is still made, kept and checked as before,
+// and mascotSvg still draws it (the checks, and a way back).
+//
 // A mascot for every agent, grown from a seed (its id): a puffy body of its own shape and colour, a
 // retro face that changes with the agent's state. The same seed always gives the same mascot, so an
 // agent stays recognisable; a reroll is a new seed (`${id}:${n}`).

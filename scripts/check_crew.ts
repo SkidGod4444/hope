@@ -2,7 +2,8 @@
 // `bun scripts/check_crew.ts`
 (globalThis as any).window = { hope: { platform: "darwin", onEvent() {}, call: async () => ({}) } };
 const { crewOf } = await import("../ui/src/crew-list");
-const { mascotSvg, traitsOf } = await import("../ui/src/mascot/mascot");
+const { lookOf } = await import("../ui/src/mascot/mascot");
+const { hopeSvg, furOf } = await import("../ui/src/mascot/hope");
 const { placeCrew, slotAt, SIZE, REST, PAD, GAP, MORE, MAX, WIDE } = await import("../electron/crew-place.mjs");
 
 let failed = 0;
@@ -45,11 +46,13 @@ check("needs you and failed always kept", ["n1", "f1"].every((id) => ids(r).incl
 check("the rest counted", r.more, 2);
 check("done goes before working", ids(r).includes("d1"), false);
 
-// Each character is its agent's own mascot (ui/src/mascot; scripts/check_mascot.ts checks it whole).
-check("its mascot is the same every time", mascotSvg("abc", "working", { size: 48 }), mascotSvg("abc", "working", { size: 48 }));
-const looks = new Set(["crew1", "crew2", "crew3", "crew4", "crew5"].map((id) => { const t = traitsOf(id); return `${t.shape} ${t.colour}`; }));
-check("ids made one after another: five different mascots", looks.size, 5);
-check("the main agent wears its sprout", mascotSvg("abc", "idle", { size: 48, main: true }).includes("hm-sprout"), true);
+// Each character is Hope in its agent's own fur (ui/src/mascot/hope.ts; scripts/check_hope.ts checks
+// it whole), the colour its look chose (scripts/check_mascot.ts).
+const art = { hope: "hope.webp" };
+check("its Hope is the same every time", hopeSvg(lookOf("abc"), "working", { size: 48, art }), hopeSvg(lookOf("abc"), "working", { size: 48, art }));
+const furs = ["crew1", "crew2", "crew3", "crew4", "crew5"].map((id) => furOf(lookOf(id)));
+check("ids made one after another: not all one colour, and none Hope's own", [new Set(furs).size > 1, furs.includes("hope")], [true, false]);
+check("the main agent is Hope's own blue, and marked", [furOf(lookOf("abc"), true), hopeSvg(lookOf("abc"), "idle", { size: 48, main: true, art }).includes('data-main=""')], ["hope", true]);
 
 // Where the window goes: on the work area's edge, only as big as the characters.
 const wa = { x: 0, y: 25, width: 1440, height: 875 };

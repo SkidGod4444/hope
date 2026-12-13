@@ -5,7 +5,8 @@ import { Check, ChevronDown, ShieldAlert, ShieldCheck, ShieldX, Trash2, Wrench }
 import { AGENT_LOOK, agentName, answer, call, errorText, toast, type Message } from "./store";
 import mascot from "./mascot.svg";
 import { botLook } from "./bots";
-import { mascotSvg, type AgentState as MascotState } from "./mascot/mascot";
+import { drawHope } from "./mascot/art";
+import type { AgentState as MascotState } from "./mascot/hope";
 import { savedLook } from "./mascot/saved";
 import "./mascot/mascot.css";
 import { isSendKey } from "./ui";
@@ -175,9 +176,10 @@ const DOT_LOOK: Record<Dot, string> = {
   done: "bg-[#2f9e5b]",
 };
 
-/** An agent's (or a bot's) own mascot on its tile (ui/src/mascot), its face saying what it's doing. */
+/** An agent's (or a bot's) own Hope on its tile (ui/src/mascot/hope.ts: its own fur colour, the main
+ * agent Hope's blue), its face saying what it's doing. */
 export function MascotAvatar({ id, state = "idle", main, size = 36, dot }: { id: string; state?: MascotState; main?: boolean; size?: number; dot?: Dot }) {
-  const svg = useMemo(() => mascotSvg(savedLook(id), state, { size, tile: true, main }), [id, state, size, main]);
+  const svg = useMemo(() => drawHope(savedLook(id), state, { size, tile: true, main }), [id, state, size, main]);
   return (
     <span className="relative inline-block shrink-0" style={{ width: size, height: size }}>
       <span aria-hidden className="block" dangerouslySetInnerHTML={{ __html: svg }} />

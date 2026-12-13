@@ -1,7 +1,7 @@
 /* The crew (Crew.tsx): your agents as little characters on the screen's edge, over other apps. The
    page is see-through; only the characters, a "+N" and the name beside the one under the pointer are
-   drawn. Each character is its agent's own mascot (ui/src/mascot: its shape, colour and face grown from
-   its id); the shadow keeps it readable on light and dark apps alike. */
+   drawn. Each character is Hope in its agent's own fur colour (ui/src/mascot/hope.ts; the colour is the
+   one its id grew); the shadow keeps it readable on light and dark apps alike. */
 html.crew, html.crew body { background: transparent; overflow: hidden; }
 .dm-crew { position: fixed; inset: 0; user-select: none; font: 500 13px/18px "Geist", ui-sans-serif, system-ui, sans-serif; }
 .dm-crew-col { position: absolute; top: 8px; display: flex; flex-direction: column; gap: 8px; }
