@@ -119,9 +119,13 @@ export function Crew() {
  * helper's label, then each of its chats by name with what it's doing (the most pressing first, a few
  * at most). Kept inside the window, which is only as tall as the characters. */
 function Named({ m, at, of }: { m: Member; at: number; of: number }) {
-  const rows = m.main ? 0 : Math.min(m.chats.length, NAMED) + (m.chats.length > NAMED ? 1 : 0);
-  const height = m.main ? 46 : 12 + 20 + rows * 17;
   const tall = 2 * PAD + of * SIZE + (of - 1) * GAP; // the window (electron/crew-place.mjs)
+  // The rows there's room for: a few, fewer when a helper stands alone (no main agent yet). More chats
+  // than rows: the last row counts the rest, or with one row the most pressing chat stands for all.
+  const room = Math.max(1, Math.min(NAMED + 1, Math.floor((tall - 4 - 32) / 17)));
+  const names = m.main ? 0 : m.chats.length <= room ? m.chats.length : Math.max(1, room - 1);
+  const rest = m.main || room === 1 ? 0 : m.chats.length - names;
+  const height = m.main ? 46 : 32 + (names + (rest ? 1 : 0)) * 17;
   const middle = PAD + at * (SIZE + GAP) + SIZE / 2;
   const top = Math.max(2, Math.min(middle - height / 2, tall - height - 2));
   if (m.main)
@@ -140,13 +144,13 @@ function Named({ m, at, of }: { m: Member; at: number; of: number }) {
         {m.title}
         <i>{m.chats.length}</i>
       </b>
-      {m.chats.slice(0, NAMED).map((c) => (
+      {m.chats.slice(0, names).map((c) => (
         <span key={c.id} className="dm-crew-chat" data-state={c.state}>
           <em>{c.title}</em>
           {SAID[c.state]}
         </span>
       ))}
-      {m.chats.length > NAMED && <span className="dm-crew-chat">and {m.chats.length - NAMED} more</span>}
+      {rest > 0 && <span className="dm-crew-chat">and {rest} more</span>}
     </div>
   );
 }
