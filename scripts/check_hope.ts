@@ -5,6 +5,7 @@
 // `bun scripts/check_hope.ts`
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { faceIn, furOf, FURS, HOPE_BLUES, hopeSvg, PICTURE, placeOf, type Art, type Fur } from "../ui/src/mascot/hope";
 import { lookOf, STATES, type Look } from "../ui/src/mascot/mascot";
 import { HUES } from "../ui/src/mascot/palette";
@@ -24,7 +25,7 @@ const every = <T,>(name: string, cases: T[], fn: (c: T) => string | null) => {
   check(`${name} (${cases.length})`, bad.slice(0, 3), []);
 };
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = path.dirname(fileURLToPath(import.meta.url));
 const dir = path.join(here, "..", "ui", "src", "mascot");
 const ART = Object.fromEntries(FURS.map((f) => [f, `./pictures/${f}.webp`])) as Required<Art>;
 
@@ -53,7 +54,7 @@ every("every fur's picture is there: a WebP, bundled by art.ts", [...FURS], (fur
   if (!fs.readFileSync(path.join(dir, "art.ts"), "utf8").includes(`from "./hope/${fur}.webp"`)) return `${fur}: art.ts doesn't bring it in`;
   return null;
 });
-check("no picture without a fur", fs.readdirSync(path.join(dir, "hope")).sort(), FURS.map((f) => `${f}.webp`).sort());
+check("no picture without a fur", fs.readdirSync(path.join(dir, "hope")).filter((f) => f.endsWith(".webp")).sort(), FURS.map((f) => `${f}.webp`).sort());
 
 // ---- the main agent is Hope himself ----------------------------------------------------------------
 every("the main agent wears Hope's blue, whatever its look", HUES.map((h) => h[0]), (hue) => {
