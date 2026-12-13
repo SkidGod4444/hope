@@ -115,8 +115,8 @@ or keep it at `../codemax-cli/dist/codemax-darwin-x64`). An Apple Silicon Mac ch
 under Rosetta: the self-check above, with `x64` for `arm64`.
 
 The icon is drawn once from `assets/icon/hope.svg`: `bun run icon` makes the macOS `.icns`, the
-Windows `.ico`, the window icon Linux uses (`electron/assets/icon.png`) and the mark the app's pages
-show (`ui/src/mascot.svg`), and all four are kept in the repo.
+Windows `.ico` and the window icon Linux uses (`electron/assets/icon.png`), and all three are kept in
+the repo. The app's own pages show blue Hope instead (`Mascot` in `ui/src/parts.tsx`).
 
 ## Linux on ARM with GCC 12
 
