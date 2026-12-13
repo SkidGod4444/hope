@@ -1,4 +1,4 @@
-<img src="assets/icon/hope.svg" width="128" height="128" alt="Hope's icon: a white kitten on a black tile">
+<img src="assets/icon/hope.svg" width="128" height="128" alt="Hope's icon: the H from Hope's sweater, white on a blue tile">
 
 # Hope
 
