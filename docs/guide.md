@@ -95,15 +95,22 @@ screen's top corner and a notification says so.
 
 ## Agents on the screen's edge
 
-your main agent, and any other while it works, needs your OK or has news, as a little character at
-the side of your main screen (right by default; Settings › Look: **Left** or **Off**). Each has its
-own colour and shows what it's doing: it hops while working, bounces with a "!" when it needs you,
-smiles with a ✓ when done, droops when it didn't finish. With nothing going on, the main agent
-waits small and faded. Point at one for its name; click it to open it. Only its name (at first,
-your first words to it; rename it in Agents) and what it's doing show, never its answers. They
-step aside for full-screen apps (slides, videos, games) on macOS and Windows. Agents never see the
-characters in pictures of the screen, and clicks around them go to the app underneath. Your own
-screen shares and recordings do show them. Not under Wayland yet.
+Three Hopes wait at the side of your main screen (right by default; Settings › Look: **Left** or
+**Off**):
+
+- **Hope**, in blue headphones, is your main agent. With nothing going on he waits small and faded.
+- **Work**, in a cap, takes the chats that work on your computer: files, apps, code and commands.
+- **Your day**, in a beanie, takes your calendar, reminders, mail, messages and notes.
+
+Hope picks each chat's helper from what the chat does. To change it, open the chat's menu (the
+helper's name in its header) and pick **Move to …**, or **Let Hope pick** to give it back. A helper
+shows while one of its chats works, needs your OK or has news, with how many chats it has. It hops
+while working, bounces with a "!" when one needs you, smiles with a ✓ when done, and droops when one
+didn't finish. Point at one to see its chats by name; click it to open its chat, or the list of
+agents when it has several. Only names and what they're doing show, never answers. They step aside
+for full-screen apps (slides, videos, games) on macOS and Windows. Agents never see the Hopes in
+pictures of the screen, and clicks around them go to the app underneath. Your own screen shares and
+recordings do show them. Not under Wayland yet.
 
 ## Settings
 
