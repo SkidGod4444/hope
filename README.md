@@ -14,9 +14,9 @@ and every action goes through one gate that asks you first when it's risky.
 **[Download](https://github.com/SkidGod4444/hope/releases)** · [Guide](docs/guide.md) ·
 [Safety](docs/safety.md) · [Develop](docs/development.md) · [Tests](docs/testing.md)
 
-> **Status: beta.** 0.2.0 is a macOS beta (Apple Silicon and Intel). 0.1.0 is the latest full
-> release (macOS on Apple Silicon, Windows and Linux). Rows marked **Beta** in Permissions have so
-> far been tried only on test machines.
+> **Status:** 0.3.0 is the latest release, for macOS (Apple Silicon and Intel). Windows and Linux
+> stay on 0.1.0 for now. Rows marked **Beta** in Permissions have so far been tried only on test
+> machines.
 
 ## Contents
 
@@ -55,7 +55,7 @@ and every action goes through one gate that asks you first when it's risky.
 
 | | |
 |---|---|
-| **macOS** | 13 or later. Apple Silicon; Intel in the 0.2.0 beta. |
+| **macOS** | 13 or later. Apple Silicon or Intel. |
 | **Windows** | x64 (0.1.0). Not code-signed yet. |
 | **Linux** | x64 (0.1.0). X11; Wayland on GNOME with limits ([Linux](docs/guide.md#linux)). |
 | **An agent** | One coding agent installed and signed in (Claude Code, Codex, Cursor, OpenCode, Grok or Antigravity), or your own Anthropic or OpenAI API key, saved in Settings › AI. |
@@ -66,7 +66,7 @@ and every action goes through one gate that asks you first when it's risky.
 | System | Download | Install |
 |---|---|---|
 | macOS, Apple Silicon | `Hope-<version>-mac-arm64.zip` | Unzip, move `Hope.app` to Applications, open it. Signed and notarized by Apple. |
-| macOS, Intel | `Hope-<version>-mac-x64.zip` (0.2.0 beta) | The same. |
+| macOS, Intel | `Hope-<version>-mac-x64.zip` | The same. |
 | Windows, x64 | `Hope-<version>-windows-x64.zip` (0.1.0) | Unzip anywhere, run `Hope.exe`. If SmartScreen warns, click **More info**, then **Run anyway**. |
 | Linux, x64 | `Hope-<version>-linux-x64.tar.gz` (0.1.0) | `tar -xzf` it, then run `Hope-linux-x64/hope`. |
 
@@ -124,8 +124,9 @@ watching what you type.
 - **Agents & activity…** in the menu bar opens Agents: each conversation is an agent, with what it's
   doing (needs your OK, working, done), what it asked your bots under it, **Settings** (look, keys,
   AI, voice, updates) and **Permissions** (actions, accounts, bots, what's off limits).
-- Your agents as little characters on the screen's edge while they work, need you or have news
-  (Settings › Look; not under Wayland yet). Only names and states, never their answers.
+- Three Hopes on the screen's edge: Hope (your main agent), Work (files, apps, code) and Your day
+  (calendar, mail, notes), each with how many chats it has (Settings › Look; not under Wayland
+  yet). Only names and states, never their answers.
 - Light or dark: dark by default; Settings › Look, or menu bar › Theme.
 
 Every detail, including the keys' alternatives when another app uses ⌥⌘: [Using Hope](docs/guide.md).
