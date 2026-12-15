@@ -240,8 +240,9 @@ function hopeAccessForCore(requestId, use) {
 async function refreshHope() {
   if (!hopeAccount || !core) return null;
   const r = await hopeAccount.access(false);
-  // The server no longer knows this account: asked of Clerk too (signed out: Hope starts over).
-  if (r?.reason === "signed-out") gateCheck();
+  // The server no longer knows this account: asked of Clerk too. Noticed here, not at the sign-in
+  // window, so it ended on its own (Clerk's session lifetime): working agents may finish first.
+  if (r?.reason === "signed-out") gateCheck({ expired: true });
   tellWindows(r);
   call("hope.accessResult", r).catch(() => {});
   return r;
@@ -259,6 +260,7 @@ function accountChanged() {
 // keys, no menu bar icon; only the sign-in window. Closing it without signing in quits Hope, and
 // signing out later starts Hope over at it. Builds without sign-in start as they always did.
 /** "checking" (asking at launch) | "locked" (only the sign-in window is up) | "running" |
+ *  "holding" (the sign-in ended on its own: working agents finish, nothing new starts) |
  *  "quitting" (quitting or starting over). Test runs and builds with no sign-in start "running". */
 let gatePhase = "running";
 /** Waiting at the sign-in window at launch: lets the rest of startup go on. */
@@ -272,6 +274,11 @@ const wantsSignIn = (() => {
 })();
 /** Hope started in this process (so a sign-in after a sign-out starts it afresh). */
 let hopeStarted = false;
+/** Holding (the sign-in ended on its own): since when, and the look every 15 s until it ends. */
+let holdSince = 0;
+let holdTimer = null;
+/** Agents are working, or waiting for an OK (the menu bar's busy and waiting). */
+const agentsWorking = () => busy.size > 0 || [...waiting.values()].some((n) => n > 0);
 /** The last answer Clerk gave ("yes"/"no"), for a launch with Clerk out of reach. */
 const signedInFile = () => path.join(app.getPath("userData"), "account", "signed-in");
 function rememberSignedIn(v) {
@@ -337,6 +344,8 @@ function lockedMenu() {
  */
 function lockHope() {
   gatePhase = "locked";
+  clearInterval(holdTimer);
+  holdTimer = null;
   log("sign-in: signed out; Hope stops, only the sign-in window until someone signs in");
   stopAllApiAgents();
   stopAgents("signed out").finally(() => core?.stdin.end());
@@ -357,11 +366,22 @@ function lockHope() {
   account?.open?.();
 }
 
-/** The sign-in changed, or its window closed: what that means for Hope as a whole. */
-async function gateCheck() {
+/**
+ * The sign-in changed, or its window closed: what that means for Hope as a whole. `expired`:
+ * noticed in the background (the server's answer), not signed out at the sign-in window.
+ */
+async function gateCheck({ expired = false } = {}) {
   if (!hasSignIn || gatePhase === "quitting" || gatePhase === "checking") return;
   const signedIn = await gateAsk();
-  const next = afterAccountChange({ phase: gatePhase, signedIn, windowOpen: account.isOpen(), started: hopeStarted });
+  const next = afterAccountChange({
+    phase: gatePhase,
+    signedIn,
+    windowOpen: account.isOpen(),
+    started: hopeStarted,
+    expired,
+    busy: agentsWorking(),
+    heldMs: holdSince ? Date.now() - holdSince : 0,
+  });
   if (next === "start") {
     gatePhase = "running";
     hopeStarted = true;
@@ -375,6 +395,23 @@ async function gateCheck() {
     app.quit();
   } else if (next === "lock") {
     lockHope();
+  } else if (next === "hold") {
+    // Nothing new starts (Hope's server gate refuses it while signed out); agents already working
+    // finish, then Hope locks. Signing in again meanwhile carries on.
+    gatePhase = "holding";
+    holdSince = Date.now();
+    log("sign-in: ended on its own while agents work; they finish, then Hope locks");
+    notify("Sign in to Hope again", "Your sign-in ended. Agents already working will finish; nothing new starts until you sign in.", () => account.open());
+    account.open();
+    holdTimer = setInterval(() => gateCheck({ expired: true }), 15_000);
+  } else if (next === "resume") {
+    gatePhase = "running";
+    clearInterval(holdTimer);
+    holdTimer = null;
+    holdSince = 0;
+    log("sign-in: signed in again; Hope carries on");
+    account.close();
+    accountChanged();
   } else if (next === "restart") {
     gatePhase = "quitting";
     log("sign-in: signed in again; Hope starts afresh");
@@ -2978,7 +3015,7 @@ app.on("second-instance", (_e, argv) => {
   // Google's sign-in coming back (Windows, Linux): Clerk's own listener takes it (account.mjs).
   if (argv.some(isAccountLink)) return;
   // Nobody signed in yet: only the sign-in window, never the bar or the keys.
-  if (gatePhase === "locked") return account.open();
+  if (gatePhase === "locked" || gatePhase === "holding") return account.open();
   if (gatePhase !== "running") return;
   if (argv.includes("--stop")) return void stopAgents("the stop key");
   // Before the bar: it would take the keyboard, and the words would be refused (never into Hope).
@@ -3129,7 +3166,7 @@ app.whenReady().then(async () => {
 });
 // The Dock icon (there only while a window is open): a click brings that window forward.
 app.on("activate", () => {
-  if (gatePhase === "locked") return account.open();
+  if (gatePhase === "locked" || gatePhase === "holding") return account.open();
   if (gatePhase !== "running") return;
   // The bar only once startup has made it (setup, on a first launch, comes first).
   reopen([mainWin, setupWin], (o) => bar && showBar(o));

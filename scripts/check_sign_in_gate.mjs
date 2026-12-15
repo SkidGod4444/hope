@@ -3,7 +3,7 @@
 // window without signing in quits Hope; signing out locks Hope at once at the sign-in window.
 // Builds without sign-in (no Clerk key: self-built copies) start as they always did.
 //   node scripts/check_sign_in_gate.mjs
-import { afterAccountChange, gateSignedIn, launchGate } from "../electron/sign-in-gate.mjs";
+import { MAX_HOLD_MS, afterAccountChange, gateSignedIn, launchGate } from "../electron/sign-in-gate.mjs";
 
 let failed = 0;
 const ok = (cond, what) => {
@@ -49,6 +49,27 @@ for (const [phase, signedIn, windowOpen, started, want, what] of changes) {
   const got = afterAccountChange({ phase, signedIn, windowOpen, started });
   ok(got === want, `${what} (${got})`);
 }
+
+// A sign-in that ended on its own (noticed in the background, not signed out at the window): agents
+// already working finish first. Nothing new starts meanwhile (Hope's server gate refuses it).
+const H = MAX_HOLD_MS;
+const expiry = [
+  // [phase, signedIn, windowOpen, busy, heldMs, want, what]
+  ["running", false, false, true, 0, "hold", "the sign-in ended while agents work: hold, they finish"],
+  ["running", false, false, false, 0, "lock", "the sign-in ended, nothing working: lock at once"],
+  ["holding", false, true, true, 60_000, "wait", "holding, agents still working: keep waiting"],
+  ["holding", false, false, true, 60_000, "wait", "holding, the sign-in window closed: agents still finish (no quit)"],
+  ["holding", false, true, false, 60_000, "lock", "holding, the agents finished: lock"],
+  ["holding", false, true, true, H, "lock", "holding as long as it may: lock even with agents working"],
+  ["holding", true, true, true, 60_000, "resume", "signed in again while holding: carry on, nothing lost"],
+  ["holding", true, false, false, 60_000, "resume", "signed in again, the window closed: carry on"],
+];
+for (const [phase, signedIn, windowOpen, busy, heldMs, want, what] of expiry) {
+  const got = afterAccountChange({ phase, signedIn, windowOpen, started: true, expired: true, busy, heldMs });
+  ok(got === want, `${what} (${got})`);
+}
+ok(afterAccountChange({ phase: "running", signedIn: false, windowOpen: true, started: true, expired: false, busy: true }) === "lock", "signed out at the window with agents working: lock at once (your own choice)");
+ok(H === 60 * 60_000, "the longest hold: 60 minutes");
 
 // Signed in, for the gate: Clerk's answer when it can be reached (and kept), else the last one kept.
 // Offline after signing out must not open Hope (Clerk keeps its client token after a sign-out).

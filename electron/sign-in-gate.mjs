@@ -2,6 +2,9 @@
 // is signed in: no core, no bar, no keys, no menu bar icon, no window but the sign-in window.
 // Closing that window without signing in quits Hope; signing out locks Hope at once (everything
 // stops, only the sign-in window), and signing in again starts Hope afresh.
+// A sign-in that ends on its own (Clerk's session lifetime, noticed in the background) holds
+// instead: nothing new starts, agents already working finish (at most MAX_HOLD_MS), then Hope locks;
+// signing in again meanwhile carries on with nothing lost.
 // A build with a key whose sign-in can't run refuses to start (never open without sign-in).
 // Builds with no key (self-built copies) start as they always did.
 // Checked by scripts/check_sign_in_gate.mjs.
@@ -16,15 +19,21 @@ export function launchGate({ wantsSignIn, hasSignIn, signedIn }) {
   return signedIn ? "start" : "sign-in";
 }
 
+/** The longest an ended sign-in waits for working agents before Hope locks anyway. */
+export const MAX_HOLD_MS = 60 * 60_000;
+
 /**
  * After the sign-in changed or its window closed. `phase`: "checking" (asking at launch),
- * "locked" (waiting at the sign-in window), "running" (Hope started), or "quitting" (quitting or
- * starting over already). `started`: Hope ran in this process before (locked by a sign-out).
- * Returns "start" | "restart" | "wait" | "quit" | "lock" | "nothing".
+ * "locked" (waiting at the sign-in window), "running" (Hope started), "holding" (the sign-in ended
+ * on its own; agents finishing), or "quitting" (quitting or starting over already). `started`:
+ * Hope ran in this process before (locked by a sign-out). `expired`: noticed in the background, not
+ * signed out at the window. `busy`: agents are working. `heldMs`: how long it has been holding.
+ * Returns "start" | "restart" | "wait" | "quit" | "lock" | "hold" | "resume" | "nothing".
  */
-export function afterAccountChange({ phase, signedIn, windowOpen, started }) {
+export function afterAccountChange({ phase, signedIn, windowOpen, started, expired = false, busy = false, heldMs = 0 }) {
   if (phase === "locked") return signedIn ? (started ? "restart" : "start") : windowOpen ? "wait" : "quit";
-  if (phase === "running") return signedIn ? "nothing" : "lock";
+  if (phase === "running") return signedIn ? "nothing" : expired && busy ? "hold" : "lock";
+  if (phase === "holding") return signedIn ? "resume" : busy && heldMs < MAX_HOLD_MS ? "wait" : "lock";
   return "nothing";
 }
 

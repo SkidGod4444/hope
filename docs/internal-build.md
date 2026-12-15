@@ -40,6 +40,7 @@ Tick each line. Write down anything that differs, with the time (the server's lo
 - [ ] Quit and reopen Hope: it starts straight away, no sign-in window.
 - [ ] Settings › Account › sign out: within about 2 s everything of Hope stops (menu bar icon, bar, keys) and only the sign-in window is left, with no restart.
 - [ ] Sign in again there: the window closes and Hope starts afresh.
+- [ ] The sign-in ends on its own while an agent works (set Clerk's session lifetime to a few minutes to try it): a notice and the sign-in window; nothing new starts, the agent finishes, then Hope locks (at most 60 minutes). Signing in before then carries on with nothing lost.
 - [ ] Sign in with Google (packaged builds only).
 
 ### 2. No plan yet
