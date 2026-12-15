@@ -86,7 +86,7 @@ and it doesn't announce betas. Settings › Updates turns the check off.
 
 Hope has no main window. It lives in the menu bar (the tray on Windows and Linux); on macOS it
 shows in the Dock and ⌘-Tab only while its chats window or setup is open. A setup window asks once
-for what it needs. Reopen it from the menu bar: **Set up Hope…**.
+for what it needs. Reopen it from Settings › Shortcuts › **Open setup**.
 
 On macOS:
 
@@ -111,7 +111,7 @@ watching what you type.
 | **Ask** | Tap ⌥⌘ (both, then let go) | Ctrl+Alt+Space |
 | **Talk** | Hold ⌥⌘, or the bar's mic button | Hold the bar's mic button |
 | **Dictate** | Hold Right ⌥ alone, or ⌃ twice (tap, then hold) | Hold Right Ctrl alone, or Ctrl twice (Linux: X11; GNOME on Wayland has its own shortcut) |
-| **Last answer** | Menu bar › Show last answer, or ↑ in the empty bar | The same, in the tray menu |
+| **Last answer** | ↑ in the empty bar | The same |
 | **Settings** | ⌘, or menu bar › Settings… | Ctrl+, or tray › Settings… |
 
 - When a request needs work, the agent says what it's doing first, and the card reads that line
@@ -121,7 +121,7 @@ watching what you type.
 - Say something while an answer is still coming and it waits on the card as "Next: …".
 - ⌥⌘ talks to your **main agent**, one conversation until you press **Start fresh**; its OKs are
   for one step at a time.
-- **Agents & activity…** in the menu bar opens Agents: each conversation is an agent, with what it's
+- **Open Hope…** in the menu bar opens Agents: each conversation is an agent, with what it's
   doing (needs your OK, working, done), what it asked your bots under it, **Settings** (look, keys,
   AI, voice, updates) and **Permissions** (actions, accounts, bots, what's off limits).
 - Three Hopes on the screen's edge: Hope (your main agent), Work (files, apps, code) and Your day

@@ -28,6 +28,42 @@ function ThemeSettings() {
   );
 }
 
+const BAR_PLACES = [
+  ["bottom", "Bottom"],
+  ["top", "Top"],
+  ["pointer", "Pointer"],
+] as const;
+
+/** Where the bar opens (moved here from the menu bar menu). */
+function BarPlaceSettings() {
+  const saved = useStore((s) => s.prefs["bar.place"]);
+  const now = BAR_PLACES.some(([k]) => k === saved) ? saved : "bottom";
+  return (
+    <div className="rounded-2xl border border-line px-4 py-3.5">
+      <div className="flex items-center gap-4">
+        <span className="flex-1 text-[15px] font-medium">Bar position</span>
+        <Segmented label="Bar position" value={now} options={BAR_PLACES} onChange={(v: string) => savePref("bar.place", v)} />
+      </div>
+      <p className="mt-1.5 text-[13px] text-muted">Where the bar opens: the bottom or top of the screen, or next to the pointer.</p>
+    </div>
+  );
+}
+
+/** Setup again: the permissions checklist (moved here from the menu bar menu). */
+function SetupAgain() {
+  return (
+    <div className="flex items-center gap-4 rounded-2xl border border-line px-4 py-3.5">
+      <div className="flex-1">
+        <span className="text-[15px] font-medium">Setup</span>
+        <p className="mt-0.5 text-[13px] text-muted">Microphone, screen, notifications and folders.</p>
+      </div>
+      <button onClick={() => window.hope.setup.open()} className="h-8 rounded-full border border-line px-3.5 text-[13px] font-medium hover:bg-bubble">
+        Open setup
+      </button>
+    </div>
+  );
+}
+
 const CREW = [
   ["right", "Right"],
   ["left", "Left"],
@@ -98,9 +134,11 @@ export function SettingsPage() {
       <h2 className="mt-6 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Appearance</h2>
       <ThemeSettings />
       <CrewSettings />
+      <BarPlaceSettings />
       <h2 className="mt-8 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Shortcuts</h2>
       {window.hope.platform === "darwin" && <KeySettings />}
       <DictationSetting />
+      <SetupAgain />
       <h2 className="mt-8 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">AI</h2>
       <AiSettings />
       <h2 className="mt-8 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Voice</h2>

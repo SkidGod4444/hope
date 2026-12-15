@@ -72,6 +72,8 @@ interface Window {
       openSettings: (what: "mic" | "notifications" | "folders" | "screen") => void;
       fit: (height: number) => void;
       finish: (done: boolean) => Promise<void>;
+      /** Opens the setup window (from Settings). */
+      open: () => void;
     };
     bar: {
       resize: (height: number) => void;

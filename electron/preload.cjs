@@ -88,6 +88,7 @@ contextBridge.exposeInMainWorld("hope", {
     ask: (what) => ipcRenderer.invoke("setup:ask", what),
     openSettings: (what) => ipcRenderer.send("setup:settings", what),
     fit: (height) => ipcRenderer.send("setup:fit", height),
+    open: () => ipcRenderer.send("setup:open"),
     finish: (done) => ipcRenderer.invoke("setup:finish", done),
   },
   bar: {

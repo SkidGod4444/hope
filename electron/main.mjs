@@ -33,6 +33,7 @@ import { barWindowOptions, keepOpen, reopen } from "./bar-window.mjs";
 import { watchCore } from "./core-process.mjs";
 import { answersNow, needsSetup as needsSetupFor } from "./setup-needed.mjs";
 import { afterAccountChange, gateSignedIn, launchGate } from "./sign-in-gate.mjs";
+import { trayItems } from "./tray-menu.mjs";
 import { glassLook, lookMessage, overlayLook } from "./glass-look.mjs";
 import { checkApiAgent, startApiAgent, stopAllApiAgents, stopApiAgent } from "./api-agent.mjs";
 import { createVoiceStart } from "./voice-start.mjs";
@@ -238,6 +239,8 @@ function hopeAccessForCore(requestId, use) {
 }
 /** Looks again (never with `use`) and tells the core and the windows: at startup, every 5 minutes,
  *  when someone signs in or out, and while a billing page is open. */
+/** The account's plan as last heard, for the menu bar menu's top line. */
+let trayAccount = null;
 async function refreshHope() {
   if (!hopeAccount || !core) return null;
   const r = await hopeAccount.access(false);
@@ -246,6 +249,9 @@ async function refreshHope() {
   if (r?.reason === "signed-out") gateCheck({ expired: true });
   tellWindows(r);
   call("hope.accessResult", r).catch(() => {});
+  if (r?.access) trayAccount = r.access;
+  else if (r?.reason === "signed-out") trayAccount = null;
+  refreshTray();
   return r;
 }
 if (hopeAccount) setInterval(refreshHope, 5 * 60_000).unref?.();
@@ -628,6 +634,7 @@ ipcMain.handle("core:call", (e, method, params) => {
         if (params?.key === "look.theme") applyTheme();
         if (params?.key === "crew" || params?.key === "setup.done") applyCrew();
         if (params?.key === "updates.check") scheduleUpdateChecks(5_000);
+        if (params?.key === "bar.place" && bar && !bar.isDestroyed() && bar.isVisible() && barOpenedByUser) placeBar(barPlace());
         broadcast({ event: "prefs.updated", prefs: r.prefs });
         refreshTray();
       }
@@ -2507,6 +2514,11 @@ ipcMain.on("setup:settings", (e, what) => {
   shell.openExternal(SETTINGS_PANES[what]);
 });
 
+// Settings › Shortcuts › Setup (the menu bar menu used to have it).
+ipcMain.on("setup:open", (e) => {
+  if (fromOurPage(e)) openSetup();
+});
+
 ipcMain.on("setup:fit", (e, height) => {
   if (!fromSetup(e)) return;
   const h = Math.max(320, Math.min(860, Math.ceil(Number(height) || 0))); // up, so half a pixel never scrolls
@@ -2548,60 +2560,29 @@ function refreshTray() {
   tray.setImage(nativeImage.createFromPath(path.join(here, "assets", busy.size || need ? ICONS.busy : ICONS.idle)));
   if (isMac) tray.setTitle(need ? " Approval" : "");
   tray.setToolTip(need ? "Hope: needs approval" : busy.size ? "Hope: working…" : "Hope");
-  const agentItems = agents
-    .filter((a) => a.installed)
-    .map((a) => ({
-      label: a.name,
-      type: "radio",
-      checked: (prefs.agent ?? "claude") === a.id,
-      click: async () => {
-        await savePref("agent", a.id);
-        broadcast({ event: "prefs.updated", prefs });
-        refreshTray();
-      },
-    }));
+  // The menu (tray-menu.mjs): what Hope is doing, then the few things people come here for.
+  const clicks = {
+    restart: () => (app.relaunch(), app.exit(0)),
+    ask: () => showBar({ focus: true }),
+    approvals: () => showWaiting(),
+    stop: () => stopAgents("the tray"),
+    open: () => openMain("chat"),
+    settings: () => openMain("settings"),
+    update: () => shell.openExternal(`${RELEASES}/latest`),
+    quit: () => app.quit(),
+  };
+  const items = trayItems({
+    mac: isMac,
+    keys: isMac && chord ? keysLabel() : "",
+    plan: hopeAccount ? (trayAccount?.selected ?? null) : undefined,
+    topUp: trayAccount?.topUp,
+    need,
+    busy: busy.size,
+    newer: newerKnown() || null,
+    coreDown: !!coreGone,
+  });
   tray.setContextMenu(
-    Menu.buildFromTemplate([
-      ...(coreGone
-        ? [
-            { label: "Hope stopped working. Restart Hope", click: () => (app.relaunch(), app.exit(0)) },
-            { type: "separator" },
-          ]
-        : []),
-      isMac
-        ? { label: chord ? `Ask Hope        tap ${keysLabel()}` : "Ask Hope", click: () => showBar({ focus: true }) }
-        : hotkey
-          ? { label: "Ask Hope", accelerator: hotkey, registerAccelerator: false, click: () => showBar({ focus: true }) }
-          : { label: "Ask Hope (no hotkey: all choices taken)", click: () => showBar({ focus: true }) },
-      { label: isMac && chord ? `Talk                       hold ${keysLabel()}` : "Talk: hold the mic button in the bar", enabled: false },
-      ...dictation.hint(),
-      ...(voiceNote ? [{ label: voiceNote, enabled: false }] : []),
-      ...(need ? [{ label: `${need} awaiting approval`, click: () => showWaiting() }] : []),
-      { label: "Show last answer       ↑ in the bar", enabled: !!lastAsked, click: () => showLastAnswer() },
-      ...(busy.size
-        ? [{ label: busy.size > 1 ? `Stop all ${busy.size} agents` : "Stop the agent", click: () => stopAgents("the tray") }]
-        : []),
-      { type: "separator" },
-      { label: "Agents & activity…", click: () => openMain("chat") },
-      { label: "Permissions…", click: () => openMain("permissions") },
-      { label: "Settings…", accelerator: isMac ? "Command+," : undefined, click: () => openMain("settings") },
-      { label: "Set up Hope…", click: () => openSetup() },
-      {
-        label: "Bar position",
-        submenu: BAR_PLACES.map(([k, label]) => ({ label, type: "radio", checked: barPlace() === k, click: () => setBarPlace(k) })),
-      },
-      { label: "Theme", submenu: THEMES.map(([k, label]) => ({ label, type: "radio", checked: themeName() === k, click: () => setTheme(k) })) },
-      ...(isMac && chord
-        ? [{ label: "Shortcuts", submenu: [...KEYS.map(([k, label]) => ({ label, type: "radio", checked: keysName() === k, click: () => setKeys(k) })), ...dictation.menu()] }]
-        : isMac
-          ? []
-          : dictation.menu()),
-      // For new agents: the main agent keeps its engine and what it remembers (the bar's picker moves it).
-      { label: "Engine for new agents", submenu: agentItems.length ? agentItems : [{ label: "Looking for engines…", enabled: false }] },
-      { type: "separator" },
-      ...(newerKnown() ? [{ label: `Hope ${newerKnown()} is available…`, click: () => shell.openExternal(`${RELEASES}/latest`) }] : []),
-      { label: "Quit Hope", accelerator: isMac ? "Command+Q" : undefined, click: () => app.quit() },
-    ]),
+    Menu.buildFromTemplate(items.map(({ id, ...item }) => (id && clicks[id] ? { ...item, click: clicks[id] } : item))),
   );
 }
 

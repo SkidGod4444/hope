@@ -57,7 +57,7 @@ failed, **Teach a fix** under that answer saves what the agent should do next ti
 sits beside the pointer and follows it while Hope listens, works and reads
 the answer, never under the pointer and always on the screen. It holds still while a card waits
 for your OK and as soon as you move toward it, so you can scroll or click it. Point at it to keep
-it, close it or open the chat. **Show last answer** (menu bar, or ↑ in the empty bar) brings the
+it, close it or open the chat. ↑ in the empty bar brings the
 last one back.
 
 ## Ask again mid-answer
@@ -81,7 +81,7 @@ dark by default; **Light**, or **Match the system** (switches with your
 computer), in Settings › Look or menu bar › **Theme**. Every window follows at once: the bar, the
 answer card, setup and Agents.
 
-## Agents & activity…
+## Open Hope…
 
 in the menu bar opens Agents. Each conversation is an agent: its name (click it to rename it), the
 engine it runs on (Claude Code, Codex, your own key…) and where it works. The list says what each is
