@@ -59,22 +59,109 @@
     --dm-ask-line: rgba(255, 255, 255, 0.32);
   }
 }
-/* Floating windows on glass (or the system blur): the page paints its own solid fill over the glass
-   (`--dm-fill`; 90% still let terminal text show through), so nothing behind shows; the glass only
-   adds its lit edge. Secondary text is the main text colour at lower strength,
-   as on Apple's own glass: 64%, so it clears 5:1 on the fill and on a card (58% was 4.2 on a card). (The `white` token stays solid: it is also the text colour on dark buttons.) */
-html.floating[data-material="glass"], html.floating[data-material="vibrancy"] {
-  --dm-bubble: rgba(120, 120, 128, 0.16);
-  --dm-line: rgba(120, 120, 128, 0.22);
-  --dm-surface: rgba(255, 255, 255, 0.45);
-  --dm-fill: #f5f5f7;
-  --dm-muted: color-mix(in srgb, var(--dm-ink) 64%, transparent);
-  --dm-ask-card: rgba(120, 120, 128, 0.16);
-  --dm-ask-line: rgba(120, 120, 128, 0.4);
+/* ---------- Liquid glass (macOS) ----------
+   On macOS the windows sit on Apple's glass (or the system blur on older macOS), and the page paints
+   a frost over it: see-through like Control Center, the desktop softly blurred behind, words still
+   readable over anything. main tells each page its `frost` (electron/glass-look.mjs):
+     data-frost="clear"  see-through (the default on a Mac)
+     data-frost="solid"  macOS's "Reduce transparency": nothing shows through
+     (none)              Windows, Linux, snapshots: plain cards, none of this applies
+   One set of numbers, used by every window and control below. scripts/check_glass_look.mjs reads
+   the numbers between the glass: marks and proves main and secondary text keep 4.5:1 over the worst
+   backdrop (plain white behind the dark theme, plain black behind the light one), on the window and
+   on every panel. Change a number and run it.
+     --glass-paper          the frost's colour
+     --glass-frost          how solid the frost is on a window over Apple's glass (0 clear – 1 solid)
+     --glass-frost-pane     … on the pane you read chats in
+     --glass-frost-blur     … on a window over the older system blur (no tint under it)
+     --glass-frost-overlay  … on a small card over other apps (the answer beside the pointer)
+     --glass-muted          secondary text: the main text colour at this strength
+     --glass-panel          a card or field on the glass
+     --glass-control        a button or chip; -hover and -press its states
+     --glass-bubble         a quiet fill (your message, an icon's circle)
+     --glass-line           hairlines
+     --glass-rim            the lit edge of a piece of glass: light from above, a hairline round it
+     --glass-rim-strong     … of a primary button
+     --glass-shadow         the soft shadow under a raised piece (a menu, the message box)
+     --glass-shine          the light across a primary button
+     --glass-blur           what a raised piece does to the page under it */
+/* glass:light */
+html:is([data-frost="clear"], [data-frost="solid"]) {
+  --glass-paper: #f5f5f7;
+  --glass-frost: 0.8;
+  --glass-frost-pane: 0.92;
+  --glass-frost-blur: 0.92;
+  --glass-frost-overlay: 0.9;
+  --glass-muted: 0.8;
+  --glass-panel: rgba(255, 255, 255, 0.7);
+  --glass-control: rgba(255, 255, 255, 0.38);
+  --glass-control-hover: rgba(255, 255, 255, 0.62);
+  --glass-control-press: rgba(255, 255, 255, 0.26);
+  --glass-bubble: rgba(120, 120, 128, 0.14);
+  --glass-line: rgba(60, 60, 67, 0.16);
+  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 0 0 0.5px rgba(255, 255, 255, 0.5), 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.05);
+  --glass-rim-strong: inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 -1px 0 rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.2), 0 4px 12px rgba(0, 0, 0, 0.14);
+  --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
+  --glass-shine: linear-gradient(to bottom, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 55%);
+  --glass-blur: blur(24px) saturate(180%);
 }
-html.floating[data-material="glass"] .bg-white, html.floating[data-material="vibrancy"] .bg-white,
-html.floating[data-material="glass"] .bg-side, html.floating[data-material="vibrancy"] .bg-side {
-  background-color: var(--dm-surface);
+/* glass:end */
+@media (prefers-color-scheme: dark) {
+  /* glass:dark */
+  html:is([data-frost="clear"], [data-frost="solid"]) {
+    --glass-paper: #1c1c1e;
+    --glass-frost: 0.85;
+    --glass-frost-pane: 0.94;
+    --glass-frost-blur: 0.94;
+    --glass-frost-overlay: 0.9;
+    --glass-muted: 0.84;
+    --glass-panel: rgba(16, 16, 18, 0.5);
+    --glass-control: rgba(255, 255, 255, 0.07);
+    --glass-control-hover: rgba(255, 255, 255, 0.09);
+    --glass-control-press: rgba(0, 0, 0, 0.22);
+    --glass-bubble: rgba(120, 120, 128, 0.22);
+    --glass-line: rgba(255, 255, 255, 0.12);
+    --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 0 0 0.5px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.2);
+    --glass-rim-strong: inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 -1px 0 rgba(0, 0, 0, 0.14), 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 12px rgba(0, 0, 0, 0.25);
+    --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.2);
+    --glass-shine: linear-gradient(to bottom, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, 0.06));
+  }
+  /* glass:end */
+}
+/* The older system blur has no tint under the page: a stronger frost (the reading pane's is
+   already at least as strong; the check holds it to that). */
+html[data-material="vibrancy"][data-frost="clear"] { --glass-frost: var(--glass-frost-blur); }
+/* macOS's "Reduce transparency": solid, nothing behind shows; a raised piece blurs nothing. The
+   glass keeps its lit edges. main says so (data-frost="solid"); the media query is the same thing
+   asked of the browser, should a page miss main's word. */
+html[data-frost="solid"] {
+  --glass-frost: 1;
+  --glass-frost-pane: 1;
+  --glass-frost-overlay: 1;
+  --glass-blur: none;
+}
+@media (prefers-reduced-transparency: reduce) {
+  html[data-frost="clear"] {
+    --glass-frost: 1;
+    --glass-frost-pane: 1;
+    --glass-frost-overlay: 1;
+    --glass-blur: none;
+  }
+}
+/* The page's own colours, from the glass numbers. Secondary text is the main text colour at lower
+   strength, as on Apple's own glass. (The `white` token stays solid: it is also the text colour on
+   dark buttons.) */
+html:is([data-frost="clear"], [data-frost="solid"]) {
+  --dm-fill: color-mix(in srgb, var(--glass-paper) calc(var(--glass-frost) * 100%), transparent);
+  --dm-fill-pane: color-mix(in srgb, var(--glass-paper) calc(var(--glass-frost-pane) * 100%), transparent);
+  --dm-fill-overlay: color-mix(in srgb, var(--glass-paper) calc(var(--glass-frost-overlay) * 100%), transparent);
+  --dm-muted: color-mix(in srgb, var(--dm-ink) calc(var(--glass-muted) * 100%), transparent);
+  --dm-bubble: var(--glass-bubble);
+  --dm-line: var(--glass-line);
+  --dm-surface: var(--glass-panel);
+  --dm-side: var(--glass-panel);
+  --dm-ask-card: var(--glass-bubble);
+  --dm-ask-line: color-mix(in srgb, var(--dm-ink) 40%, transparent);
 }
 
 /* Floating windows without glass (Windows, Linux): the same colour as the Mac's fill, drawn solid, so
@@ -92,12 +179,11 @@ html.floating[data-material="none"] .bg-white, html.floating[data-material="none
   background-color: var(--dm-surface);
 }
 @media (prefers-color-scheme: dark) {
-  html.floating[data-material] {
+  html.floating[data-material="none"] {
     --dm-bubble: rgba(120, 120, 128, 0.24);
     --dm-line: rgba(255, 255, 255, 0.1);
     --dm-surface: rgba(255, 255, 255, 0.06);
     --dm-glass: #1c1c1e;
-    --dm-fill: #1c1c1e;
   }
 }
 /* The fill over the glass: the bar's card, the setup window, the chats window's sidebar. */
@@ -167,6 +253,13 @@ html.caption, html.caption body { background: transparent; overflow: hidden; }
   background: var(--dm-glass); border: 1px solid var(--dm-line); border-radius: 20px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32), 0 1px 3px rgba(0, 0, 0, 0.2); transition: opacity 0.3s ease;
 }
+/* On a Mac the card is a piece of glass too: a lit edge and a strong frost. Its window is larger
+   than the card and sits over other apps, where the page can't blur what's behind (only Apple's
+   glass can, and that fills a whole window), so the frost is strong and nothing is blurred. */
+html.caption:is([data-frost="clear"], [data-frost="solid"]) .dm-caption {
+  background: var(--dm-fill-overlay); border-color: transparent;
+  box-shadow: var(--glass-rim), 0 12px 32px rgba(0, 0, 0, 0.32), 0 1px 3px rgba(0, 0, 0, 0.2);
+}
 /* A long answer scrolls (it stays on its newest line) without a scrollbar: Windows and Linux bars
    would take 10 px of its width, macOS's float, so it would wrap differently on each. */
 .dm-caption-scroll { scrollbar-width: none; }
@@ -187,14 +280,12 @@ html.bar, html.bar body { background: transparent; }
    fraction of a pixel of overflow would otherwise put a scrollbar beside the card off macOS. */
 html.bar, html.bar body { overflow: hidden; }
 html.setup[data-material="glass"] body, html.setup[data-material="vibrancy"] body { background: transparent; }
-/* History window on macOS: the sidebar shows Apple's sidebar glass (or the system's sidebar blur on
-   older macOS); the chat pane stays solid, with the window's rounded corners on its right. */
+/* History window on macOS: the whole window is glass (Apple's sidebar glass, or the system's
+   sidebar blur on older macOS). The sidebar is the window's own frost; the pane you read chats in
+   is frosted more, with the window's rounded corners on its right. */
 html[data-material]:not(.floating):not([data-material="none"]) body { background: transparent; }
-html[data-material]:not(.floating):not([data-material="none"]) .dm-sidebar { background: #f7f7f7; }
-@media (prefers-color-scheme: dark) {
-  html[data-material]:not(.floating):not([data-material="none"]) .dm-sidebar { background: #232325; }
-}
-html[data-material]:not(.floating):not([data-material="none"]) .dm-sidebar .bg-white { background-color: rgba(120, 120, 128, 0.16); box-shadow: none; }
+html[data-material]:not(.floating):not([data-material="none"]) .dm-sidebar { background: var(--dm-fill); }
+html[data-material]:not(.floating):not([data-material="none"]) main { background: var(--dm-fill-pane); }
 html[data-material="glass"]:not(.floating) main { border-radius: 0 16px 16px 0; }
 /* Snapshots can't capture real glass; this stand-in shows the bar over a busy backdrop. */
 html.floating[data-standin] body {
@@ -202,6 +293,69 @@ html.floating[data-standin] body {
 }
 html.setup[data-standin] #root { backdrop-filter: blur(28px) saturate(170%); }
 html.bar[data-standin] .dm-card { backdrop-filter: blur(28px) saturate(170%); }
+/* The same for the history window and the answer card, and a dark busy backdrop (data-standin="dark")
+   to see the light theme over the worst behind it. The stand-in also paints the app's tint, which
+   on a real window is in Apple's glass (electron/glass-look.mjs, GLASS_TINT). */
+html[data-standin] body {
+  background: repeating-linear-gradient(115deg, #2d6cdf 0 40px, #f4b942 40px 80px, #1f1f1f 80px 120px, #f6f6f6 120px 160px) !important;
+}
+html[data-standin="dark"] body {
+  background: repeating-linear-gradient(115deg, #0b1d3a 0 40px, #3a1d0b 40px 80px, #000 80px 120px, #2a2a2e 120px 160px) !important;
+}
+html[data-standin] #root { backdrop-filter: blur(28px) saturate(170%); }
+html.caption[data-standin] #root, html.bar[data-standin] #root { backdrop-filter: none; }
+html.caption[data-standin] .dm-caption { backdrop-filter: none; }
+html[data-standin][data-frost="clear"] :is(.dm-card, .dm-sidebar, main), html.setup[data-standin][data-frost="clear"] #root {
+  background-image: linear-gradient(color-mix(in srgb, var(--dm-paper) 30%, transparent), color-mix(in srgb, var(--dm-paper) 30%, transparent));
+}
+
+/* ---------- Glass pieces: the controls on the glass (macOS) ----------
+   Every card, field, button, chip and menu is drawn from the --glass-* numbers above: a
+   translucent fill, a lit edge, a soft shadow where it's raised, and a slight give when pressed.
+   They're found by the classes the pages already use, so a new control gets the look without
+   asking. Off the Mac's glass (no data-frost) none of this applies. */
+html:is([data-frost="clear"], [data-frost="solid"]) {
+  /* Cards and fields. */
+  .bg-white, .bg-side { background-color: var(--glass-panel); }
+  :is(.bg-white, .bg-side):not(main, aside, [role="radio"], [role="switch"] *, button, a), :is(textarea, input, select).border-line,
+  :is(.rounded-xl, .rounded-2xl, [class*="rounded-["]).border-line:not(button, a, label) {
+    border-color: transparent; box-shadow: var(--glass-rim);
+  }
+  /* The message box, and what opens over the page (a menu, a small dialog): raised glass, which
+     blurs the page under it. */
+  [class*="rounded-[2"].border-line.bg-white { box-shadow: var(--glass-rim), var(--glass-shadow); }
+  :is([role="menu"], [role="dialog"]).bg-white {
+    background-color: var(--dm-fill-overlay); border-color: transparent;
+    box-shadow: var(--glass-rim), var(--glass-shadow);
+    -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  }
+  /* Buttons and chips with an outline or a quiet fill. */
+  :is(button, a, label).border-line, :is(button, a, label, span, div).bg-bubble, [data-segmented],
+  :is(button, a, label, div, span):is(.bg-black\/\[\.05\], .bg-black\/\[\.045\], .bg-black\/\[\.06\], .bg-black\/5) {
+    background-color: var(--glass-control); border-color: transparent; box-shadow: var(--glass-rim);
+  }
+  :is(button, a, label).border-line:hover, button.bg-bubble:hover { background-color: var(--glass-control-hover); }
+  :is(button, a).border-line:active, button.bg-bubble:active { background-color: var(--glass-control-press); }
+  /* A picked choice (the pill of choices, the chat you're in): a brighter piece on the glass. */
+  [role="radio"].bg-white, :is(button, a).bg-white { background-color: var(--glass-control-hover); box-shadow: var(--glass-rim); }
+  /* The switch's knob stays solid. */
+  [role="switch"] .bg-white { background-color: var(--dm-paper); }
+  /* The main button: solid ink, lit from above. */
+  :is(button, a).bg-ink { background-image: var(--glass-shine); box-shadow: var(--glass-rim-strong); }
+  /* Faded headings and labels: at least the secondary text's strength on glass. */
+  .text-ink\/70, .text-ink\/75 { color: var(--dm-muted); }
+  /* Code in a reply: a frosted block, not the page's solid colour. */
+  .md [data-streamdown="code-block"] { background: var(--glass-panel); border-color: transparent; box-shadow: var(--glass-rim); }
+}
+/* The press: a piece of glass gives a little under the pointer and lights up as it's pointed at.
+   Not with "Reduce motion". */
+@media (prefers-reduced-motion: no-preference) {
+  html:is([data-frost="clear"], [data-frost="solid"]) :is(button, a[href], [role="button"], label:has(> select)) {
+    transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  }
+  html:is([data-frost="clear"], [data-frost="solid"]) :is(button:not(:disabled), a[href], [role="button"]):active { transform: scale(0.97); }
+  html:is([data-frost="clear"], [data-frost="solid"]) [role="switch"]:active, html:is([data-frost="clear"], [data-frost="solid"]) [role="radio"]:active { transform: scale(0.985); }
+}
 
 .drag { -webkit-app-region: drag; }
 .no-drag, .drag button, .drag input, .drag textarea, .drag select, .drag label { -webkit-app-region: no-drag; }
@@ -233,3 +387,8 @@ html.bar[data-standin] .dm-card { backdrop-filter: blur(28px) saturate(170%); }
 /* Streamdown sizes a code block it hasn't drawn yet as 200 px tall (content-visibility), which made
    a streaming reply, and the bar with it, jump for a frame. Replies are short: draw them as they are. */
 .md [data-streamdown="code-block"] { content-visibility: visible !important; contain-intrinsic-size: none !important; }
+
+/* Setup sizes its window to the page (setup:fit), so it never needs a scroll bar; if it ever runs
+   past the tallest window it still scrolls, just without the bar. */
+html.setup, html.setup body { scrollbar-width: none; }
+html.setup ::-webkit-scrollbar { display: none; }

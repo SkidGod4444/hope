@@ -33,6 +33,7 @@ import { barWindowOptions, keepOpen, reopen } from "./bar-window.mjs";
 import { watchCore } from "./core-process.mjs";
 import { answersNow, needsSetup as needsSetupFor } from "./setup-needed.mjs";
 import { afterAccountChange, gateSignedIn, launchGate } from "./sign-in-gate.mjs";
+import { glassLook, lookMessage, overlayLook } from "./glass-look.mjs";
 import { checkApiAgent, startApiAgent, stopAllApiAgents, stopApiAgent } from "./api-agent.mjs";
 import { createVoiceStart } from "./voice-start.mjs";
 import { setupAccount } from "./account.mjs";
@@ -717,6 +718,8 @@ function harden(win) {
 // `electron-liquid-glass` package, in one of Apple's glass styles (you pick it in the menu bar).
 // It follows the system's light/dark setting like any native view. Older macOS: the system blur.
 // Other systems, and snapshots: the page draws plain cards.
+// How see-through it is (a light tint here, a frost on the page; near-solid under macOS's "Reduce
+// transparency") is decided in glass-look.mjs.
 const nodeRequire = createRequire(import.meta.url);
 const addon = (() => {
   // Snapshots run without it (the same pictures everywhere), unless a check needs macOS's own
@@ -743,6 +746,8 @@ const inputAddon = (() => {
 })();
 const liquidGlass = (() => {
   if (!isMac || snapshot) return null;
+  // Development: HOPE_DEV_GLASS=off runs without Apple's glass, as an older macOS does (the system blur).
+  if (!app.isPackaged && process.env.HOPE_DEV_GLASS === "off") return null;
   try {
     const m = nodeRequire("electron-liquid-glass");
     return m.default ?? m;
@@ -753,16 +758,36 @@ const liquidGlass = (() => {
 })();
 // Darwin 25 is macOS 26, the first with Liquid Glass (older systems get the package's blur instead).
 const glassOS = isMac && Number(os.release().split(".")[0]) >= 25;
-// The bar and setup: Apple's Control Center glass in the theme's light or dark, tinted 85% toward the
-// page's colour. The page paints its own solid fill over it (styles.css, `--dm-fill`),
-// so nothing behind shows through; the glass only adds its lit edge.
+// The bar and setup: Apple's Control Center glass in the theme's light or dark, tinted a little toward
+// the page's colour; the page paints a frost over it (styles.css, the --glass-* numbers), so the
+// desktop shows through softly blurred and words stay readable. The history window: the same on
+// Apple's sidebar glass. macOS's "Reduce transparency": a near-solid tint and a solid page.
 const GLASS_STYLE = "controlCenter";
-const GLASS_TINT = 0.85;
+// macOS's "Reduce transparency" (System Settings › Accessibility › Display).
+// Development: HOPE_DEV_REDUCE_TRANSPARENCY=1 runs as if it were on.
+const reducedTransparency = () =>
+  isMac && (!!nativeTheme.prefersReducedTransparency || (!app.isPackaged && process.env.HOPE_DEV_REDUCE_TRANSPARENCY === "1"));
 function tintGlass(win, spec) {
   if (!spec.tint || !addon) return;
-  addon.setGlassTint(win.getNativeWindowHandle(), GLASS_TINT, nativeTheme.shouldUseDarkColors);
+  const { tint } = glassLook({ material: "glass", reducedTransparency: reducedTransparency() });
+  addon.setGlassTint(win.getNativeWindowHandle(), tint, nativeTheme.shouldUseDarkColors);
 }
 const glassOf = new WeakMap(); // window → how its glass was made (to redo it with a new radius or style)
+const lookOf = new WeakMap(); // window → the material under its page (to tell the page again)
+/** Tells `win`'s page its look: the material under it and how see-through to draw (glass-look.mjs). */
+function sendLook(win, material) {
+  const msg = lookMessage({ material, reducedTransparency: reducedTransparency(), snapshot: !!snapshot });
+  // Snapshots asked to draw glass: over a bright busy backdrop, or a dark one (HOPE_SNAPSHOT_STANDIN=dark).
+  if (msg.standin && process.env.HOPE_SNAPSHOT_STANDIN === "dark") msg.standin = "dark";
+  win.webContents.send("look", msg);
+  return msg;
+}
+/** The look of a small card over other apps (the answer beside the pointer, the teaching label). */
+const overlay = () => {
+  const look = overlayLook({ mac: isMac, reducedTransparency: reducedTransparency(), snapshot: !!snapshot, snapshotMaterial: process.env.HOPE_SNAPSHOT_MATERIAL ?? "none" });
+  if (look.standin && process.env.HOPE_SNAPSHOT_STANDIN === "dark") look.standin = "dark";
+  return look;
+};
 
 /** Puts glass under `win`'s page (again, if it had some). Returns "glass", or "" if there's none. */
 function applyGlass(win, spec) {
@@ -778,7 +803,7 @@ function applyGlass(win, spec) {
     if (!before || before.loggedStyle !== style) {
       // Read back what macOS made of it: the styles are Apple-internal and can vanish in an update.
       const got = addon ? addon.glassInfo(win.getNativeWindowHandle()) : "no read-back";
-      log(`${spec.name}: liquid glass, asked for ${style} style; ${got}`);
+      log(`${spec.name}: liquid glass, asked for ${style} style; ${got}; reduce transparency ${reducedTransparency() ? "on" : "off"}`);
     }
     glassOf.set(win, { ...spec, loggedStyle: style });
     if (isMac) win.invalidateShadow();
@@ -817,26 +842,37 @@ function setLook(win, spec, fallbackVibrancy, onMaterial) {
       }
     }
     onMaterial?.(material);
-    win.webContents.send("look", { material, standin: !!snapshot && material !== "none" });
+    lookOf.set(win, material);
+    const look = sendLook(win, material);
     if (snapshot) return;
     await new Promise((r) => setTimeout(r, 400));
     try {
       const page = await win.webContents.executeJavaScript(
-        `({ material: document.documentElement.dataset.material, dark: matchMedia("(prefers-color-scheme: dark)").matches,
+        `({ material: document.documentElement.dataset.material, frost: document.documentElement.dataset.frost ?? "none", dark: matchMedia("(prefers-color-scheme: dark)").matches,
             body: getComputedStyle(document.body).backgroundColor,
             fill: getComputedStyle(document.querySelector(".dm-card, .dm-sidebar") ?? document.getElementById("root")).backgroundColor })`,
       );
       const native = addon ? addon.windowAppearance(win.getNativeWindowHandle()) : "?";
-      log(`${spec.name}: page material=${page.material} dark=${page.dark} body=${page.body} fill=${page.fill}; window ${native}; dark=${nativeTheme.shouldUseDarkColors}`);
+      log(`${spec.name}: page material=${page.material} frost=${page.frost} (told ${look.frost}) dark=${page.dark} body=${page.body} fill=${page.fill}; window ${native}; dark=${nativeTheme.shouldUseDarkColors}`);
     } catch {}
   });
 }
 
-/** Reapplies the tint after a light/dark switch (macOS can reset it when the system mode changes). */
+/** Reapplies the tint after a light/dark switch (macOS can reset it when the system mode changes),
+ * and after "Reduce transparency" is switched: the tint again, and each page told its look again. */
+let reducedWas = null;
 function refreshGlass() {
-  for (const w of [bar, setupWin]) {
-    const spec = w && !w.isDestroyed() && glassOf.get(w);
+  const reduced = reducedTransparency();
+  for (const w of [bar, setupWin, mainWin]) {
+    if (!w || w.isDestroyed()) continue;
+    const spec = glassOf.get(w);
     if (spec) tintGlass(w, spec);
+    if (reduced !== reducedWas && lookOf.has(w)) sendLook(w, lookOf.get(w));
+  }
+  if (reduced !== reducedWas) {
+    if (caption && !caption.isDestroyed()) caption.webContents.send("look", overlay());
+    if (reducedWas !== null) log(`reduce transparency now ${reduced ? "on" : "off"}`);
+    reducedWas = reduced;
   }
 }
 
@@ -1208,6 +1244,9 @@ function createCaption() {
   }
   passClicks(caption, true, { forward: true }, { wayland });
   harden(caption);
+  // On a Mac its card is drawn as glass (no glass under the window: it's bigger than the card).
+  const w = caption;
+  w.webContents.on("did-finish-load", () => w.webContents.send("look", overlay()));
   caption.loadURL(pageUrl("caption"));
   return caption;
 }
@@ -1711,7 +1750,9 @@ function openMain(view = "chat") {
     minWidth: 760,
     minHeight: 520,
     show: false,
-    // macOS: a see-through page over glass (sidebar style), which sits on the system's window colour.
+    // macOS: a see-through window and page over glass (sidebar style): the desktop shows through,
+    // softly blurred, as it does through the bar.
+    transparent: isMac && !snapshot,
     backgroundColor: isMac && !snapshot ? "#00000000" : PAPER(),
     title: "Hope",
     ...WINDOW_ICON,
@@ -1721,7 +1762,7 @@ function openMain(view = "chat") {
     webPreferences,
   });
   harden(mainWin);
-  setLook(mainWin, { name: "history", radius: 16, opaque: true, style: "sidebar" }, "sidebar");
+  setLook(mainWin, { name: "history", radius: 16, style: "sidebar", tint: true }, "sidebar");
   if (!snapshot) {
     const w = mainWin;
     showWhenReady(
@@ -1950,7 +1991,7 @@ async function clipboardForCore(m) {
 const ACCESSIBILITY_PANE = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
 const ownName = (w) => (w === caption ? "answer card" : w === bar ? "bar" : crew.is(w) ? "agents on the screen's edge" : "window");
 // The highlight an agent points with when it teaches (electron/pointer.mjs): click-through, always.
-const highlight = createPointer({ BrowserWindow, screen, ipcMain, pageUrl, webPreferences, harden, platform: process.platform, wayland, snapshot: !!snapshot, log, call });
+const highlight = createPointer({ BrowserWindow, screen, ipcMain, pageUrl, webPreferences, harden, platform: process.platform, wayland, snapshot: !!snapshot, log, call, frost: () => overlay().frost });
 // Your agents as little characters on the screen's edge (electron/crew.mjs): click-through but for
 // them, out of every picture an agent takes, off on Wayland. A click opens that agent in Agents.
 const crew = createCrew({
@@ -2468,7 +2509,7 @@ ipcMain.on("setup:settings", (e, what) => {
 
 ipcMain.on("setup:fit", (e, height) => {
   if (!fromSetup(e)) return;
-  const h = Math.max(320, Math.min(860, Math.round(Number(height) || 0)));
+  const h = Math.max(320, Math.min(860, Math.ceil(Number(height) || 0))); // up, so half a pixel never scrolls
   setupWin.setContentSize(560, h);
 });
 
@@ -3030,6 +3071,15 @@ nativeTheme.on("updated", () => {
   if (mainWin && !mainWin.isDestroyed() && !isMac) mainWin.setTitleBarOverlay(titleBarOverlay());
   refreshGlass(); // the tint is a fixed colour: swap it for the other mode's
 });
+// "Reduce transparency" switched in System Settings: the same (should the theme's own event not
+// come for it).
+if (isMac && !snapshot && !selfcheck) {
+  try {
+    systemPreferences.subscribeWorkspaceNotification("NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification", () => refreshGlass());
+  } catch (e) {
+    log("reduce transparency: not watched:", e.message);
+  }
+}
 async function runSelfcheck() {
   const timeout = (ms) => new Promise((_, no) => setTimeout(() => no(new Error(`no answer in ${ms} ms`)), ms));
   const r = { packaged: app.isPackaged, platform: process.platform, arch: process.arch, electron: process.versions.electron };

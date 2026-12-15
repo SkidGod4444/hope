@@ -52,8 +52,10 @@ export function layout(box, bounds) {
  * @param {(method: string, params: object) => Promise<any>} o.call the core
  * @param {number} [o.hideMs] after hiding for a picture, a moment for the screen to lose it
  * @param {number} [o.drawnMs] how long the page may take to draw the ring
+ * @param {() => string} [o.frost] the label's look on a Mac, asked each time it's shown: "clear"
+ *   (glass), "solid" (macOS's Reduce transparency), or "none" (electron/glass-look.mjs)
  */
-export function createPointer({ BrowserWindow, screen, ipcMain, pageUrl, webPreferences, harden, platform, wayland, snapshot, log, call, hideMs = 90, drawnMs = 2000 }) {
+export function createPointer({ BrowserWindow, screen, ipcMain, pageUrl, webPreferences, harden, platform, wayland, snapshot, log, call, hideMs = 90, drawnMs = 2000, frost }) {
   let win = null;
   // The highlight as the core asked for it: up (asked for), drawn (the page has drawn it), which
   // request it is (the core's count) and the chat that asked.
@@ -134,7 +136,8 @@ export function createPointer({ BrowserWindow, screen, ipcMain, pageUrl, webPref
     const ok = await new Promise((resolve) => {
       const t = setTimeout(() => (acks.delete(n), resolve(false)), drawnMs);
       acks.set(n, () => (clearTimeout(t), acks.delete(n), resolve(true)));
-      w.webContents.send("pointer:show", { gen: n, ring: at.ring, size: { width: at.win.width, height: at.win.height }, side: at.side, round: !!m.round, label });
+      const look = frost?.();
+      w.webContents.send("pointer:show", { gen: n, ring: at.ring, size: { width: at.win.width, height: at.win.height }, side: at.side, round: !!m.round, label, ...(look === "clear" || look === "solid" ? { frost: look } : {}) });
     });
     if (!up || gen !== n) return; // cleared or replaced meanwhile
     if (!ok) {

@@ -22,7 +22,8 @@ if (isCrew) {
 document.documentElement.dataset.os = window.hope.platform;
 if (isBar) document.documentElement.classList.add("bar", "floating");
 if (isSetup) document.documentElement.classList.add("setup", "floating");
-// The caption is a solid card in a see-through window: no glass behind it.
+// The caption is a card in a see-through window: no glass behind it (on a Mac the card itself is
+// drawn as glass: main says so with the look's `frost`).
 if (isCaption) {
   document.documentElement.classList.add("caption", "floating");
   document.documentElement.dataset.material = "none";
@@ -30,7 +31,10 @@ if (isCaption) {
 window.hope.onLook((look) => {
   const html = document.documentElement;
   html.dataset.material = look.material;
-  if (look.standin) html.dataset.standin = "";
+  // On a Mac: "clear" (see-through glass) or "solid" (macOS's Reduce transparency); styles.css.
+  if (look.frost && look.frost !== "none") html.dataset.frost = look.frost;
+  else delete html.dataset.frost;
+  if (look.standin) html.dataset.standin = look.standin === true ? "" : look.standin;
   set({ material: look.material });
 });
 // The highlight an agent points with when it teaches: drawn from what the app sends, no store.

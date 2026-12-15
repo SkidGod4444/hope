@@ -9,7 +9,44 @@ html.account {
   --paper: #f3f5fa;
   --soft: #aab2c5; /* secondary text: 7.9:1 on the notes' card */
   --ring: #9db8ff;
+  /* The card the form and the notes sit on (account.tsx gives Clerk's card these same numbers):
+     a solid dark card with a hairline edge. On a Mac it is glass instead (below). */
+  --acct-glass: #171c29;
+  --acct-glass-blur: none;
+  --acct-glass-rim: none;
+  --acct-glass-edge: rgba(255, 255, 255, 0.08);
+  --acct-glass-radius: 12px;
+  --acct-glass-field: #10141e;
+  --acct-glass-control: rgba(255, 255, 255, 0.06);
+  --acct-glass-control-hover: rgba(255, 255, 255, 0.12);
+  --acct-glass-control-rim: none;
+  --acct-glass-control-edge: rgba(255, 255, 255, 0.18);
   background: var(--night);
+}
+/* On a Mac (account.tsx adds `mac`) the card is a piece of glass over the garden: the picture shows
+   through it, softly blurred, and its edge is lit from above. No drop shadow. Strong enough that
+   the form's secondary text keeps 4.5:1 over the brightest part of the picture behind it
+   (scripts/check_glass_look.mjs reads the numbers between the marks). */
+/* glass:sign-in */
+html.account.mac {
+  --acct-glass: rgba(18, 22, 36, 0.76);
+  --acct-glass-blur: blur(28px) saturate(160%);
+  --acct-glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --acct-glass-edge: transparent;
+  --acct-glass-control-edge: transparent;
+  --acct-glass-radius: 20px;
+  --acct-glass-field: rgba(8, 10, 20, 0.42);
+  --acct-glass-control: rgba(255, 255, 255, 0.08);
+  --acct-glass-control-hover: rgba(255, 255, 255, 0.14);
+  --acct-glass-control-rim: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+}
+/* glass:end */
+/* macOS's "Reduce transparency" (and a browser that can't blur): the card goes solid again. */
+@media (prefers-reduced-transparency: reduce) {
+  html.account.mac { --acct-glass: #171c29; --acct-glass-blur: none; --acct-glass-field: #10141e; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html.account.mac { --acct-glass: #171c29; --acct-glass-field: #10141e; }
 }
 html.account body {
   margin: 0;
@@ -93,7 +130,7 @@ html.account body {
   min-height: 0;
   padding-top: 44px; /* the drag strip */
   /* The garden carries on behind the form (its hedge, trees and sky), a shade deeper into the dusk
-     towards the edge. The form and the notes have their own dark card. */
+     towards the edge. The form and the notes sit on a glass card. */
   background: linear-gradient(90deg, transparent 0%, rgba(11, 13, 36, 0.2) 35%, rgba(11, 13, 36, 0.44) 100%);
 }
 .acct-scroll {
@@ -111,12 +148,15 @@ html.account body {
   max-width: 400px;
 }
 
-/* The same dark card as the form's, so these words read whatever part of the garden is behind. */
+/* The same card as the form's, so these words read whatever part of the garden is behind. */
 .acct-note {
   padding: 28px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
-  background: #171c29;
+  border: 1px solid var(--acct-glass-edge);
+  border-radius: var(--acct-glass-radius);
+  background: var(--acct-glass);
+  -webkit-backdrop-filter: var(--acct-glass-blur);
+  backdrop-filter: var(--acct-glass-blur);
+  box-shadow: var(--acct-glass-rim);
 }
 .acct-note > p:first-child { margin-top: 0; }
 .acct-note h1 {
@@ -138,14 +178,20 @@ html.account body {
   margin-top: 24px;
   height: 38px;
   padding: 0 18px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid var(--acct-glass-control-edge);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--acct-glass-control);
+  box-shadow: var(--acct-glass-control-rim);
   color: var(--paper);
   font: 600 13.5px/1 "Geist", ui-sans-serif, system-ui, sans-serif;
   cursor: pointer;
 }
-.acct-button:hover { background: rgba(255, 255, 255, 0.12); }
+.acct-button:hover { background: var(--acct-glass-control-hover); }
+/* On a Mac the button gives a little when pressed (not with "Reduce motion"). */
+@media (prefers-reduced-motion: no-preference) {
+  html.account.mac .acct-button { transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.16s ease; }
+  html.account.mac .acct-button:active { transform: scale(0.97); }
+}
 .acct-button:focus-visible,
 .acct-panel a:focus-visible {
   outline: 2px solid var(--ring);

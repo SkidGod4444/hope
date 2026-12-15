@@ -20,6 +20,9 @@ import garden from "./assets/sign-in/garden.webp";
 const publishableKey =
   document.querySelector<HTMLMetaElement>('meta[name="hope-clerk-key"]')?.content || new URLSearchParams(location.search).get("pk") || "";
 
+// A Mac: the card is glass (this page has no window.hope to ask; other systems keep the solid card).
+const mac = /Macintosh|Mac OS X/.test(navigator.userAgent);
+
 // Clerk's form in the garden's night colours. Its "Secured by Clerk" footer and development notice stay.
 const clerkLook = {
   variables: {
@@ -39,12 +42,40 @@ const clerkLook = {
   },
   // No logo in Clerk's card: the page shows Hope's own, once, at the top left.
   options: { logoPlacement: "none" as const },
-  elements: {
-    rootBox: { width: "100%" },
-    // No shadow: a hairline edge only.
-    cardBox: { width: "100%", maxWidth: "100%", boxShadow: "none", border: "1px solid rgba(255, 255, 255, 0.08)" },
-    card: { boxShadow: "none" },
-  },
+  elements: mac
+    ? {
+        // On a Mac the card is glass over the garden (account.css's --acct-glass numbers): the
+        // picture shows through softly blurred, the edge is lit from above. No drop shadow. The
+        // colours above stay solid (Clerk works its shades out from them); the see-through fills
+        // are set here, on the parts.
+        rootBox: { width: "100%" },
+        cardBox: {
+          width: "100%",
+          maxWidth: "100%",
+          border: "0",
+          borderRadius: "var(--acct-glass-radius)",
+          background: "var(--acct-glass)",
+          WebkitBackdropFilter: "var(--acct-glass-blur)",
+          backdropFilter: "var(--acct-glass-blur)",
+          boxShadow: "var(--acct-glass-rim)",
+        },
+        card: { boxShadow: "none", background: "transparent", border: "0" },
+        footer: { background: "transparent" },
+        formFieldInput: { backgroundColor: "var(--acct-glass-field)" },
+        otpCodeFieldInput: { backgroundColor: "var(--acct-glass-field)" },
+        socialButtonsBlockButton: { backgroundColor: "var(--acct-glass-control)", "&:hover": { backgroundColor: "var(--acct-glass-control-hover)" } },
+        // The main button: lit from above, and it gives a little when pressed (not with Reduce motion).
+        formButtonPrimary: {
+          boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.18)",
+          "@media (prefers-reduced-motion: no-preference)": { transition: "transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1)", "&:active": { transform: "scale(0.98)" } },
+        },
+      }
+    : {
+        rootBox: { width: "100%" },
+        // No shadow: a hairline edge only.
+        cardBox: { width: "100%", maxWidth: "100%", boxShadow: "none", border: "1px solid rgba(255, 255, 255, 0.08)" },
+        card: { boxShadow: "none" },
+      },
 };
 
 // The form's own words: Clerk would name the app as it's spelled on the Clerk instance ("HOPE").
@@ -144,4 +175,5 @@ function Account() {
 }
 
 document.documentElement.classList.add("account");
+if (mac) document.documentElement.classList.add("mac");
 createRoot(document.getElementById("root")!).render(<Account />);

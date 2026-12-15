@@ -40,7 +40,7 @@ interface Window {
     openFullDiskAccess: () => void;
     onEvent: (fn: (msg: any) => void) => () => void;
     onNav: (fn: (view: string) => void) => () => void;
-    onLook: (fn: (look: { material: "glass" | "vibrancy" | "none"; radius?: number; standin?: boolean }) => void) => () => void;
+    onLook: (fn: (look: { material: "glass" | "vibrancy" | "none"; frost?: "clear" | "solid" | "none"; radius?: number; standin?: boolean | "dark" }) => void) => () => void;
     openMain: (view?: string) => void;
     glassRadius: (radius: number) => void;
     note?: (text: string) => void;
