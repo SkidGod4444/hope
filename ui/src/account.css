@@ -1,0 +1,161 @@
+/* The sign-in window's look (account.tsx): one picture of a cottage garden at dusk with Hope in it
+   in his three looks, and the sign-in form over its quiet right side. Always dark, whatever Theme Hope is set to:
+   the colours are written here, not taken from styles.css's light/dark tokens. Everything is local
+   (the page's policy allows no remote fonts or images). */
+
+html.account {
+  color-scheme: dark;
+  --night: #0d1017; /* the window's own colour (electron/account.mjs) */
+  --paper: #f3f5fa;
+  --soft: #aab2c5; /* secondary text: 7.9:1 on the notes' card */
+  --ring: #9db8ff;
+  background: var(--night);
+}
+html.account body {
+  margin: 0;
+  background: var(--night);
+  color: var(--paper);
+  font-family: "Geist", ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.acct {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(400px, 34vw, 520px);
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* The window has no title bar: this strip is what you drag it by. Nothing you can click sits under
+   it (the panel's content starts below it). */
+.acct-drag {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 44px;
+  z-index: 10;
+  -webkit-app-region: drag;
+}
+
+/* ---------- the garden ---------- */
+/* The whole window's picture: a cottage garden at dusk, Hope in his three looks in it. It fills the
+   window whatever its shape, holding on to its left side (the cottage and the three), so a narrower
+   window loses the quiet right of the picture first. */
+.acct-picture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 32% 72%;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* The window less the form's column: the logo and the one line of words, over the sky. */
+.acct-stage {
+  position: relative;
+  container-type: size;
+  /* the sky dimmed a little behind them */
+  background: radial-gradient(ellipse 70% 42% at 0% 0%, rgba(13, 16, 40, 0.5), transparent 100%);
+}
+/* Hope's logo (the H from the sweater, white, no tile), where a title bar would name the app.
+   Below and right of the window's close button. */
+.acct-logo {
+  position: absolute;
+  top: 60px;
+  left: clamp(24px, 4cqw, 56px);
+  width: 44px;
+  height: 26px;
+  filter: drop-shadow(0 1px 6px rgba(13, 16, 40, 0.45));
+}
+.acct-line {
+  position: absolute;
+  top: 104px;
+  left: clamp(24px, 4cqw, 56px);
+  max-width: min(26em, 80cqw);
+  text-wrap: balance;
+  margin: 0;
+  font-size: clamp(14px, 2cqh, 17px);
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: var(--paper);
+  text-shadow: 0 1px 8px rgba(13, 16, 40, 0.6);
+}
+
+/* ---------- the panel ---------- */
+.acct-panel {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-top: 44px; /* the drag strip */
+  /* The garden carries on behind the form (its hedge, trees and sky), a shade deeper into the dusk
+     towards the edge. The form and the notes have their own dark card. */
+  background: linear-gradient(90deg, transparent 0%, rgba(11, 13, 36, 0.2) 35%, rgba(11, 13, 36, 0.44) 100%);
+}
+.acct-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 32px 40px;
+}
+/* Centred when there is room, scrolled from the top when there isn't. */
+.acct-slot {
+  margin: auto;
+  width: 100%;
+  max-width: 400px;
+}
+
+/* The same dark card as the form's, so these words read whatever part of the garden is behind. */
+.acct-note {
+  padding: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background: #171c29;
+}
+.acct-note > p:first-child { margin-top: 0; }
+.acct-note h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--paper);
+  overflow-wrap: anywhere;
+}
+.acct-note p {
+  margin: 10px 0 0;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--soft);
+}
+.acct-button {
+  margin-top: 24px;
+  height: 38px;
+  padding: 0 18px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--paper);
+  font: 600 13.5px/1 "Geist", ui-sans-serif, system-ui, sans-serif;
+  cursor: pointer;
+}
+.acct-button:hover { background: rgba(255, 255, 255, 0.12); }
+.acct-button:focus-visible,
+.acct-panel a:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* A window too narrow for the garden beside the form: the form alone, over the garden dimmed. */
+@media (max-width: 819px) {
+  .acct { grid-template-columns: minmax(0, 1fr); }
+  .acct-stage { position: absolute; inset: 0; background: none; }
+  .acct-line { display: none; }
+  .acct-panel { background: rgba(9, 11, 26, 0.6); }
+}

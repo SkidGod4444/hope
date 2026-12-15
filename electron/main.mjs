@@ -32,11 +32,12 @@ import { OLD_APP_MESSAGE, oldAppRunning, refuseOldSettings } from "./old-app.mjs
 import { barWindowOptions, keepOpen, reopen } from "./bar-window.mjs";
 import { watchCore } from "./core-process.mjs";
 import { answersNow, needsSetup as needsSetupFor } from "./setup-needed.mjs";
+import { afterAccountChange, gateSignedIn, launchGate } from "./sign-in-gate.mjs";
 import { checkApiAgent, startApiAgent, stopAllApiAgents, stopApiAgent } from "./api-agent.mjs";
 import { createVoiceStart } from "./voice-start.mjs";
 import { setupAccount } from "./account.mjs";
 import { hopeServer, serverUrlOf } from "./hope-server.mjs";
-import { ACCOUNT_PAGE, isAccountLink } from "./account-config.mjs";
+import { ACCOUNT_PAGE, accountConfig, isAccountLink } from "./account-config.mjs";
 import { RELEASES, isNewer, newerRelease, parseVersion } from "./updates.mjs";
 import { place as placeCaption, corner as captionCorner, covers, inside, heading, WIN_W as CAPTION_W, WIN_H as CAPTION_H } from "./caption-place.mjs";
 
@@ -144,7 +145,10 @@ if (snapshot || selfcheck) {
 // "Dunebot" folders (the core keeps agents out of them, core/src/policy.rs).
 app.setName("Hope");
 if (!snapshot && !selfcheck) {
-  app.setPath("userData", path.join(app.getPath("appData"), "Hope"));
+  // Development only (never a packaged build): a folder of its own, so a dev run can sit beside an
+  // installed Hope without taking its single-copy lock or its sign-in.
+  const devFolder = !app.isPackaged && process.env.HOPE_DEV_USER_DATA;
+  app.setPath("userData", devFolder || path.join(app.getPath("appData"), "Hope"));
   app.setAppLogsPath();
 }
 
@@ -174,6 +178,8 @@ const account = await setupAccount({
   // Signed in or out (in the window, or when it closes): Hope's AI and the gate hear it.
   onClosed: () => accountChanged(),
   onSignInChange: () => accountChanged(),
+  // macOS: a Dock icon while it's open, like setup (dock.mjs), so it can't get lost behind others.
+  onWindow: (w) => dockIcon?.follow(w),
 });
 
 // Hope's server (hope-server.mjs): Hope's AI for a signed-in account. Off without an address, and
@@ -234,15 +240,187 @@ function hopeAccessForCore(requestId, use) {
 async function refreshHope() {
   if (!hopeAccount || !core) return null;
   const r = await hopeAccount.access(false);
+  // The server no longer knows this account: asked of Clerk too. Noticed here, not at the sign-in
+  // window, so it ended on its own (Clerk's session lifetime): working agents may finish first.
+  if (r?.reason === "signed-out") gateCheck({ expired: true });
   tellWindows(r);
   call("hope.accessResult", r).catch(() => {});
   return r;
 }
 if (hopeAccount) setInterval(refreshHope, 5 * 60_000).unref?.();
 function accountChanged() {
+  gateCheck();
+  if (gatePhase !== "running") return;
   sendApiStatus();
   refreshHope();
 }
+
+// ---------- sign-in comes first (sign-in-gate.mjs) ----------
+// In a build with sign-in, nothing of Hope starts until someone is signed in: no core, no bar, no
+// keys, no menu bar icon; only the sign-in window. Closing it without signing in quits Hope, and
+// signing out later starts Hope over at it. Builds without sign-in start as they always did.
+/** "checking" (asking at launch) | "locked" (only the sign-in window is up) | "running" |
+ *  "holding" (the sign-in ended on its own: working agents finish, nothing new starts) |
+ *  "quitting" (quitting or starting over). Test runs and builds with no sign-in start "running". */
+let gatePhase = "running";
+/** Waiting at the sign-in window at launch: lets the rest of startup go on. */
+let gateStart = null;
+const hasSignIn = !!(account?.open && account?.tokens);
+/** The build (or the environment) carries a Clerk key: then Hope never starts without sign-in. */
+const wantsSignIn = (() => {
+  const buildFile = path.join(root, "dist", "account", "config.json");
+  const text = fs.existsSync(buildFile) ? fs.readFileSync(buildFile, "utf8") : "";
+  return !!(accountConfig(process.env, text) || accountConfig({}, text));
+})();
+/** Hope started in this process (so a sign-in after a sign-out starts it afresh). */
+let hopeStarted = false;
+/** Holding (the sign-in ended on its own): since when, and the look every 15 s until it ends. */
+let holdSince = 0;
+let holdTimer = null;
+/** Agents are working, or waiting for an OK (the menu bar's busy and waiting). */
+const agentsWorking = () => busy.size > 0 || [...waiting.values()].some((n) => n > 0);
+/** The last answer Clerk gave ("yes"/"no"), for a launch with Clerk out of reach. */
+const signedInFile = () => path.join(app.getPath("userData"), "account", "signed-in");
+function rememberSignedIn(v) {
+  try {
+    fs.mkdirSync(path.dirname(signedInFile()), { recursive: true });
+    fs.writeFileSync(signedInFile(), v ? "yes" : "no", { mode: 0o600 });
+  } catch (e) {
+    log(`sign-in: couldn't keep the answer (${e.code ?? "error"})`);
+  }
+}
+/** Signed in, for the gate: Clerk's answer, or offline the last one it gave (sign-in-gate.mjs). */
+function gateAsk() {
+  account.tokens.forget();
+  return gateSignedIn({
+    token: () => account.tokens.token(),
+    lastKnown: () => {
+      try {
+        return fs.readFileSync(signedInFile(), "utf8") === "yes";
+      } catch {
+        return false;
+      }
+    },
+    remember: rememberSignedIn,
+  });
+}
+
+/** At launch, before anything else: resolves once someone is signed in (never, if Hope quits). */
+async function signInFirst() {
+  if (!wantsSignIn) return;
+  gatePhase = "checking";
+  const signedIn = hasSignIn && (await gateAsk());
+  const gate = launchGate({ wantsSignIn, hasSignIn, signedIn });
+  if (gate === "broken") {
+    gatePhase = "quitting";
+    log("sign-in: this build needs sign-in and it didn't load; Hope won't start");
+    dialog.showErrorBox("Hope can't start", "This copy of Hope needs you to sign in, and its sign-in didn't load. Install Hope again.");
+    app.quit();
+    return new Promise(() => {});
+  }
+  if (gate === "start") {
+    gatePhase = "running";
+    hopeStarted = true;
+    return;
+  }
+  gatePhase = "locked";
+  log("sign-in: nobody is signed in; only the sign-in window opens until someone is");
+  lockedMenu();
+  const started = new Promise((resolve) => (gateStart = resolve));
+  account.open();
+  await started;
+}
+
+/** macOS while locked: Quit and the editing keys (to paste the emailed code); nothing that opens Hope. */
+function lockedMenu() {
+  if (isMac) Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: app.name, submenu: [{ role: "quit", label: `Quit ${app.name}` }] }, { role: "editMenu" }]));
+}
+
+/**
+ * Signed out while Hope runs: everything of Hope stops at once, in this process, and only the
+ * sign-in window is left (it already shows the sign-in once Clerk has signed out). The core goes,
+ * and with it the agents, the ⌥⌘ chord, dictation and voice; the menu bar icon, the keys, the
+ * timers and every other window go too. Signing in again starts Hope afresh.
+ */
+function lockHope() {
+  gatePhase = "locked";
+  clearInterval(holdTimer);
+  holdTimer = null;
+  log("sign-in: signed out; Hope stops, only the sign-in window until someone signs in");
+  stopAllApiAgents();
+  stopAgents("signed out").finally(() => core?.stdin.end());
+  globalShortcut.unregisterAll();
+  clearInterval(followTimer);
+  followTimer = null;
+  clearTimeout(updateTimer);
+  updateTimer = null;
+  clearInterval(paymentWatch);
+  paymentWatch = null;
+  try {
+    crew.setEdge("off");
+  } catch {}
+  tray?.destroy();
+  tray = null;
+  for (const w of BrowserWindow.getAllWindows()) if (!account?.isWindow?.(w.webContents)) w.destroy();
+  lockedMenu();
+  account?.open?.();
+}
+
+/**
+ * The sign-in changed, or its window closed: what that means for Hope as a whole. `expired`:
+ * noticed in the background (the server's answer), not signed out at the sign-in window.
+ */
+async function gateCheck({ expired = false } = {}) {
+  if (!hasSignIn || gatePhase === "quitting" || gatePhase === "checking") return;
+  const signedIn = await gateAsk();
+  const next = afterAccountChange({
+    phase: gatePhase,
+    signedIn,
+    windowOpen: account.isOpen(),
+    started: hopeStarted,
+    expired,
+    busy: agentsWorking(),
+    heldMs: holdSince ? Date.now() - holdSince : 0,
+  });
+  if (next === "start") {
+    gatePhase = "running";
+    hopeStarted = true;
+    log("sign-in: signed in; Hope starts");
+    account.close();
+    gateStart?.();
+    gateStart = null;
+  } else if (next === "quit") {
+    gatePhase = "quitting";
+    log("sign-in: the window closed without signing in; Hope quits");
+    app.quit();
+  } else if (next === "lock") {
+    lockHope();
+  } else if (next === "hold") {
+    // Nothing new starts (Hope's server gate refuses it while signed out); agents already working
+    // finish, then Hope locks. Signing in again meanwhile carries on.
+    gatePhase = "holding";
+    holdSince = Date.now();
+    log("sign-in: ended on its own while agents work; they finish, then Hope locks");
+    notify("Sign in to Hope again", "Your sign-in ended. Agents already working will finish; nothing new starts until you sign in.", () => account.open());
+    account.open();
+    holdTimer = setInterval(() => gateCheck({ expired: true }), 15_000);
+  } else if (next === "resume") {
+    gatePhase = "running";
+    clearInterval(holdTimer);
+    holdTimer = null;
+    holdSince = 0;
+    log("sign-in: signed in again; Hope carries on");
+    account.close();
+    accountChanged();
+  } else if (next === "restart") {
+    gatePhase = "quitting";
+    log("sign-in: signed in again; Hope starts afresh");
+    // A fresh copy: everything starts as at launch (it finds the sign-in and goes straight on).
+    app.relaunch();
+    app.quit();
+  }
+}
+
 /** After a checkout or card page opens: credits and plans arrive by the payment's webhook, so look
  *  every 5 s (for up to 10 minutes) until the account changes. One watch at a time. */
 let paymentWatch = null;
@@ -371,7 +549,8 @@ function startCore() {
       core = null;
       stopAllApiAgents(); // their connection was to it
       broadcast({ event: "core.exit", code });
-      if (quitting) return;
+      // Quitting, or stopped by a sign-out (lockHope): not a crash.
+      if (quitting || gatePhase === "locked") return;
       // Not asked to: it crashed, or couldn't start. The keys it watched and the chats it ran are
       // gone with it; the menu bar says so and offers a restart.
       log(`the core stopped (${code}); Hope needs a restart`);
@@ -1510,7 +1689,7 @@ const dictation = createDictation({
 
 // ---------- the Dock (macOS) ----------
 // A Dock icon only while the chats window or setup is open (dock.mjs).
-const dockIcon = isMac && !snapshot && app.dock ? dockFollower({ dock: app.dock, windows: () => [mainWin, setupWin], log }) : null;
+const dockIcon = isMac && !snapshot && app.dock ? dockFollower({ dock: app.dock, windows: () => [mainWin, setupWin, account?.window?.()], log }) : null;
 
 // ---------- the history window ----------
 let mainWin = null;
@@ -2835,6 +3014,9 @@ startLogFile();
 app.on("second-instance", (_e, argv) => {
   // Google's sign-in coming back (Windows, Linux): Clerk's own listener takes it (account.mjs).
   if (argv.some(isAccountLink)) return;
+  // Nobody signed in yet: only the sign-in window, never the bar or the keys.
+  if (gatePhase === "locked" || gatePhase === "holding") return account.open();
+  if (gatePhase !== "running") return;
   if (argv.includes("--stop")) return void stopAgents("the stop key");
   // Before the bar: it would take the keyboard, and the words would be refused (never into Hope).
   if (argv.includes("--dictate")) return void dictation.press();
@@ -2913,7 +3095,13 @@ function awaitReminder() {
 // Dark until the saved theme is read (Settings › Look; snapshot tests draw the theme they're given).
 nativeTheme.themeSource = snapshot && process.env.HOPE_SNAPSHOT_THEME ? process.env.HOPE_SNAPSHOT_THEME : "dark";
 app.whenReady().then(async () => {
+  // Sign-in first: nothing below runs until someone is signed in (test runs have no sign-in).
+  if (!liveReminder && !selfcheck && !snapshot) await signInFirst();
   startCore();
+  // Development only (never packaged): lock as a sign-out does after this long, to check that
+  // everything of Hope stops without a real sign-in.
+  const devLockMs = !app.isPackaged && !snapshot && !selfcheck ? Number(process.env.HOPE_DEV_LOCK_IN_MS) : 0;
+  if (devLockMs > 0) setTimeout(lockHope, devLockMs);
   if (liveReminder) return awaitReminder();
   if (selfcheck) return runSelfcheck();
   if (snapshot) {
@@ -2978,6 +3166,8 @@ app.whenReady().then(async () => {
 });
 // The Dock icon (there only while a window is open): a click brings that window forward.
 app.on("activate", () => {
+  if (gatePhase === "locked" || gatePhase === "holding") return account.open();
+  if (gatePhase !== "running") return;
   // The bar only once startup has made it (setup, on a first launch, comes first).
   reopen([mainWin, setupWin], (o) => bar && showBar(o));
 });
