@@ -29,7 +29,7 @@ export function oldAppRunning({ platform = process.platform, run = execFile } = 
 export const OLD_APP_MESSAGE = {
   title: "Dune Bot is still running",
   detail:
-    "Hope is Dune Bot's new name. With both running, each would answer your keys. Quit Dune Bot (its icon in the menu bar or tray › Quit), then delete it.",
+    "Hope is Dune Bot's new name. Quit Dune Bot from its menu bar icon, then delete it.",
 };
 
 /** Settings still under the old name (DUNEBOT_…). Since the rename nothing reads them, so a copied

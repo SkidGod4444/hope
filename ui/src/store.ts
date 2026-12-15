@@ -49,7 +49,7 @@ export function shownState(t: Thread, busy: boolean, waiting: boolean, overall =
 
 /** What a state says under an agent's name ("" for idle: its last words show instead). */
 export const STATE_TEXT: Record<AgentState, string> = {
-  "needs-you": "Needs your OK",
+  "needs-you": "Needs approval",
   working: "Working…",
   failed: "Didn't finish",
   done: "Done",
@@ -456,7 +456,7 @@ export async function answer(approvalId: string, decision: "once" | "chat" | "de
     return null;
   } catch (e) {
     const why = errorText(e);
-    const text = why.startsWith("too soon") ? "Take a second to read the card first." : "That card was already answered or has expired.";
+    const text = why.startsWith("too soon") ? "Read the request before allowing it." : "This request was already answered or has expired.";
     toast(text);
     return text;
   }

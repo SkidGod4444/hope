@@ -76,8 +76,8 @@ export function Schedules() {
       wide
       intro={
         <>
-          Each run starts a new chat with your words. It asks before every command and file change, even where Permissions
-          says Always. If a card is still waiting when the next time comes, that run is skipped. Hope must be open.
+          Each run starts a new chat and asks before every command and file change. A run is skipped while an earlier request is still waiting. Hope must
+          be open.
         </>
       }
     >
@@ -127,7 +127,7 @@ export function Schedules() {
             ))}
           </select>
           <button
-            title={cwd ?? "Runs in a new folder of its own each time"}
+            title={cwd ?? "Runs in a new folder each time"}
             onClick={async () => setCwd((await window.hope.pickFolder()) ?? undefined)}
             className={`${field} flex w-40 items-center gap-1.5`}
           >
@@ -190,7 +190,7 @@ export function Schedules() {
             />
             <DeleteButton
               what="schedule"
-              body={`“${s.title}” won't run again. Chats from its past runs stay.`}
+              body={`“${s.title}” won't run again. Past chats are kept.`}
               onDelete={() => act(call("schedules.delete", { id: s.id }))}
             />
           </div>

@@ -107,7 +107,7 @@ export function TeachFix({ failure, detail, threadId }: { failure: string; detai
   if (state === "saved")
     return (
       <p className={`flex items-center gap-1.5 py-2 text-[12.5px] text-ink ${pad}`}>
-        <Check size={13} /> Fix saved. Agents read it from now on.
+        <Check size={13} /> Fix saved.
       </p>
     );
   if (state === "closed")
@@ -148,7 +148,7 @@ export function TeachFix({ failure, detail, threadId }: { failure: string; detai
         className="w-full resize-none rounded-xl border border-line bg-white px-3 py-2 text-[13.5px] outline-none placeholder:text-muted focus:border-muted/60 select-text"
       />
       <div className="mt-1.5 flex items-center gap-2">
-        <span className="mr-auto text-[12px] text-muted">A note for agents. It doesn't change what they may do.</span>
+        <span className="mr-auto text-[12px] text-muted">A note for agents. It doesn't change permissions.</span>
         <button onClick={() => setState("closed")} className="h-7 rounded-full px-2.5 text-[12.5px] text-muted hover:text-ink">
           Cancel
         </button>
@@ -376,8 +376,8 @@ export function ApprovalCard({ m, agent, bar }: { m: Message; agent: string; bar
     return () => ro.disconnect();
   }, [boxed, status, whole]);
   const allow = (decision: "once" | "chat") => {
-    if (hidden > 0 && !seen) return toast("The command goes on below the box: read all of it first (Show all).");
-    if (!readLongEnough()) return toast("Take a second to read the card first.");
+    if (hidden > 0 && !seen) return toast("Read the full command first (Show all).");
+    if (!readLongEnough()) return toast("Read the request before allowing it.");
     answer(approvalId, decision);
   };
   if (status !== "pending") {
@@ -385,7 +385,7 @@ export function ApprovalCard({ m, agent, bar }: { m: Message; agent: string; bar
       "approved-once": [ShieldCheck, "Allowed once", "text-ink"],
       "approved-chat": [ShieldCheck, "Allowed for the rest of this chat", "text-ink"],
       denied: [ShieldX, "Not allowed", "text-ink"],
-      expired: [ShieldX, "No answer, so it wasn't done", "text-muted"],
+      expired: [ShieldX, "No answer: not done", "text-muted"],
     };
     const [Icon, label, tone] = done[status] ?? done.expired;
     // A declined action's tool card (just above) carries "Teach a fix".

@@ -219,10 +219,10 @@ for (let i = 0; i < 50 && !/Loading|Couldn't reach/.test(text); i++) {
 check("the sign-in page's own script runs under its policy (Clerk unreachable: loading or can't reach)", /Loading|Couldn't reach/.test(text), true);
 check("…and its title", await pageWin.webContents.executeJavaScript("document.title"), "Hope account");
 // Google's sign-in comes back to hope://renderer/ with no ?pk=: the page still knows the key (the
-// page server writes it in), never "isn't set up in this build".
+// page server writes it in), never "Sign-in unavailable".
 await pageWin.loadURL("hope://renderer/?rotating_token_nonce=made-up");
 text = "";
-for (let i = 0; i < 50 && !/Loading|Couldn't reach|isn't set up/.test(text); i++) {
+for (let i = 0; i < 50 && !/Loading|Couldn't reach|Sign-in unavailable/.test(text); i++) {
   await new Promise((r) => setTimeout(r, 100));
   text = await pageWin.webContents.executeJavaScript("document.body.innerText");
 }

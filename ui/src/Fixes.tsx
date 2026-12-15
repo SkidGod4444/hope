@@ -37,8 +37,8 @@ export function Fixes() {
       wide
       intro={
         <>
-          When an agent gets something wrong, press "Teach a fix" under it. Agents read the fixes that are on: every new chat
-          gets all of them. Fixes never change what agents may do; that's Permissions.
+          When an agent gets something wrong, press "Teach a fix" under its answer. Every new chat reads the fixes that are on. Fixes don't change
+          permissions.
         </>
       }
     >
@@ -95,7 +95,7 @@ export function Fixes() {
               />
               <DeleteButton
                 what="fix"
-                body="Agents stop reading it. To keep it without agents seeing it, switch it off instead."
+                body="Agents stop reading it. To keep it, switch it off instead."
                 onDelete={() => act(call("fixes.delete", { id: f.id }))}
               />
             </div>

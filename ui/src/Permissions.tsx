@@ -8,7 +8,7 @@ import { BotsSettings } from "./BotsSettings";
 const MODES = [
   ["auto", "Auto"],
   ["always", "Always"],
-  ["ask", "Ask me"],
+  ["ask", "Ask"],
   ["never", "Never"],
 ] as const;
 
@@ -27,7 +27,7 @@ const PROTECTED = [
 export function Permissions() {
   const modes = useStore((s) => s.modes);
   return (
-    <PageShell title="Permissions" intro="What agents may do on this computer and with your accounts. These apply to every chat. The look, keys and voice are in Settings.">
+    <PageShell title="Permissions" intro="What agents can do on this computer and in your accounts. Applies to every chat.">
       <div data-permission-rows className="mt-6 divide-y divide-line rounded-2xl border border-line">
         {modes.filter((r) => !isConnectorAction(r.action) && (!r.mac || window.hope.platform === "darwin")).map((r) => (
           <div key={r.action} className="px-4 py-3.5">
@@ -46,43 +46,43 @@ export function Permissions() {
           {r.beta && <p className="mt-1 text-[12px] text-muted">{BETA_NOTE}</p>}
           {r.mode === "auto" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              Commands run without asking unless they're risky: deleting or saving files, running code, admin, other apps or the screen, sending data online, changing git, installing. Those ask, and the card says why. Scheduled chats always ask. Always: no cards at all.
+              Risky commands ask first: deleting or saving files, running code, admin, other apps, sending data online, git changes, installs. Scheduled chats always ask.
             </p>
           )}
           {r.mode === "always" && (r.action === "run-command" || r.action === "write-file") && (
             <p data-always-warning className="mt-1.5 text-[13px] text-ink">
               {r.action === "run-command"
-                ? "Always: every command runs without a card, risky ones too (deleting, installing, sending data online)."
-                : "Always: files are created and changed without a card (never the off-limits ones below)."}{" "}
+                ? "Every command runs without asking, including risky ones (deleting, installing, sending data online)."
+                : "Files are created and changed without asking (never the off-limits ones below)."}{" "}
               Scheduled chats still ask.
             </p>
           )}
           {r.action === "click" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              A click, scroll or drag where an agent saw something on your screen (a tab, a button, a list): the pointer glides there like a hand. Move the mouse to stop it. Never on Hope itself. {window.hope.platform === "darwin" ? "macOS asks once to let Hope control the computer. " : window.hope.platform === "linux" ? "Linux: X11 desktops only (Wayland doesn't allow it). " : ""}Scheduled chats always ask.
+              Clicks, scrolls and drags on your screen. Move the mouse to stop. Never on Hope itself. {window.hope.platform === "darwin" ? "macOS asks once to let Hope control the computer. " : window.hope.platform === "linux" ? "Linux: X11 desktops only (Wayland doesn't allow it). " : ""}Scheduled chats always ask.
             </p>
           )}
           {r.action === "type" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              Typing and shortcuts in the app you're in, at a person's pace. This can do whatever you could at the keyboard, including Return in Terminal. Move the mouse to stop it. Never into Hope itself. The activity log keeps how many characters, never the text. Scheduled chats always ask.
+              Types and presses shortcuts in the front app, including Return in Terminal. Move the mouse to stop. Never into Hope itself. The activity log records the character count, not the text. Scheduled chats always ask.
             </p>
           )}
           {r.action === "notes-read" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              Apple Notes, only when you ask about your notes in a chat ("check my notes"). Never in scheduled chats, never for another bot. Locked notes stay locked. macOS asks once to let Hope control Notes.
+              Only when you ask about your notes in a chat. Never in scheduled chats or for another bot. Locked notes stay locked.
             </p>
           )}
           {r.action === "notes-write" && r.mode !== "never" && (
-            <p className="mt-1.5 text-[13px] text-muted">New notes only, shown whole on a card before they're made. Hope never changes, moves or deletes a note.</p>
+            <p className="mt-1.5 text-[13px] text-muted">New notes only, shown in full before they're created. Never changes, moves or deletes a note.</p>
           )}
           {r.action === "mail-read" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              Apple Mail, every account in it, only when you ask about your own email in a chat ("check my email", "in Apple Mail"; not just "any new emails?"). Never in scheduled chats, never for another bot. Searches look at subjects and senders; reading a message doesn't mark it read. Mail must be open.
+              Every account in Apple Mail, only when you ask about your email in a chat. Never in scheduled chats or for another bot. Messages aren't marked read. Mail must be open.
             </p>
           )}
           {r.action === "messages-read" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              Off until you turn it on. iMessage and texts on this Mac, only when you ask about your own messages in a chat ("check my messages", "my texts"). Never in scheduled chats, never for another bot, and Hope can't send a message. Needs Full Disk Access for Hope, which also lets commands you allow reach other apps' data (Hope's own file tools still refuse it). Turning this off doesn't take that access away: remove it in System Settings too.{" "}
+              Off by default. iMessage and texts on this Mac, only when you ask about your messages in a chat. Never in scheduled chats or for another bot, and never sends. Requires Full Disk Access, which also lets commands you allow reach other apps' data. Turning this off doesn't remove that access: remove it in System Settings too.{" "}
               <button type="button" className="underline underline-offset-2 hover:text-ink" onClick={() => window.hope.openFullDiskAccess()}>
                 Open Full Disk Access
               </button>
@@ -90,66 +90,66 @@ export function Permissions() {
           )}
           {r.action === "apple-calendar-read" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              Apple Calendar, every calendar it shows (iCloud, Google, work), only when you ask about your calendar, meetings or schedule in a chat ("what's on my calendar tomorrow?"), or a schedule you set up names it ("every morning: what's on my calendar today?"). Never for another bot. macOS asks once to let Hope use Calendar.
+              Every calendar in Apple Calendar, only when you ask about your calendar in a chat or a schedule you set up names it. Never for another bot.
             </p>
           )}
           {r.action === "apple-calendar-write" && r.mode !== "never" && (
-            <p className="mt-1.5 text-[13px] text-muted">New events only, shown whole on a card first. Hope never invites anyone, and never changes or deletes an event.</p>
+            <p className="mt-1.5 text-[13px] text-muted">New events only, shown in full first. Never invites anyone, and never changes or deletes an event.</p>
           )}
           {r.action === "reminders-read" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              Apple Reminders, only when you ask about your reminders or to-dos in a chat ("what's on my to-do list?"), or a schedule you set up names them. Never for another bot. macOS asks once to let Hope use Reminders.
+              Only when you ask about your reminders in a chat, or a schedule you set up names them. Never for another bot.
             </p>
           )}
           {r.action === "reminders-write" && r.mode !== "never" && (
-            <p className="mt-1.5 text-[13px] text-muted">New reminders only, shown on a card first; one with a time alerts you then. Hope never changes, completes or deletes a reminder.</p>
+            <p className="mt-1.5 text-[13px] text-muted">New reminders only, shown first. Never changes, completes or deletes a reminder.</p>
           )}
           {r.action === "shortcuts-read" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              The names and folders of your shortcuts in the Shortcuts app, in your own chats, so "turn on the lights" can find "Lights On". Never for a schedule or another bot.
+              The names and folders of your shortcuts, in your own chats only. Never for a schedule or another bot.
             </p>
           )}
           {r.action === "shortcuts-run" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              One shortcut, when your message says "shortcut" or has every word of its name ("turn on the lights" → "Lights On"), after you allow it on a card, every time: a shortcut does whatever it was built to do, and Hope can't see inside it. So there's no "Always", and a schedule can't run one while you're away. Clicks and commands can still open Shortcuts.
+              One shortcut at a time, when your message says "shortcut" or its full name. Asks every time, because Hope can't see what a shortcut does. Schedules can't run one. Clicks and commands can still open Shortcuts.
             </p>
           )}
           {r.action === "browser-read" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              The address and title of the front tab in Safari, Chrome or Brave, only when you point at it in a chat ("summarise this page", "what's this site?", "in Safari"). Never the page itself, never an incognito window in Chrome or Brave, and never a browser that isn't open. Safari doesn't say whether a window is private, so a private Safari window's address and title can be read. Never for a schedule or another bot. macOS asks once to let Hope control each browser.
+              The address and title of the front tab in Safari, Chrome or Brave, only when you refer to it in a chat. Never the page itself, and never an incognito window in Chrome or Brave. Private Safari windows can be read, because Safari doesn't report them. Never for a schedule or another bot.
             </p>
           )}
           {r.action === "clipboard-read" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              The text you copied, only when you mention it in a chat ("summarise what I copied", "fix the grammar in my clipboard"). Something a password manager marked hidden is never read, and a picture or files only by their kind and size. Never for a schedule or another bot. The activity log keeps only how long it was. If macOS asks whether Hope may paste from other apps, that's this. On Wayland it can see the clipboard only while a Hope window is in front, so when you ask from the bar or a chat window (typed or said), it reads it as your question goes, on Always only. Otherwise it says it couldn't, and you can paste the text into the chat.
+              Copied text, only when you mention it in a chat. Items a password manager marks hidden are never read; pictures and files only by kind and size. Never for a schedule or another bot. The activity log records only the length.
             </p>
           )}
           {r.action === "clipboard-write" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              Puts text on your clipboard, replacing what's there, only when you ask in a chat ("copy that", "put the command on my clipboard"), so a web page or a file can't plant something there. Never for a schedule or another bot. On Ask, the card shows the whole text first. On Wayland it copies only while a Hope window is in front, and can't confirm the copy took, so the text is in its answer too.
+              Replaces your clipboard, only when you ask in a chat. Never for a schedule or another bot. On Ask, the full text is shown first.
             </p>
           )}
           {r.action === "quick-reminders" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              A notification at the time you asked for ("remind me in 20 minutes to stretch", "at 5 pm tell me to call Mum"), titled "Reminder you set". It goes off only while this computer is awake and Hope is running; if it's asleep or closed then, you'll see it late, marked missed. Only in your own chats: never for a schedule or another bot, so nothing an agent reads can put one on your screen. Not Apple Reminders: say "Reminders" or a list's name for those.
+              A notification at the time you ask for, titled "Reminder you set". It fires only while this computer is awake and Hope is running; otherwise it arrives late, marked missed. Your own chats only. Separate from Apple Reminders.
             </p>
           )}
           {r.action === "documents-read" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              The words in a PDF, Word, PowerPoint or OpenDocument file, which go to the agent. Never pictures: a scanned PDF has no words to read. On Ask, a card names the file first; "for this chat" lets the rest of that chat read documents without asking again. A command that reads one asks the same way, even with "Run a command" on Always. Never the off-limits places below, and never while "Read a file" is off. Other text files go by "Read a file".
+              Text from PDF, Word, PowerPoint and OpenDocument files, sent to the agent. Scanned PDFs have no text to read. Commands that read a document ask the same way. Never the off-limits places below, and never while "Read a file" is off.
             </p>
           )}
           {r.action === "mail-draft" && r.mode !== "never" && (
-            <p className="mt-1.5 text-[13px] text-muted">Drafts only, shown whole on a card first, then left in Mail's Drafts for you to send. Hope never sends, deletes or moves mail.</p>
+            <p className="mt-1.5 text-[13px] text-muted">Drafts only, shown in full first, then left in Mail's Drafts. Never sends, deletes or moves mail.</p>
           )}
           {r.action === "look-screen" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              A picture of the screen under your pointer, when an agent needs to see it. It goes only to that agent; Hope keeps none. Scheduled chats always ask.
+              A picture of the screen under your pointer, sent only to that agent. Hope keeps none. Scheduled chats always ask.
             </p>
           )}
           {r.action === "selection-read" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              The text you've highlighted in the app you're in, and that app's name, only when you point at it in a chat ("explain the text I selected") or say "this" from the bar or by voice. Never a password field, never the window's title or anything else in the app, and nothing is copied: your clipboard stays as it was. To rewrite it in place, the agent types over it (Type). Never for a schedule or another bot. On Linux it can be the text you last highlighted in any app.
+              The text you've selected and the app's name, only when you refer to it in a chat or say "this". Never password fields or anything else in the app. Your clipboard isn't touched. Never for a schedule or another bot.
             </p>
           )}
           </div>
@@ -161,7 +161,7 @@ export function Permissions() {
       <BotsSettings />
       <h2 className="mt-8 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Off limits to file tools</h2>
       <div className="rounded-2xl bg-side px-4 py-3.5">
-        <p className="text-[14px] text-ink/70">Hope's file tools never read or change these, whatever the settings above say:</p>
+        <p className="text-[14px] text-ink/70">File tools never read or change these, whatever the settings above:</p>
         <ul className="mt-2 grid gap-1 text-[14px] sm:grid-cols-2">
           {PROTECTED.map((p) => (
             <li key={p} className="flex items-center gap-2">
@@ -170,7 +170,7 @@ export function Permissions() {
             </li>
           ))}
         </ul>
-        <p className="mt-3 text-[13px] text-ink">A command you allow runs with your full access and can reach these. Read command cards before you allow them.</p>
+        <p className="mt-3 text-[13px] text-ink">Commands you allow run with your full access and can reach these. Read each command before allowing it.</p>
       </div>
     </PageShell>
   );

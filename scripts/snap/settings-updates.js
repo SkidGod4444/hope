@@ -12,7 +12,7 @@
   while (Date.now() < until && !(row = [...document.querySelectorAll("span")].find((s) => s.textContent === "Check for new versions"))) await sleep(100);
   if (!row) return { found: false };
   const card = row.closest(".rounded-2xl");
-  const outLine = () => [...card.querySelectorAll("p")].find((p) => / is out\./.test(p.textContent));
+  const outLine = () => [...card.querySelectorAll("p")].find((p) => / is available\./.test(p.textContent));
   const before = { on: dm.get().prefs["updates.check"] !== "off", line: !!outLine() };
   await window.hope.call("prefs.set", { key: "updates.latest", value: "9.9.9" });
   const lineBy = Date.now() + 5000;

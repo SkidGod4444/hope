@@ -315,7 +315,7 @@ async function signInFirst() {
   if (gate === "broken") {
     gatePhase = "quitting";
     log("sign-in: this build needs sign-in and it didn't load; Hope won't start");
-    dialog.showErrorBox("Hope can't start", "This copy of Hope needs you to sign in, and its sign-in didn't load. Install Hope again.");
+    dialog.showErrorBox("Hope can't start", "Sign-in couldn't load. Reinstall Hope.");
     app.quit();
     return new Promise(() => {});
   }
@@ -402,7 +402,7 @@ async function gateCheck({ expired = false } = {}) {
     gatePhase = "holding";
     holdSince = Date.now();
     log("sign-in: ended on its own while agents work; they finish, then Hope locks");
-    notify("Sign in to Hope again", "Your sign-in ended. Agents already working will finish; nothing new starts until you sign in.", () => account.open());
+    notify("Sign in to Hope again", "Your session ended. Running agents will finish. Sign in to start new work.", () => account.open());
     account.open();
     holdTimer = setInterval(() => gateCheck({ expired: true }), 15_000);
   } else if (next === "resume") {
@@ -925,7 +925,7 @@ function setKeys(name) {
 const THEMES = [
   ["dark", "Dark"],
   ["light", "Light"],
-  ["system", "Match the system"],
+  ["system", "System"],
 ];
 const themeName = () => (THEMES.some(([k]) => k === prefs["look.theme"]) ? prefs["look.theme"] : "dark");
 function applyTheme() {
@@ -1470,7 +1470,7 @@ function lockedKey({ id, name, file, pattern, method, onChange }) {
       const key = String(raw ?? "").trim();
       if (!pattern.test(key)) throw new Error(`That doesn't look like a ${name} key.`);
       if (snapshot || selfcheck) throw new Error("Not saved: this is a test run.");
-      if (!keyCanLock()) throw new Error("This computer has no keychain to lock the key with, so Hope won't keep it.");
+      if (!keyCanLock()) throw new Error("No keychain available, so the key can't be saved.");
       const f = where();
       fs.writeFileSync(`${f}.part`, safeStorage.encryptString(key), { mode: 0o600 });
       fs.renameSync(`${f}.part`, f);
@@ -1576,7 +1576,7 @@ function connectorEvent(m) {
 /** Connect from Settings: only where the sign-in can be locked away, and never in a test run. */
 function connectorConnect(params) {
   if (snapshot || selfcheck) throw new Error("Not connected: this is a test run.");
-  if (!keyCanLock()) throw new Error("This computer has no keychain to lock the sign-in with, so Hope won't keep it.");
+  if (!keyCanLock()) throw new Error("No keychain available, so the sign-in can't be saved.");
   return call("connectors.connect", params ?? {});
 }
 
@@ -2349,7 +2349,7 @@ async function checkForUpdate() {
   broadcast({ event: "prefs.updated", prefs });
   refreshTray();
   // Once per version: the menu keeps saying so until it's installed.
-  if (found && found !== before) notify(`Hope ${found} is out`, "Click to get it from the releases page.", () => shell.openExternal(`${RELEASES}/latest`));
+  if (found && found !== before) notify(`Hope ${found} is available`, "Click to download.", () => shell.openExternal(`${RELEASES}/latest`));
 }
 
 /** The next check in `ms`, then one a day; none while checks are off (Settings › Updates). */
@@ -2546,8 +2546,8 @@ function refreshTray() {
   if (!tray) return;
   const need = [...waiting.values()].reduce((a, b) => a + b, 0);
   tray.setImage(nativeImage.createFromPath(path.join(here, "assets", busy.size || need ? ICONS.busy : ICONS.idle)));
-  if (isMac) tray.setTitle(need ? " Needs OK" : "");
-  tray.setToolTip(need ? "Hope: waiting for your OK" : busy.size ? "Hope: working…" : "Hope");
+  if (isMac) tray.setTitle(need ? " Approval" : "");
+  tray.setToolTip(need ? "Hope: needs approval" : busy.size ? "Hope: working…" : "Hope");
   const agentItems = agents
     .filter((a) => a.installed)
     .map((a) => ({
@@ -2564,7 +2564,7 @@ function refreshTray() {
     Menu.buildFromTemplate([
       ...(coreGone
         ? [
-            { label: "Hope stopped working: restart it", click: () => (app.relaunch(), app.exit(0)) },
+            { label: "Hope stopped working. Restart Hope", click: () => (app.relaunch(), app.exit(0)) },
             { type: "separator" },
           ]
         : []),
@@ -2576,30 +2576,30 @@ function refreshTray() {
       { label: isMac && chord ? `Talk                       hold ${keysLabel()}` : "Talk: hold the mic button in the bar", enabled: false },
       ...dictation.hint(),
       ...(voiceNote ? [{ label: voiceNote, enabled: false }] : []),
-      ...(need ? [{ label: `${need} waiting for your OK`, click: () => showWaiting() }] : []),
+      ...(need ? [{ label: `${need} awaiting approval`, click: () => showWaiting() }] : []),
       { label: "Show last answer       ↑ in the bar", enabled: !!lastAsked, click: () => showLastAnswer() },
       ...(busy.size
         ? [{ label: busy.size > 1 ? `Stop all ${busy.size} agents` : "Stop the agent", click: () => stopAgents("the tray") }]
         : []),
       { type: "separator" },
       { label: "Agents & activity…", click: () => openMain("chat") },
-      { label: "What agents may do…", click: () => openMain("permissions") },
+      { label: "Permissions…", click: () => openMain("permissions") },
       { label: "Settings…", accelerator: isMac ? "Command+," : undefined, click: () => openMain("settings") },
       { label: "Set up Hope…", click: () => openSetup() },
       {
-        label: "Open the bar",
+        label: "Bar position",
         submenu: BAR_PLACES.map(([k, label]) => ({ label, type: "radio", checked: barPlace() === k, click: () => setBarPlace(k) })),
       },
       { label: "Theme", submenu: THEMES.map(([k, label]) => ({ label, type: "radio", checked: themeName() === k, click: () => setTheme(k) })) },
       ...(isMac && chord
-        ? [{ label: "Keys", submenu: [...KEYS.map(([k, label]) => ({ label, type: "radio", checked: keysName() === k, click: () => setKeys(k) })), ...dictation.menu()] }]
+        ? [{ label: "Shortcuts", submenu: [...KEYS.map(([k, label]) => ({ label, type: "radio", checked: keysName() === k, click: () => setKeys(k) })), ...dictation.menu()] }]
         : isMac
           ? []
           : dictation.menu()),
       // For new agents: the main agent keeps its engine and what it remembers (the bar's picker moves it).
-      { label: "Engine for New Agents", submenu: agentItems.length ? agentItems : [{ label: "Looking for agents…", enabled: false }] },
+      { label: "Engine for new agents", submenu: agentItems.length ? agentItems : [{ label: "Looking for engines…", enabled: false }] },
       { type: "separator" },
-      ...(newerKnown() ? [{ label: `Hope ${newerKnown()} is out…`, click: () => shell.openExternal(`${RELEASES}/latest`) }] : []),
+      ...(newerKnown() ? [{ label: `Hope ${newerKnown()} is available…`, click: () => shell.openExternal(`${RELEASES}/latest`) }] : []),
       { label: "Quit Hope", accelerator: isMac ? "Command+Q" : undefined, click: () => app.quit() },
     ]),
   );
@@ -2710,7 +2710,7 @@ function onCoreEvent(m) {
     case "voice.state":
       if (m.state !== "downloading") log(`voice ${m.state}${m.message ? `: ${m.message}` : ""}`);
       if (m.state === "downloading") {
-        const next = `Voice: getting ready… ${m.progress}%`;
+        const next = `Downloading speech model… ${m.progress}%`;
         if (next === voiceNote) return;
         voiceNote = next;
       } else if (m.state === "ready") {
@@ -2748,7 +2748,7 @@ function onCoreEvent(m) {
     }
     case "schedule.ran":
       log(`schedule started: ${String(m.title).length} characters of title`);
-      if (!someWindowFocused()) notify("Hope started a scheduled task", String(m.title).slice(0, 120), () => openMain(`thread:${m.threadId}`));
+      if (!someWindowFocused()) notify("Scheduled task started", String(m.title).slice(0, 120), () => openMain(`thread:${m.threadId}`));
       return;
     case "approval.request":
       waiting.set(m.threadId, (waiting.get(m.threadId) ?? 0) + 1);
@@ -2758,7 +2758,7 @@ function onCoreEvent(m) {
       if (captionShows(m.threadId)) break;
       if (!(mainWin && !mainWin.isDestroyed() && mainWin.isFocused())) {
         showCaption(m.threadId, { speak: false, corner: true });
-        notify("Hope needs your OK", `${m.label}: ${String(m.target).slice(0, 120)}`, () => openMain(`thread:${m.threadId}`));
+        notify("Approval needed", `${m.label}: ${String(m.target).slice(0, 120)}`, () => openMain(`thread:${m.threadId}`));
       }
       break;
     case "message.updated":
@@ -3208,7 +3208,7 @@ app.whenReady().then(async () => {
     () =>
       notify(
         "Hope is in the menu bar",
-        isMac ? (chord ? `Tap ${keysLabel()} to ask it something. Hold ${keysLabel()} to talk.` : "Click its icon to ask it something.") : hotkey ? `Press ${hotkey} to ask it something.` : "Click its icon to ask it something.",
+        isMac ? (chord ? `Tap ${keysLabel()} to ask. Hold ${keysLabel()} to talk.` : "Click its icon to ask.") : hotkey ? `Press ${hotkey} to ask.` : "Click its icon to ask.",
         () => showBar({ focus: true }),
       ),
     1500,

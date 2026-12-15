@@ -28,7 +28,7 @@ export function RefusalCard({ className = "" }: { className?: string }) {
           }}
           className="h-8 shrink-0 rounded-full bg-ink px-3.5 text-[13px] font-semibold text-white hover:bg-black"
         >
-          Open Account
+          Open account
         </button>
       )}
       <button onClick={() => set({ refusal: null })} aria-label="Dismiss" className="h-8 shrink-0 rounded-full px-2 text-muted hover:text-ink">
@@ -60,7 +60,7 @@ export function HopePlans() {
     setSaid(null);
     try {
       const r = await window.hope.server!.open(kind);
-      setSaid(r.error ?? "Finish in your browser. This page updates when the payment arrives.");
+      setSaid(r.error ?? "Finish in your browser. This page updates after payment.");
     } catch (e) {
       setSaid(errorText(e));
     } finally {
@@ -82,13 +82,13 @@ export function HopePlans() {
   if (acct.unreachable)
     return (
       <div className="flex items-center gap-4 px-4 py-3.5">
-        <p className="flex-1 text-[13px] text-muted">Hope can't reach its server, so it can't check your plan. Nothing runs until it's back.</p>
+        <p className="flex-1 text-[13px] text-muted">Can't reach Hope's server to check your plan. Hope is paused until it reconnects.</p>
         <button onClick={load} className="h-9 rounded-full border border-line px-4 text-[13.5px] font-semibold hover:bg-black/[.04]">
           Try again
         </button>
       </div>
     );
-  if (!acct.signedIn || !acct.access || !acct.prices) return <p className="px-4 py-3.5 text-[13px] text-muted">Sign in above to pick a plan. Until then, Hope doesn't run.</p>;
+  if (!acct.signedIn || !acct.access || !acct.prices) return <p className="px-4 py-3.5 text-[13px] text-muted">Sign in above to choose a plan.</p>;
 
   const { access, prices } = acct;
   const tax = prices.taxOnTop ? " plus tax" : "";
@@ -104,11 +104,11 @@ export function HopePlans() {
             <span className="text-[15px] font-medium">Hope's AI</span>
             <p className="mt-0.5 text-[13px] text-muted">
               {startedHopeAi
-                ? `${credits.toLocaleString(undefined, { maximumFractionDigits: 2 })} credits left. When they run low, Hope adds ${prices.topUp.credits} for ${money(prices.topUp.cents, prices.currency)}${tax} from your card. Your own agents and voice come with it while you have credits.`
-                : `Claude through Hope, voice, and your own agents too. ${money(prices.start.cents, prices.currency)}${tax} for ${prices.start.credits} credits, then ${prices.topUp.credits} more for ${money(prices.topUp.cents, prices.currency)}${tax} each time they run low.`}
+                ? `${credits.toLocaleString(undefined, { maximumFractionDigits: 2 })} credits left. When they run low, ${prices.topUp.credits} more are added for ${money(prices.topUp.cents, prices.currency)}${tax} from your card. Includes voice and your own agents.`
+                : `Claude, voice and your own agents. ${money(prices.start.cents, prices.currency)}${tax} for ${prices.start.credits} credits, then ${prices.topUp.credits} more for ${money(prices.topUp.cents, prices.currency)}${tax} each time they run low.`}
             </p>
             {access.topUp === "pending" && <p className="mt-1 text-[13px] text-muted">Adding credits from your card…</p>}
-            {access.topUp === "card_failed" && <p className="mt-1 text-[13px] font-medium text-ink">Your card was refused, so no more credits were added. Update it to go on.</p>}
+            {access.topUp === "card_failed" && <p className="mt-1 text-[13px] font-medium text-ink">Your card was declined. Update it to add credits.</p>}
           </div>
           {access.topUp === "card_failed" ? button("card", "Update card") : startedHopeAi ? button("portal", "Billing", true) : button("start", "Start")}
         </div>
@@ -122,7 +122,7 @@ export function HopePlans() {
                 {own?.access
                   ? `Paid through ${paidThrough}${own.renews ? ", and renews then." : ". It doesn't renew."}`
                   : own?.status === "on_hold"
-                    ? "Your last payment didn't go through, so the plan is paused. Update your card to go on."
+                    ? "Payment failed and the plan is paused. Update your card to resume."
                     : `Claude Code, Codex or your own API key, without Hope's AI or voice. ${money(prices.ownAgent.cents, prices.currency)} a ${prices.ownAgent.every}${tax}.`}
               </p>
             </div>

@@ -51,7 +51,7 @@ export function App() {
       <main className="relative flex min-w-0 flex-1 flex-col bg-white">
         {coreDown && (
           <div role="alert" className="bg-ink/10 px-4 py-2 text-center text-[13px] font-medium text-ink">
-            Hope's core stopped. Restart the app to continue.
+            Hope stopped working. Restart Hope to continue.
           </div>
         )}
         {view === "chat" && <ThreadView />}
@@ -218,7 +218,7 @@ function AgentRow({ t, active, state }: { t: Thread; active: boolean; state: Age
         <span className="flex items-baseline gap-2">
           <span className="truncate text-[14.5px] font-semibold">{t.title}</span>
           {t.main && (
-            <span title="The main agent: ⌥⌘ talks to this one" className="shrink-0 rounded-full bg-black/[.06] px-1.5 text-[10.5px] font-semibold tracking-wide text-ink/70 uppercase">
+            <span title="Main agent: ⌥⌘ asks this one" className="shrink-0 rounded-full bg-black/[.06] px-1.5 text-[10.5px] font-semibold tracking-wide text-ink/70 uppercase">
               Main
             </span>
           )}

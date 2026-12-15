@@ -30,7 +30,7 @@
     found: true,
     ...shown,
     more,
-    refused: said.includes("goes on below the box"),
+    refused: said.includes("Read the full command first"),
     stillWaiting: dm.get().waiting[t.id] > 0,
   };
 })();

@@ -1,7 +1,7 @@
 // "Beta" beside a feature that's new and so far tried only on test machines (CI's), not on a real
 // computer (the user's choice, 2026-12-02). The core says which permissions are beta (policy.rs
 // `Action::BETA`); a feature with no permission of its own (an account, a file kind) uses these too.
-export const BETA_NOTE = "Beta: new, and so far tried only on test machines.";
+export const BETA_NOTE = "Beta: not yet widely tested.";
 
 export function BetaPill() {
   return (

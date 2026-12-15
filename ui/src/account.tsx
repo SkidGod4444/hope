@@ -82,7 +82,7 @@ const clerkLook = {
 // The page shows the logo instead of the name, so the titles don't name it either.
 const clerkWords = {
   signIn: { start: { title: "Sign in", titleCombined: "Sign in" } },
-  signUp: { start: { title: "Make your account", titleCombined: "Make your account" } },
+  signUp: { start: { title: "Create your account", titleCombined: "Create your account" } },
 };
 
 /** Hope's logo: the H from his sweater, in white on nothing (assets/icon/hope-small.svg; the
@@ -142,8 +142,8 @@ function Account() {
   if (!publishableKey) {
     return (
       <Frame>
-        <Note title="Sign-in isn't set up in this build">
-          <p>This copy was built without its sign-in key, so there is nothing to sign in to here.</p>
+        <Note title="Sign-in unavailable">
+          <p>This build has no sign-in key.</p>
         </Note>
       </Frame>
     );
@@ -158,7 +158,7 @@ function Account() {
         </ClerkLoading>
         <ClerkFailed>
           <Note title="Couldn't reach sign-in">
-            <p>Check your connection, then close and open this window again.</p>
+            <p>Check your connection, then reopen this window.</p>
           </Note>
         </ClerkFailed>
         <ClerkLoaded>

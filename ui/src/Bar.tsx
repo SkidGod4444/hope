@@ -138,7 +138,7 @@ export function Bar() {
       if (r.send) ask(r.send, putInBox);
       else if (r.box) {
         putInBox(r.box);
-        showToast("That answer stopped. What you said is in the box; press ↩ to send it.");
+        showToast("The answer stopped. Press ↩ to send what you said.");
       }
     };
     const offCardDone = window.hope.bar.onCardDone(() => apply(cardDone(held.current, get().activeId)));
@@ -168,7 +168,7 @@ export function Bar() {
       }
       if (input.current?.value.trim()) {
         putInBox(said);
-        showToast("Added to what you typed.");
+        showToast("Added to your message.");
       } else {
         ask(said, setText);
       }
@@ -194,7 +194,7 @@ export function Bar() {
     const t = text.trim();
     if (!t) return;
     // What you typed stays in the box for when this answer is done.
-    if (mainBusy) return showToast("Still on the last question: wait for its answer, or press Stop.");
+    if (mainBusy) return showToast("Still answering. Wait, or press Stop.");
     setText("");
     await ask(t, setText);
   }
@@ -283,7 +283,7 @@ export function Bar() {
                     window.hope.bar.last();
                   }
                 }}
-                placeholder={coreDown ? "Hope's core stopped. Quit and reopen it." : main?.preview ? "Ask a follow-up…" : "What should I do on your computer?"}
+                placeholder={coreDown ? "Hope stopped working. Quit and reopen Hope." : main?.preview ? "Ask a follow-up…" : "Ask Hope…"}
                 className="no-drag field-sizing-content block max-h-40 min-h-9 w-full resize-none bg-transparent py-[7px] text-[16px] leading-[1.4] outline-none"
               />
             )}
@@ -364,7 +364,7 @@ export function Bar() {
                 aria-label="Start fresh"
                 disabled={mainBusy}
                 onClick={async () => {
-                  if (await startFresh(main.id)) showToast("Started fresh: the main agent's next message begins a new conversation.");
+                  if (await startFresh(main.id)) showToast("Started a new conversation.");
                   input.current?.focus();
                 }}
                 className="grid size-8 place-items-center rounded-full text-muted hover:bg-bubble hover:text-ink disabled:opacity-40"
@@ -393,14 +393,14 @@ export function Bar() {
                   }}
                   className="shrink-0 font-semibold text-ink underline underline-offset-2"
                 >
-                  Open Account
+                  Open account
                 </button>
               )}
             </>
           ) : toast ? (
             <span className="font-medium text-ink">{toast}</span>
           ) : voice.state === "downloading" ? (
-            <span className="truncate">Getting voice ready (one-time 190 MB download)… {voice.progress ?? 0}%</span>
+            <span className="truncate">Downloading speech model (190 MB)… {voice.progress ?? 0}%</span>
           ) : voice.state === "error" && voice.message ? (
             <span title={voice.message} className="truncate font-medium text-ink">
               {voice.message}

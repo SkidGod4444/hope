@@ -34,8 +34,8 @@ export function BotsSettings() {
   return (
     <div data-bots>
       <p className="mb-3 text-[13.5px] text-muted">
-        Your own bots, each with a role. Pick one in the bar to ask it. A bot can hand part of a task to a teammate, and says so
-        when it does; the teammate works in a chat of its own and asks before risky steps like any chat.
+        Bots are agents with a set role. Pick one in the bar. A bot can hand part of a task to another bot, which works in its own chat and asks before
+        risky steps.
       </p>
       <div className="divide-y divide-line rounded-2xl border border-line">
         {!bots.length && !draft && <p className="px-4 py-6 text-center text-[14px] text-muted">No bots yet.</p>}
@@ -62,7 +62,7 @@ export function BotsSettings() {
               >
                 <Pencil size={14} />
               </button>
-              <DeleteButton what="bot" body={`${b.name} leaves the bar and your team. Its chats stay to read, but can't go on.`} onDelete={() => remove(b)} />
+              <DeleteButton what="bot" body={`${b.name} is removed from the bar. Its chats stay, read-only.`} onDelete={() => remove(b)} />
             </div>
           ),
         )}
@@ -146,7 +146,7 @@ function Editor({
               </option>
             ))}
           </select>
-          <p className="text-[12px] text-muted">Your main agent stays on the model in Settings › AI.</p>
+          <p className="text-[12px] text-muted">The main agent uses the model in Settings › AI.</p>
         </div>
       )}
       <textarea
@@ -159,7 +159,7 @@ function Editor({
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) save();
           if (e.key === "Escape") onDone();
         }}
-        placeholder="Its role: what it does, e.g. Turns my notes into a short post"
+        placeholder="Role, e.g. Turns my notes into a short post"
         className="mt-2 block w-full resize-none rounded-xl border border-line bg-white px-3.5 py-2 text-[14px] leading-snug outline-none placeholder:text-muted hover:border-muted/50 focus:border-muted/60 select-text"
       />
       {(
@@ -187,7 +187,7 @@ function Editor({
           </div>
         </div>
       ))}
-      <p className="mt-1.5 text-[12px] text-muted">This only narrows Permissions: a bot still asks wherever any chat would.</p>
+      <p className="mt-1.5 text-[12px] text-muted">Bots still ask wherever Permissions requires it.</p>
       <div className="mt-3 flex justify-end gap-2">
         <button onClick={onDone} className="h-8 rounded-full px-3 text-[13px] text-muted hover:text-ink">
           Cancel

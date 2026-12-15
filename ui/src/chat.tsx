@@ -93,9 +93,8 @@ function DeleteChat({ id, title, main }: { id: string; title: string; main?: boo
       </button>
       {asking && (
         <Confirm title="Delete this agent?" confirm="Delete" onConfirm={remove} onClose={() => setAsking(false)}>
-          “{title}” and its conversation{filed ? `, with the ${filed === 1 ? "chat" : `${filed} chats`} it had with your bots,` : ""} are removed from Hope. Files it
-          changed stay as they are.
-          {main && " ⌥⌘ starts a new main agent next time."}
+          Removes “{title}” and its conversation{filed ? ` and ${filed === 1 ? "1 bot chat" : `${filed} bot chats`}` : ""}. Files it changed are kept.
+          {main && " ⌥⌘ will start a new main agent."}
         </Confirm>
       )}
     </div>
@@ -160,7 +159,7 @@ function Filed({ t }: { t: Thread }) {
 function FreshButton({ id, busy }: { id: string; busy: boolean }) {
   return (
     <button
-      title={busy ? "Start fresh (stop it first)" : "Start fresh: its next message begins a new conversation"}
+      title={busy ? "Start fresh (stop the agent first)" : "Start fresh: begin a new conversation"}
       aria-label="Start fresh"
       disabled={busy}
       onClick={() => startFresh(id)}
@@ -175,7 +174,7 @@ function FreshButton({ id, busy }: { id: string; busy: boolean }) {
 function MakeMain({ id }: { id: string }) {
   return (
     <button
-      title="Make this the main agent (the one ⌥⌘ talks to). Its OKs are then for one step at a time."
+      title="Make this the main agent (⌥⌘). Its approvals then apply one step at a time."
       aria-label="Make this the main agent"
       onClick={() => call("threads.main", { id }).catch((e) => toast(errorText(e)))}
       className="grid size-8 place-items-center rounded-lg text-muted hover:bg-black/5 hover:text-ink"
@@ -210,7 +209,7 @@ export function JobMenu({ id, job, moved }: { id: string; job: Job; moved: boole
       <button
         aria-haspopup="menu"
         aria-expanded={open}
-        title={`${JOBS[job].about}. ${moved ? "You moved it here." : "Hope picked this from what the chat does."}`}
+        title={`${JOBS[job].about}. ${moved ? "You moved it here." : "Chosen automatically."}`}
         onClick={() => setOpen((o) => !o)}
         className="inline-flex items-center gap-0.5 rounded-md bg-black/[.06] py-px pr-1 pl-1.5 text-[11.5px] font-medium text-ink/75 hover:bg-black/10 hover:text-ink"
       >
@@ -224,7 +223,7 @@ export function JobMenu({ id, job, moved }: { id: string; job: Job; moved: boole
           </button>
           {moved && (
             <button role="menuitem" className={item} onClick={() => move(null)}>
-              Let Hope pick
+              Choose automatically
             </button>
           )}
         </span>
@@ -395,7 +394,7 @@ function Composer({ threadId, agent, busy }: { threadId: string; agent: string; 
             </button>
           )}
         </div>
-        <p className="mt-2 text-center text-[11.5px] text-muted">Hope works on this computer. What it asks about first is set in Permissions.</p>
+        <p className="mt-2 text-center text-[11.5px] text-muted">Approval rules are in Permissions.</p>
       </div>
     </div>
   );
@@ -437,12 +436,12 @@ export function NewChat() {
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[680px] px-6 pt-4 pb-12">
           <Mascot size={52} />
-          <h1 className="mt-5 font-pixel text-[34px] leading-[1.1]">What should we get done on your computer?</h1>
-          <p className="mt-1.5 text-[15px] text-muted">A new agent: pick its engine and where it works. What it asks about first is set in Permissions.</p>
+          <h1 className="mt-5 font-pixel text-[34px] leading-[1.1]">New agent</h1>
+          <p className="mt-1.5 text-[15px] text-muted">Choose an engine and where it works. Approval rules are in Permissions.</p>
 
           <h2 className="mt-8 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Engine</h2>
           {!agents ? (
-            <p data-loading className="text-[14px] text-muted">Looking for engines on this computer…</p>
+            <p data-loading className="text-[14px] text-muted">Looking for engines…</p>
           ) : (
             // As many columns as fit this window (the screen's width gave 3 cut-off names at 760).
             <div role="group" aria-label="Engine" className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-2">
@@ -478,7 +477,7 @@ export function NewChat() {
           <h2 className="mt-7 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Works in</h2>
           <div role="group" aria-label="Works in" className="flex flex-wrap gap-2">
             <button onClick={() => setFolder(null)} aria-pressed={!folder} className={`flex h-10 items-center gap-2 rounded-full border px-4 text-[14px] font-medium ${!folder ? "border-ink ring-1 ring-ink" : "border-line hover:border-muted/50"}`}>
-              <FolderPlus size={16} /> A new folder for this agent
+              <FolderPlus size={16} /> Its own folder
             </button>
             <button
               onClick={async () => {

@@ -32,12 +32,12 @@ const CHANGE_ACTIONS = new Set(Object.values(CONNECTOR_ACTIONS).flat());
 
 /** A line under a connected account's row, where it does less than its name suggests. */
 const PROMISE: Record<string, string> = {
-  microsoft: "Never sends: drafts wait in Outlook for you to send. Events are added with nobody invited. OneDrive is read only.",
+  microsoft: "Never sends. Drafts stay in Outlook, events have no invitees, and OneDrive is read-only.",
 };
 export const isConnectorAction = (action: string) => CHANGE_ACTIONS.has(action);
 
 const CHOICES = [
-  ["ask", "Ask me"],
+  ["ask", "Ask"],
   ["always", "Always"],
   ["never", "Never"],
 ] as const;
@@ -64,15 +64,15 @@ export function Connectors() {
   return (
     <div className="rounded-2xl border border-line">
       <p className="px-4 pt-3.5 pb-1 text-[13px] text-muted">
-        Hope reads an account only when you ask for it in a chat ("check my Slack"), never because an email, a message or a page says to. Sending,
-        drafting, posting or changing anything follows the choice under each account: Ask me shows a card first. Sign-ins stay on this computer, locked by{" "}
+        Accounts are read only when you ask in a chat, never because an email, message or page says to. Sending, posting and changes follow the setting
+        under each account. Sign-ins stay on this computer, locked by{" "}
         {lockedBy()}.
       </p>
       <div className="divide-y divide-line">
         {accounts?.map((a) => <AccountRow key={a.source} a={a} onChange={(list) => setAccounts(list)} />)}
         {!accounts && failed && (
           <div role="alert" className="flex items-center gap-4 px-4 py-3.5">
-            <span className="min-w-0 flex-1 text-[13px] text-ink">Couldn't list your accounts: {failed}</span>
+            <span className="min-w-0 flex-1 text-[13px] text-ink">Couldn't load accounts: {failed}</span>
             <button onClick={load} className="h-8 rounded-full px-3 text-[13px] font-semibold text-ink hover:bg-black/[.05]">
               Try again
             </button>
@@ -120,7 +120,7 @@ function AccountRow({ a, onChange }: { a: Account; onChange: (list: Account[]) =
       : a.state === "connecting"
         ? "Waiting for your browser…"
         : a.state === "reconnect"
-          ? "Sign-in stopped working"
+          ? "Reconnect needed"
           : "Not connected";
   const canSend =
     a.needs === "key" ? key.trim().length > 0 : a.needs === "client" ? clientId.trim().length > 0 && (a.secret !== "required" || clientSecret.trim().length > 0) : true;
@@ -213,7 +213,7 @@ function AccountRow({ a, onChange }: { a: Account; onChange: (list: Account[]) =
           )}
           <div className="flex items-center justify-end gap-2">
             <button type="button" onClick={() => setOpen(false)} className="h-9 rounded-full px-3 text-[13px] font-semibold text-ink hover:bg-black/[.05]">
-              Not now
+              Cancel
             </button>
             <button disabled={!canSend || busy} className="h-9 rounded-full bg-ink px-4 text-[13.5px] font-semibold text-white hover:bg-black disabled:bg-muted/40">
               {a.needs === "key" ? "Save" : "Open sign-in"}

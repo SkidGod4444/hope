@@ -26,25 +26,25 @@ export type SetupStatus = {
 type Tone = "ok" | "todo" | "off" | "busy" | "warn";
 
 const mac = window.hope.platform === "darwin";
-const win = window.hope.platform === "win32";
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** One line: what it is, where it stands, and the one thing to do. `why` is the tooltip (and the row's
+ * description to a screen reader); `does` names the button for one ("Allow microphone"). */
 function Row(props: {
   icon: React.ReactNode;
   title: string;
   why: string;
   tone: Tone;
   label: string;
-  action?: { text: string; run: () => void };
+  action?: { text: string; does?: string; run: () => void };
   focus?: boolean;
 }) {
   const { icon, title, why, tone, label, action, focus } = props;
   return (
-    <div className={`flex items-center gap-3.5 rounded-2xl bg-white px-4 py-3.5 ${focus ? "ring-2 ring-brand/70" : ""}`}>
-      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-bubble text-ink">{icon}</span>
-      <div className="min-w-0 flex-1">
-        <div className="text-[14.5px] font-semibold leading-tight">{title}</div>
-        <div className="mt-0.5 text-[12.5px] leading-snug text-muted">{why}</div>
+    <div role="group" aria-label={title} aria-description={why} title={why} className={`flex h-10 items-center gap-2.5 px-3 ${focus ? "rounded-xl ring-2 ring-brand/70" : ""}`}>
+      <span className="shrink-0 text-muted">{icon}</span>
+      <div className="min-w-0 flex-1 truncate text-[13.5px] font-medium">
+        {title}
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <span
@@ -58,7 +58,7 @@ function Row(props: {
           {label}
         </span>
         {action && (
-          <button onClick={action.run} className="no-drag h-8 rounded-full bg-ink px-3.5 text-[13px] font-semibold text-white hover:bg-black">
+          <button onClick={action.run} aria-label={action.does} className="no-drag h-7 rounded-full bg-ink px-3 text-[12.5px] font-semibold text-white hover:bg-black">
             {action.text}
           </button>
         )}
@@ -175,7 +175,7 @@ export function Setup() {
         {problem && (
           <>
             <p role="alert" className="text-[14px] text-ink">
-              Couldn't check this computer's settings: {problem}
+              Couldn't read permissions. {problem}
             </p>
             <div className="flex gap-2">
               <button onClick={() => window.hope.setup.finish(false)} className="no-drag h-10 rounded-full px-4 text-[14px] font-medium text-muted hover:text-ink">
@@ -212,7 +212,7 @@ export function Setup() {
     (asks.folders && !foldersAsked) ||
     (!voiceOk && !st.voice.downloading && progress === null);
   // Same rows on every system; one that asks nothing says so.
-  const nothing = { tone: "ok" as Tone, label: "No permission needed" };
+  const nothing = { tone: "ok" as Tone, label: "Not needed" };
   const hotkey = st.hotkey?.replace("Control", "Ctrl");
   const wl = !!st.wayland;
   const desk = st.wayland ?? "GNOME";
@@ -222,181 +222,160 @@ export function Setup() {
       : "allow control of the keyboard and pointer, pick every screen if it asks, then share the screen";
   const gk = st.gnomeKeys;
   const ctrl = (k: string | null) => k?.replace("Control", "Ctrl") ?? "";
+  const denied = folders.filter(([, v]) => v === "denied").map(([k]) => k);
+  const settings = (what: Parameters<typeof window.hope.setup.openSettings>[0], name: string) => ({
+    text: "Open Settings",
+    does: `Open Settings for ${name}`,
+    run: () => window.hope.setup.openSettings(what),
+  });
 
   const micRow = (
       <Row
-        icon={<Mic size={17} />}
+        icon={<Mic size={16} />}
         title="Microphone"
-        why={mac ? `Hears you only while you hold ${keys} or the mic button. Nothing is recorded otherwise.` : "Hears you only while you hold the mic button or dictate. Nothing is recorded otherwise."}
+        why={mac ? `Used only while you hold ${keys} or the mic button.` : "Used only while you hold the mic button or dictate."}
         focus={step === "mic" && !micOk}
         {...(!asks.mic
           ? nothing
           : asking === "mic"
-          ? { tone: "busy" as Tone, label: "Answer the box" }
+          ? { tone: "busy" as Tone, label: "Waiting…" }
           : micOk
             ? heard === "checking"
-              ? { tone: "busy" as Tone, label: "Checking it hears you" }
+              ? { tone: "busy" as Tone, label: "Testing…" }
               : heard === "no"
-                ? { tone: "warn" as Tone, label: "No sound arrived", action: { text: "Try again", run: () => ask("mic-test") } }
-                : { tone: "ok" as Tone, label: heard === "yes" ? "Hears you" : "Allowed" }
+                ? { tone: "warn" as Tone, label: "No sound detected", action: { text: "Test again", does: "Test microphone again", run: () => ask("mic-test") } }
+                : { tone: "ok" as Tone, label: heard === "yes" ? "Working" : "Allowed" }
             : st.mic === "not-determined"
-              ? { tone: "todo" as Tone, label: "", action: { text: "Allow", run: () => ask("mic") } }
-              : { tone: "off" as Tone, label: "Off", action: { text: "Open Settings", run: () => window.hope.setup.openSettings("mic") } })}
+              ? { tone: "todo" as Tone, label: "", action: { text: "Allow", does: "Allow microphone", run: () => ask("mic") } }
+              : { tone: "off" as Tone, label: "Off", action: settings("mic", "microphone") })}
       />
   );
 
   return (
-    <div ref={box} className="flex flex-col px-7 pt-7 pb-6 font-sans text-ink select-none">
-      <div className="drag flex items-center gap-3.5">
-        <Mascot size={44} />
-        <div>
-          <h1 className="text-[21px] font-semibold tracking-[-0.01em]">Set up Hope</h1>
-          <p className="mt-0.5 text-[13.5px] text-muted">
-            {mac
-              ? `Lives in your menu bar. Tap ${keys} to ask. Hold ${keys} to talk.`
-              : `Lives in your tray. ${hotkey ? `${hotkey} to ask.` : "Open Hope again to ask."} Hold the mic button to talk.`}
-          </p>
-        </div>
+    <div ref={box} className="flex flex-col px-5 pt-4 pb-4 font-sans text-ink select-none">
+      <div className="drag flex items-center gap-2.5">
+        <Mascot size={28} />
+        <h1 className="text-[16px] font-semibold tracking-[-0.01em]">Set up Hope</h1>
+        <p className="ml-auto text-[12.5px] text-muted">
+          {mac ? `${keys}: tap to ask, hold to talk` : `${hotkey ? `${hotkey} to ask.` : "Open Hope again to ask."} Hold the mic button to talk.`}
+        </p>
       </div>
 
       {step === "screen" && !screenOk && (
-        <p className="mt-4 rounded-xl bg-brand/12 px-3.5 py-2.5 text-[13px] font-medium text-ink">
+        <p className="mt-2.5 rounded-lg bg-brand/12 px-3 py-1.5 text-[12.5px] font-medium text-ink">
           {wl
-            ? `Looking at your screen and clicking for you need ${desk === "Your desktop" ? "your desktop" : desk}'s OK. Press Allow, then in its box ${allowIt}.`
-            : "Looking at your screen needs Screen Recording. Allow it below; macOS then asks to quit and reopen Hope."}
+            ? `Press Allow, then in ${desk === "Your desktop" ? "your desktop" : desk}'s box ${allowIt}.`
+            : "Allow Screen Recording below. macOS will ask to quit and reopen Hope."}
         </p>
       )}
 
       {step === "mic" && !micOk && (
-        <p className="mt-4 rounded-xl bg-brand/12 px-3.5 py-2.5 text-[13px] font-medium text-ink">Talking needs the microphone. Allow it below, then hold {keys} again.</p>
+        <p className="mt-2.5 rounded-lg bg-brand/12 px-3 py-1.5 text-[12.5px] font-medium text-ink">Allow the microphone below, then hold {keys} again.</p>
       )}
 
-      <p className="mt-5 text-[13px] text-muted">
-        {mac
-          ? "macOS asks once for each of these. Answering now means nothing interrupts you later."
-          : win
-            ? "Windows asks for nothing up front; if something is switched off, it says so here."
-            : wl
-              ? `${desk} asks once to share your screen. Answering now means nothing interrupts you later.`
-              : "Linux asks for nothing up front; get the speech model now so talking works straight away."}
-      </p>
-
-      <div className="mt-3 flex flex-col gap-2">
+      <div className="mt-3 flex flex-col divide-y divide-line rounded-xl bg-white">
         {micRow}
         <Row
-          icon={<AudioLines size={17} />}
+          icon={<AudioLines size={16} />}
           title="Speech to text"
-          why="On this computer (English), 190 MB once. With a Sarvam key (Settings › Voice), it's the fallback."
+          why="On-device speech recognition (English). One-time 190 MB download."
           {...(st.voice.available === false
-            ? { tone: "off" as Tone, label: "Not in this build" }
+            ? { tone: "off" as Tone, label: "Unavailable" }
             : voiceOk
               ? { tone: "ok" as Tone, label: "Ready" }
               : progress !== null || st.voice.downloading
                 ? { tone: "busy" as Tone, label: `${progress ?? st.voice.progress ?? 0}%` }
-                : { tone: "todo" as Tone, label: "", action: { text: "Download", run: () => ask("voice") } })}
+                : { tone: "todo" as Tone, label: "190 MB", action: { text: "Download", does: "Download speech model", run: () => ask("voice") } })}
         />
-        {(
-          <Row
-            icon={<Bell size={17} />}
-            title="Notifications"
-            why="Tells you when an agent needs your OK or has finished."
-            {...(!asks.notifications
-              ? nothing
-              : asking === "notifications"
-              ? { tone: "busy" as Tone, label: "Answer the box" }
-              : notesOk
-                ? { tone: "ok" as Tone, label: "Allowed" }
-                : st.notifications === "not-determined" || st.notifications === "unknown"
-                  ? { tone: "todo" as Tone, label: "", action: { text: "Allow", run: () => ask("notifications") } }
-                  : { tone: "off" as Tone, label: "Off", action: { text: "Open Settings", run: () => window.hope.setup.openSettings("notifications") } })}
-          />
-        )}
-        {(
-          <Row
-            icon={<FolderOpen size={17} />}
-            title="Desktop, Documents and Downloads"
-            why={
-              foldersAsked && !foldersOk
-                ? `Not allowed: ${folders.filter(([, v]) => v === "denied").map(([k]) => k).join(", ")}. Agents can't work there.`
-                : "So agents can work with files there when you ask. You still OK every command and change."
-            }
-            {...(!asks.folders
-              ? nothing
-              : asking === "folders"
-              ? { tone: "busy" as Tone, label: "Answer each box" }
-              : !foldersAsked
-                ? { tone: "todo" as Tone, label: "", action: { text: "Allow", run: () => ask("folders") } }
-                : foldersOk
-                  ? { tone: "ok" as Tone, label: "Allowed" }
-                  : { tone: "off" as Tone, label: "Some off", action: { text: "Open Settings", run: () => window.hope.setup.openSettings("folders") } })}
-          />
-        )}
         <Row
-          icon={<Monitor size={17} />}
+          icon={<Bell size={16} />}
+          title="Notifications"
+          why="When an agent needs approval or finishes."
+          {...(!asks.notifications
+            ? nothing
+            : asking === "notifications"
+            ? { tone: "busy" as Tone, label: "Waiting…" }
+            : notesOk
+              ? { tone: "ok" as Tone, label: "Allowed" }
+              : st.notifications === "not-determined" || st.notifications === "unknown"
+                ? { tone: "todo" as Tone, label: "", action: { text: "Allow", does: "Allow notifications", run: () => ask("notifications") } }
+                : { tone: "off" as Tone, label: "Off", action: settings("notifications", "notifications") })}
+        />
+        <Row
+          icon={<FolderOpen size={16} />}
+          title="Files and folders"
+          why="Lets agents work in Desktop, Documents and Downloads when you ask."
+          {...(!asks.folders
+            ? nothing
+            : asking === "folders"
+            ? { tone: "busy" as Tone, label: "Waiting…" }
+            : !foldersAsked
+              ? { tone: "todo" as Tone, label: "", action: { text: "Allow", does: "Allow files and folders", run: () => ask("folders") } }
+              : foldersOk
+                ? { tone: "ok" as Tone, label: "Allowed" }
+                : { tone: "off" as Tone, label: denied.length && denied.length < folders.length ? `Off: ${denied.join(", ")}` : "Off", action: settings("folders", "files and folders") })}
+        />
+        <Row
+          icon={<Monitor size={16} />}
           title={wl ? "Screen, keyboard and pointer" : "Screen Recording"}
           why={
             wl
               ? `${desk} asks once: ${allowIt}. Agents look at your screen and click and type for you; ${desk === "GNOME" ? "GNOME's top bar shows a dot" : "the desktop shows it"} while they do.`
-              : "Agents look at the screen under your pointer, without asking, to answer you. Each picture goes only to your agent; Hope keeps none."
+              : "Lets agents see the screen under your pointer without asking. Images go only to your agent; Hope keeps none."
           }
           focus={step === "screen" && !screenOk}
           {...(!asks.screen
             ? nothing
             : asking === "screen"
-              ? { tone: "busy" as Tone, label: wl && desk !== "Your desktop" ? `Answer ${desk}'s box` : "Answer the box" }
+              ? { tone: "busy" as Tone, label: "Waiting…" }
               : screenOk
                 ? { tone: "ok" as Tone, label: "Allowed" }
                 : st.screen === "not-determined"
-                  ? { tone: "todo" as Tone, label: "", action: { text: "Allow", run: () => ask("screen") } }
-                  : { tone: "off" as Tone, label: "Off", action: { text: "Open Settings", run: () => window.hope.setup.openSettings("screen") } })}
+                  ? { tone: "todo" as Tone, label: "", action: { text: "Allow", does: "Allow Screen Recording", run: () => ask("screen") } }
+                  : { tone: "off" as Tone, label: "Off", action: settings("screen", "Screen Recording") })}
         />
-      </div>
-
-      {gk && (
-        <div className="mt-2">
+        {gk && (
           <Row
-            icon={<Keyboard size={17} />}
+            icon={<Keyboard size={16} />}
             title="Keyboard shortcuts"
             why={
               gk.added
                 ? `${ctrl(gk.bar)} asks Hope. ${ctrl(gk.stop)} stops every agent. Change them in GNOME's Settings › Keyboard.`
-                : "GNOME doesn't let apps set keys of their own, and moving the mouse doesn't stop Hope here. Add two to GNOME's settings: one asks, one stops every agent."
+                : "Adds two shortcuts to GNOME's settings: one asks, one stops every agent."
             }
             {...(asking === "gnome-keys"
               ? { tone: "busy" as Tone, label: "Adding" }
               : gk.added
                 ? { tone: "ok" as Tone, label: "Added" }
-                : { tone: "todo" as Tone, label: "", action: { text: "Add", run: () => ask("gnome-keys") } })}
+                : { tone: "todo" as Tone, label: "", action: { text: "Add", does: "Add keyboard shortcuts", run: () => ask("gnome-keys") } })}
           />
-          <div className="mt-2">
-            <Row
-              icon={<Keyboard size={17} />}
-              title="Dictation key"
-              why={
-                gk.dictate
-                  ? `Press ${ctrl(gk.dictate)} and talk; press it again, and what you said is typed where your text cursor is. Change it in GNOME's Settings › Keyboard.`
-                  : "Wayland doesn't let apps see which keys are held, so dictation gets a shortcut in GNOME's settings: press it and talk, press it again, and what you said is typed where your text cursor is."
-              }
-              {...(asking === "gnome-dictate-key"
-                ? { tone: "busy" as Tone, label: "Adding" }
-                : gk.dictate
-                  ? { tone: "ok" as Tone, label: "Added" }
-                  : { tone: "todo" as Tone, label: "", action: { text: "Add", run: () => ask("gnome-dictate-key") } })}
-            />
-          </div>
-        </div>
+        )}
+        {gk && (
+          <Row
+            icon={<Keyboard size={16} />}
+            title="Dictation key"
+            why={
+              gk.dictate
+                ? `Press ${ctrl(gk.dictate)} and talk; press it again to type what you said. Change it in GNOME's Settings › Keyboard.`
+                : "Adds a dictation shortcut to GNOME's settings: press it and talk, press it again to type what you said."
+            }
+            {...(asking === "gnome-dictate-key"
+              ? { tone: "busy" as Tone, label: "Adding" }
+              : gk.dictate
+                ? { tone: "ok" as Tone, label: "Added" }
+                : { tone: "todo" as Tone, label: "", action: { text: "Add", does: "Add dictation key", run: () => ask("gnome-dictate-key") } })}
+          />
+        )}
+      </div>
+
+      {problem && (
+        <p role="alert" className="mt-2 text-[12.5px] font-medium text-ink">
+          {problem}
+        </p>
       )}
 
-      {problem && <p className="mt-3 text-[12.5px] font-medium text-ink">{problem}</p>}
-
-      <p className="mt-4 text-[12px] leading-snug text-muted">
-        {mac
-          ? `Hope never asks for Input Monitoring, asks for Accessibility only the first time an agent clicks for you, and to control Notes or Mail only the first time you ask about them. Full Disk Access only if you turn on reading your Messages (Permissions), and you give it yourself. ${keys} is read from the modifier keys only, never what you type.`
-          : "You can change any of these later from the tray menu: Set up Hope."}
-      </p>
-
-      <div className="mt-5 flex items-center gap-2">
-        <button onClick={() => window.hope.setup.finish(false)} className="no-drag h-10 rounded-full px-4 text-[14px] font-medium text-muted hover:text-ink">
+      <div className="mt-3 flex items-center gap-2">
+        <button onClick={() => window.hope.setup.finish(false)} className="no-drag h-9 rounded-full px-3.5 text-[13.5px] font-medium text-muted hover:text-ink">
           Later
         </button>
         <div className="ml-auto flex items-center gap-2">
@@ -404,14 +383,14 @@ export function Setup() {
             <button
               onClick={allowAll}
               disabled={!!asking}
-              className="no-drag h-10 rounded-full bg-ink px-5 text-[14px] font-semibold text-white hover:bg-black disabled:opacity-50"
+              className="no-drag h-9 rounded-full bg-ink px-4 text-[13.5px] font-semibold text-white hover:bg-black disabled:opacity-50"
             >
-              {asking ? "Waiting for your answer…" : "Allow everything"}
+              {asking ? "Waiting…" : "Allow all"}
             </button>
           )}
           <button
             onClick={() => window.hope.setup.finish(true)}
-            className={`no-drag h-10 rounded-full px-5 text-[14px] font-semibold ${
+            className={`no-drag h-9 rounded-full px-4 text-[13.5px] font-semibold ${
               allOk || !anyToAsk ? "bg-ink text-white hover:bg-black" : "border border-line bg-white hover:border-muted/50"
             }`}
           >

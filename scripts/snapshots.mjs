@@ -348,7 +348,7 @@ for (const theme of ["light", "dark"])
       try {
         res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
       } catch {}
-      const want = "Look,Keys,AI,Voice,Updates";
+      const want = "Appearance,Shortcuts,AI,Voice,Updates";
       const ok =
         res?.byKey === "Settings" &&
         res.permissions.title === "Permissions" &&
@@ -442,12 +442,12 @@ for (const theme of ["light", "dark"])
         res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
       } catch {}
       const want = {
-        "account-start": { buttons: ["Open", "Start", "Start"], says: ["$20 plus tax for 25 credits", "$5.99 a month plus tax"] },
-        "account-credits": { buttons: ["Open", "Billing"], says: ["12.5 credits left", "10 for $10 plus tax"] },
-        "account-card": { buttons: ["Open", "Update card", "Manage"], says: ["Your card was refused", "and renews then"] },
-        "account-unreachable": { buttons: ["Open", "Try again"], says: ["can't reach its server"] },
-        refusal: { buttons: ["Open Account", "✕"], says: ["Talking to Hope comes with Hope's AI"] },
-        "bar-refusal": { buttons: ["Open Account"], says: ["Talking to Hope comes with Hope's AI"] },
+        "account-start": { buttons: ["Sign in or out", "Start", "Start"], says: ["$20 plus tax for 25 credits", "$5.99 a month plus tax"] },
+        "account-credits": { buttons: ["Sign in or out", "Billing"], says: ["12.5 credits left", "10 more are added for $10 plus tax"] },
+        "account-card": { buttons: ["Sign in or out", "Update card", "Manage"], says: ["Your card was declined", "and renews then"] },
+        "account-unreachable": { buttons: ["Sign in or out", "Try again"], says: ["Can't reach Hope's server"] },
+        refusal: { buttons: ["Open account", "✕"], says: ["Talking to Hope comes with Hope's AI"] },
+        "bar-refusal": { buttons: ["Open account"], says: ["Talking to Hope comes with Hope's AI"] },
       }[name];
       const ok = res?.found && JSON.stringify(res.buttons) === JSON.stringify(want.buttons) && want.says.every((w) => res.text.includes(w));
       if (!ok) problems.push(`${name} ${theme}: should show ${JSON.stringify(want)} (${JSON.stringify(res)})`);
@@ -466,7 +466,7 @@ for (const theme of ["light", "dark"])
         res.before?.line === false &&
         res.off === "off" &&
         res.on === "on" &&
-        /^Hope 9\.9\.9 is out\./.test(res.line ?? "") &&
+        /^Hope 9\.9\.9 is available\./.test(res.line ?? "") &&
         res.link === "https://github.com/SkidGod4444/hope/releases/latest" &&
         !/updates: /.test(log);
       if (!ok) problems.push(`${name} ${theme}: the updates switch or its line (${JSON.stringify(res)}; log ${log.includes("updates: ") ? "asked GitHub" : "asked nothing"})`);
@@ -481,7 +481,7 @@ for (const theme of ["light", "dark"])
       const want = theme === "dark" ? ["Light", "light"] : ["Dark", "dark"];
       const ok =
         res?.found &&
-        res.buttons?.join() === "Dark,Light,Match the system" &&
+        res.buttons?.join() === "Dark,Light,System" &&
         res.before.dark === (theme === "dark") &&
         res.after.dark === (theme !== "dark") &&
         res.before.body !== res.after.body &&
@@ -508,7 +508,7 @@ for (const theme of ["light", "dark"])
         res.labels.some((l) => /Quiet one/.test(l)) ||
         !/Your day/.test(res.named) ||
         !/Trip planner/.test(res.named) ||
-        !/Needs your OK/.test(res.named) ||
+        !/Needs approval/.test(res.named) ||
         !/Inbox sweep/.test(res.named) ||
         !res.nameInside ||
         !res.onEdge ||

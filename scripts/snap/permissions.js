@@ -19,7 +19,7 @@
   dm.set({ modes: real.map((r) => (r.action === "read-file" ? { ...r, beta: true } : r)) });
   await sleep(200);
   beta.forced = pilled().sort();
-  beta.note = [...document.querySelectorAll("p")].some((p) => p.textContent === "Beta: new, and so far tried only on test machines.");
+  beta.note = [...document.querySelectorAll("p")].some((p) => p.textContent === "Beta: not yet widely tested.");
   dm.set({ modes: real });
   await sleep(200);
   beta.after = pilled();

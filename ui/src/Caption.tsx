@@ -356,8 +356,8 @@ export function Caption() {
  * (there are no keys to hold), so the core's "Hold the keys…" is said as the button. */
 function heardNothing(note?: string) {
   const mac = window.hope.platform === "darwin";
-  if (!mac && (!note || note === "Hold the keys while you talk.")) return note ? "Hold the mic button while you talk." : "I didn't catch that. Hold the mic button and try again.";
-  return note || `I didn't catch that. Hold ${keysLabel(get().prefs)} and try again.`;
+  if (!mac && (!note || note === "Hold the keys while you talk.")) return note ? "Hold the mic button while you talk." : "Didn't catch that. Hold the mic button and try again.";
+  return note || `Didn't catch that. Hold ${keysLabel(get().prefs)} and try again.`;
 }
 
 /** The reply as it arrives (the same safe renderer as the chats window), or its error. */
