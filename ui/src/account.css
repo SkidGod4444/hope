@@ -1,5 +1,5 @@
-/* The sign-in window's look (account.tsx): a dark room with Hope standing in a pool of light in
-   his three looks, and the sign-in form in a panel on the right. Always dark, whatever Theme Hope is set to:
+/* The sign-in window's look (account.tsx): one picture of a cottage garden at dusk with Hope in it
+   in his three looks, and the sign-in form over its quiet right side. Always dark, whatever Theme Hope is set to:
    the colours are written here, not taken from styles.css's light/dark tokens. Everything is local
    (the page's policy allows no remote fonts or images). */
 
@@ -7,7 +7,7 @@ html.account {
   color-scheme: dark;
   --night: #0d1017; /* the window's own colour (electron/account.mjs) */
   --paper: #f3f5fa;
-  --soft: #aab2c5; /* secondary text: about 8:1 on the room at its darkest, 5:1 on its lit floor */
+  --soft: #aab2c5; /* secondary text: 7.9:1 on the notes' card */
   --ring: #9db8ff;
   background: var(--night);
 }
@@ -37,172 +37,51 @@ html.account body {
   -webkit-app-region: drag;
 }
 
-/* ---------- the room ---------- */
-/* The whole window's picture: the dark room. It runs on behind the form. */
-.acct-room {
+/* ---------- the garden ---------- */
+/* The whole window's picture: a cottage garden at dusk, Hope in his three looks in it. It fills the
+   window whatever its shape, holding on to its left side (the cottage and the three), so a narrower
+   window loses the quiet right of the picture first. */
+.acct-picture {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, #090c13 0%, #0f1528 56%, #0b0e15 100%);
-}
-/* A little grain, so the soft light doesn't band (drawn here: no file, nothing fetched). */
-.acct-room::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  opacity: 0.07;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .6 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
-  pointer-events: none;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 32% 72%;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
-/* Where Hope stands: the window less the form's column. */
+/* The window less the form's column: the logo and the one line of words, over the sky. */
 .acct-stage {
   position: relative;
   container-type: size;
-  /* --h: a Hope picture's height. The three must fit the width side by side, and the pictures are
-     only 960 px tall: at 640 a sharp (2x) screen already shows them enlarged about 1.3 times, so
-     no taller. */
-  --h: min(68cqh, 66cqw, 640px);
-  /* Where the pictures' bottom edge sits above the window's, so the three and the line under them
-     stand in the middle of the room. */
-  --floor: max(9cqh, (100cqh - var(--h)) / 2 - 3cqh);
-  --feet: calc(var(--floor) + var(--h) * 0.166);
+  /* the sky dimmed a little behind them */
+  background: radial-gradient(ellipse 70% 42% at 0% 0%, rgba(13, 16, 40, 0.5), transparent 100%);
 }
-/* The light: a lamp above, its beam, its glow on the wall behind, and the lit floor. They spill past
-   the stage, behind the form. */
-.acct-glow,
-.acct-beam,
-.acct-ground {
-  position: absolute;
-  left: 50%;
-  pointer-events: none;
-}
-.acct-glow {
-  bottom: calc(var(--feet) - var(--h) * 0.05);
-  width: calc(var(--h) * 3);
-  height: calc(var(--h) * 1.5);
-  transform: translateX(-50%);
-  background: radial-gradient(ellipse 50% 50% at 50% 58%, rgba(84, 124, 245, 0.5), rgba(52, 80, 190, 0.18) 50%, transparent 100%);
-}
-.acct-beam {
-  top: 0;
-  bottom: var(--feet);
-  width: calc(var(--h) * 2.2);
-  transform: translateX(-50%);
-  filter: blur(calc(var(--h) * 0.06)); /* on the outside, so the beam's cut edges are soft */
-}
-.acct-beam::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  clip-path: polygon(41% 0, 59% 0, 96% 100%, 4% 100%);
-  background: linear-gradient(180deg, rgba(170, 195, 255, 0.17), rgba(150, 178, 255, 0.05) 72%, transparent);
-}
-/* The floor: a band from the line where it meets the wall, lit where they stand, gone to dark
-   before the window's bottom edge however tall the window is. */
-.acct-ground {
-  bottom: calc(var(--feet) - var(--h) * 0.56);
-  width: calc(var(--h) * 4.4);
-  height: calc(var(--h) * 0.7);
-  transform: translateX(-50%);
-  background:
-    radial-gradient(ellipse 30% 46% at 50% 24%, rgba(170, 195, 255, 0.42), transparent 100%),
-    linear-gradient(180deg, rgba(92, 122, 235, 0.24), rgba(60, 84, 180, 0.04) 75%, transparent);
-  border-top: 1px solid rgba(170, 195, 255, 0.2);
-  -webkit-mask-image: radial-gradient(ellipse 50% 100% at 50% 0%, #000 25%, transparent 100%);
-  mask-image: radial-gradient(ellipse 50% 100% at 50% 0%, #000 25%, transparent 100%);
-}
-
 /* Hope's logo (the H from the sweater, white, no tile), where a title bar would name the app.
    Below and right of the window's close button. */
 .acct-logo {
   position: absolute;
-  z-index: 3;
   top: 60px;
   left: clamp(24px, 4cqw, 56px);
   width: 44px;
   height: 26px;
+  filter: drop-shadow(0 1px 6px rgba(13, 16, 40, 0.45));
 }
-
-.acct-trio {
-  position: absolute;
-  z-index: 2;
-  left: 50%;
-  bottom: var(--floor);
-  width: 0;
-  height: var(--h);
-}
-.acct-hope {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  height: var(--h);
-  aspect-ratio: 3 / 4;
-  /* --x: how far from the middle; --back: how far back it stands (smaller, and higher up) */
-  transform: translateX(calc(-50% + var(--x, 0) * var(--h))) translateY(calc(var(--back, 0) * var(--h) * -0.5)) scale(calc(1 - var(--back, 0)));
-  transform-origin: 50% 83.4%; /* the feet (hope-brand/3d/frames/clips.js "ground") */
-}
-.acct-hope img {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  user-select: none;
-  -webkit-user-drag: none;
-}
-.acct-hope .is-body {
-  animation: acct-breathe 5.5s ease-in-out infinite;
-  animation-delay: var(--wait, 0s);
-}
-/* The same picture upside down from the feet: a faint shine on the floor. */
-.acct-hope .is-shine {
-  transform-origin: 50% 85.6%;
-  transform: scaleY(-1);
-  opacity: 0.16;
-  filter: blur(calc(var(--h) * 0.006));
-  -webkit-mask-image: linear-gradient(180deg, transparent 64%, #000 86%);
-  mask-image: linear-gradient(180deg, transparent 64%, #000 86%);
-}
-/* The shadow where it stands. */
-.acct-hope::before {
-  content: "";
-  position: absolute;
-  left: 49.5%;
-  top: 83.4%;
-  width: 46%;
-  height: 7%;
-  transform: translate(-50%, -30%);
-  border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(3, 5, 12, 0.8), rgba(3, 5, 12, 0.35) 45%, transparent 72%);
-}
-.acct-hope.is-blue { z-index: 2; }
-.acct-hope.is-cream { --x: -0.46; --back: 0.08; --wait: -1.8s; }
-.acct-hope.is-red { --x: 0.46; --back: 0.08; --wait: -3.6s; }
-
-/* The one line of words in the room, under the three. */
 .acct-line {
   position: absolute;
-  top: calc(var(--h) * 1.03);
-  left: 50%;
-  width: min(calc(var(--h) * 1.5), 92cqw);
+  top: 104px;
+  left: clamp(24px, 4cqw, 56px);
+  max-width: min(26em, 80cqw);
+  text-wrap: balance;
   margin: 0;
-  transform: translateX(-50%);
-  text-align: center;
-  font-size: clamp(14px, 2.1cqh, 19px);
+  font-size: clamp(14px, 2cqh, 17px);
   font-weight: 500;
   line-height: 1.4;
   letter-spacing: -0.01em;
-  color: #c9d2e8;
-  text-wrap: balance;
-}
-
-/* The one thing that moves: the three rise and settle a little, each in its own time. */
-@keyframes acct-breathe {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-0.9%); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .acct-hope .is-body { animation: none; }
+  color: var(--paper);
+  text-shadow: 0 1px 8px rgba(13, 16, 40, 0.6);
 }
 
 /* ---------- the panel ---------- */
@@ -213,8 +92,9 @@ html.account body {
   flex-direction: column;
   min-height: 0;
   padding-top: 44px; /* the drag strip */
-  /* The room carries on behind the form, dimmed towards the edge so words here stay easy to read. */
-  background: linear-gradient(90deg, transparent, rgba(9, 12, 19, 0.58) 60%);
+  /* The garden carries on behind the form (its hedge, trees and sky), a shade deeper into the dusk
+     towards the edge. The form and the notes have their own dark card. */
+  background: linear-gradient(90deg, transparent 0%, rgba(11, 13, 36, 0.2) 35%, rgba(11, 13, 36, 0.44) 100%);
 }
 .acct-scroll {
   flex: 1;
@@ -231,6 +111,14 @@ html.account body {
   max-width: 400px;
 }
 
+/* The same dark card as the form's, so these words read whatever part of the garden is behind. */
+.acct-note {
+  padding: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background: #171c29;
+}
+.acct-note > p:first-child { margin-top: 0; }
 .acct-note h1 {
   margin: 0;
   font-size: 24px;
@@ -264,10 +152,10 @@ html.account body {
   outline-offset: 2px;
 }
 
-/* A window too narrow for the room beside the form: the form alone, on the room's light. */
+/* A window too narrow for the garden beside the form: the form alone, over the garden dimmed. */
 @media (max-width: 819px) {
   .acct { grid-template-columns: minmax(0, 1fr); }
-  .acct-stage { position: absolute; inset: 0; }
-  .acct-logo, .acct-trio, .acct-beam, .acct-ground { display: none; }
-  .acct-panel { background: rgba(9, 12, 19, 0.35); }
+  .acct-stage { position: absolute; inset: 0; background: none; }
+  .acct-line { display: none; }
+  .acct-panel { background: rgba(9, 11, 26, 0.6); }
 }
