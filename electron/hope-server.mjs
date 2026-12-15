@@ -1,7 +1,7 @@
 // Hope's server (hope-server): Hope's AI, its voice and the plans, for a signed-in Hope account.
 // Off unless the server's address is set: in the environment (HOPE_SERVER_URL, for development) or
-// written into the build (dist/account/config.json's `serverUrl`; scripts/package.mjs doesn't write
-// one yet: the owner says when). With it off, nothing here runs and Hope works as before.
+// written into the build (dist/account/config.json's `serverUrl`; scripts/package.mjs writes it from
+// HOPE_SERVER_URL, electron/build-config.mjs). With it off, nothing here runs and Hope works as before.
 //
 // The server knows who's asking from a Clerk session token, which lasts a minute. The sign-in
 // window keeps the signed-in Clerk client (account.mjs, account-store.mjs); this mints session

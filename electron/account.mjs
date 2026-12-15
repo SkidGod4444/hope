@@ -1,4 +1,4 @@
-import { app, BrowserWindow, net, safeStorage, session, shell } from "electron";
+import { app, BrowserWindow, net, safeStorage, screen, session, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -18,11 +18,16 @@ import { clerkSession, signInWatch, watchedStorage } from "./hope-server.mjs";
 
 const PARTITION = "persist:hope-account";
 
+/** Text safe inside an HTML attribute. */
+const attr = (s) => String(s).replace(/[&"<>]/g, (c) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[c]);
+
 /**
  * Serves hope://renderer: the sign-in page and its files from dist/ui, the page with its policy
  * (Clerk's hosts only). Never Hope's own page (index.html), never anything outside dist/ui.
+ * The page carries the publishable key in a <meta> (not a secret): Google's sign-in comes back to
+ * hope://renderer/ with no ?pk=, and the page must still know which Clerk instance it's on.
  */
-export function accountPages({ pages, fapiHost }) {
+export function accountPages({ pages, fapiHost, publishableKey = "" }) {
   const notFound = () => new Response(null, { status: 404 });
   return async (request) => {
     let url, rel;
@@ -40,7 +45,9 @@ export function accountPages({ pages, fapiHost }) {
     if (!res.ok || !file.endsWith(".html")) return res;
     const headers = new Headers(res.headers);
     headers.set("Content-Security-Policy", accountCsp(fapiHost));
-    return new Response(res.body, { status: res.status, headers });
+    headers.delete("content-length");
+    const html = (await res.text()).replace("</head>", `<meta name="hope-clerk-key" content="${attr(publishableKey)}" /></head>`);
+    return new Response(html, { status: res.status, headers });
   };
 }
 
@@ -48,7 +55,7 @@ export function accountPages({ pages, fapiHost }) {
  * Called before the app is ready (Clerk registers the hope:// scheme then). Null when sign-in is
  * off: no publishable key, the bundle not built, or a run that has no page origin Clerk accepts.
  */
-export async function setupAccount({ root, devUrl, log, windowIcon, snapshot, selfcheck, onClosed, onSignInChange }) {
+export async function setupAccount({ root, devUrl, log, windowIcon, snapshot, selfcheck, onClosed, onSignInChange, onWindow }) {
   if (snapshot) return null;
   const buildFile = path.join(root, "dist", "account", "config.json");
   const config = accountConfig(process.env, fs.existsSync(buildFile) ? fs.readFileSync(buildFile, "utf8") : "");
@@ -99,7 +106,7 @@ export async function setupAccount({ root, devUrl, log, windowIcon, snapshot, se
     ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     ses.setPermissionCheckHandler(() => false);
     if (!packaged) return;
-    ses.protocol.handle(ACCOUNT_SCHEME, accountPages({ pages: path.join(root, "dist", "ui"), fapiHost: config.fapiHost }));
+    ses.protocol.handle(ACCOUNT_SCHEME, accountPages({ pages: path.join(root, "dist", "ui"), fapiHost: config.fapiHost, publishableKey: config.publishableKey }));
   });
 
   let win = null;
@@ -109,15 +116,21 @@ export async function setupAccount({ root, devUrl, log, windowIcon, snapshot, se
       win.focus();
       return;
     }
+    // The whole screen it opens on (the one with the pointer), less the menu bar and Dock: Hope's
+    // first page, not a small box. No title bar; macOS keeps its close button (closing quits Hope
+    // while nobody is signed in).
+    const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
     win = new BrowserWindow({
-      width: 440,
-      height: 660,
+      ...area,
+      minWidth: 720,
+      minHeight: 640,
       show: false,
-      title: "Hope account",
-      resizable: false,
+      title: "Sign in to Hope",
+      backgroundColor: "#0d1017",
+      titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
+      trafficLightPosition: { x: 20, y: 18 },
       minimizable: false,
-      maximizable: false,
-      fullscreenable: false,
+      fullscreenable: true,
       autoHideMenuBar: true,
       ...windowIcon,
       webPreferences: {
@@ -131,6 +144,7 @@ export async function setupAccount({ root, devUrl, log, windowIcon, snapshot, se
       },
     });
     const w = win;
+    onWindow?.(w);
     // Links on Clerk's screen (terms, "secured by Clerk") open in the browser; nothing opens here.
     w.webContents.setWindowOpenHandler(({ url }) => {
       if (/^https:\/\//i.test(url)) shell.openExternal(url);
@@ -149,6 +163,8 @@ export async function setupAccount({ root, devUrl, log, windowIcon, snapshot, se
     w.once("ready-to-show", () => {
       w.show();
       w.focus();
+      // Hope has no Dock icon (LSUIElement): without this the window can open behind everything.
+      if (process.platform === "darwin") app.focus({ steal: true });
     });
     w.on("closed", () => {
       if (win === w) win = null;
@@ -162,5 +178,10 @@ export async function setupAccount({ root, devUrl, log, windowIcon, snapshot, se
   }
 
   log(`sign-in: on (${config.fapiHost}, ${packaged ? "email code + Google" : "dev: email code only"})`);
-  return { open, packaged, tokens, isWindow: (contents) => !!win && !win.isDestroyed() && contents === win.webContents };
+  /** Closed by Hope itself (signed in at launch: Hope starts). */
+  function close() {
+    if (win && !win.isDestroyed()) win.close();
+  }
+  const isOpen = () => !!win && !win.isDestroyed();
+  return { open, close, isOpen, window: () => win, packaged, tokens, isWindow: (contents) => !!win && !win.isDestroyed() && contents === win.webContents };
 }

@@ -10,6 +10,7 @@
 //   node scripts/check_hope_server.mjs
 import http from "node:http";
 import { clerkSession, hopeServer, serverUrlOf, signInWatch, watchedStorage } from "../electron/hope-server.mjs";
+import { buildAccountFile } from "../electron/build-config.mjs";
 
 let failed = 0;
 const check = (name, got, want) => {
@@ -27,6 +28,28 @@ for (const bad of ["http://api.example.test", "ftp://x.test", "https://user:pw@a
   check(`refused: ${bad}`, serverUrlOf({ HOPE_SERVER_URL: bad }, ""), null);
 }
 check("a broken build file: off", serverUrlOf({}, "{"), null);
+
+// ---------------------------------------------------------------- the build's file (scripts/package.mjs)
+const PK = `pk_test_${Buffer.from("example.clerk.accounts.dev$").toString("base64")}`;
+const refusal = (env) => {
+  try {
+    buildAccountFile(env);
+    return "built";
+  } catch (e) {
+    return String(e.message).split(":")[0];
+  }
+};
+check("build: nothing set, no file", buildAccountFile({}), null);
+check("build: sign-in only", JSON.parse(buildAccountFile({ HOPE_CLERK_PUBLISHABLE_KEY: PK })), { publishableKey: PK });
+check(
+  "build: sign-in and server",
+  JSON.parse(buildAccountFile({ HOPE_CLERK_PUBLISHABLE_KEY: PK, HOPE_SERVER_URL: "https://api.example.test/" })),
+  { publishableKey: PK, serverUrl: "https://api.example.test" },
+);
+check("build: the file turns the server on", serverUrlOf({}, buildAccountFile({ HOPE_CLERK_PUBLISHABLE_KEY: PK, HOPE_SERVER_URL: "https://api.example.test" })), "https://api.example.test");
+check("build: a server without sign-in refused", refusal({ HOPE_SERVER_URL: "https://api.example.test" }), "HOPE_SERVER_URL needs HOPE_CLERK_PUBLISHABLE_KEY");
+check("build: a bad server address refused", refusal({ HOPE_CLERK_PUBLISHABLE_KEY: PK, HOPE_SERVER_URL: "http://api.example.test" }), "HOPE_SERVER_URL isn't usable");
+check("build: a bad key refused", refusal({ HOPE_CLERK_PUBLISHABLE_KEY: "sk_test_x" }), "HOPE_CLERK_PUBLISHABLE_KEY isn't a Clerk publishable key (pk_test_… or pk_live_…)");
 
 // ---------------------------------------------------------------- session tokens
 const jwt = (exp, n) => `h.${Buffer.from(JSON.stringify({ exp, n })).toString("base64url")}.s`;

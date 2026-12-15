@@ -26,7 +26,8 @@ import { fileURLToPath } from "node:url";
 import { packager } from "@electron/packager";
 import { buildArch } from "./arch.mjs";
 import { refuseOldSettings } from "../electron/old-app.mjs";
-import { ACCOUNT_SCHEME, fapiHostOf } from "../electron/account-config.mjs";
+import { ACCOUNT_SCHEME } from "../electron/account-config.mjs";
+import { buildAccountFile } from "../electron/build-config.mjs";
 
 refuseOldSettings(); // DUNEBOT_… settings from before the rename would be skipped without a word
 
@@ -52,8 +53,9 @@ run(platform === "win32" ? "bun.exe" : "bun", ["run", "agent-host"]);
 run(platform === "win32" ? "bun.exe" : "bun", ["run", "account"]);
 // The Clerk instance this build signs in to: HOPE_CLERK_PUBLISHABLE_KEY (a publishable key, not a
 // secret). Without one the build has no sign-in at all, and claims no hope:// links.
-const clerkKey = (process.env.HOPE_CLERK_PUBLISHABLE_KEY ?? "").trim();
-if (clerkKey && !fapiHostOf(clerkKey)) throw new Error("HOPE_CLERK_PUBLISHABLE_KEY isn't a Clerk publishable key (pk_test_… or pk_live_…)");
+// HOPE_SERVER_URL: Hope's server (Hope's AI, voice, plans); it needs the key. Neither is a secret.
+const accountFile = buildAccountFile(process.env);
+const clerkKey = accountFile ? JSON.parse(accountFile).publishableKey : "";
 
 // 2. Stage.
 fs.rmSync(stage, { recursive: true, force: true });
@@ -64,7 +66,7 @@ copy("dist/ui");
 copy("dist/agent-host");
 copy("dist/account/bridge.mjs");
 copy("dist/account/preload.cjs");
-if (clerkKey) fs.writeFileSync(path.join(stage, "dist", "account", "config.json"), JSON.stringify({ publishableKey: clerkKey }));
+if (accountFile) fs.writeFileSync(path.join(stage, "dist", "account", "config.json"), accountFile);
 copy(cross ? `native/hope_native-${arch}.node` : "native/hope_native.node", "native/hope_native.node"); // the mouse and keyboard everywhere; more on macOS
 if (isMac) {
   for (const m of ["electron-liquid-glass/package.json", "electron-liquid-glass/dist", "electron-liquid-glass/prebuilds", "node-gyp-build"])
