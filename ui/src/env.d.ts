@@ -79,6 +79,7 @@ interface Window {
       resize: (height: number) => void;
       hide: () => void;
       agents: () => Promise<import("./store").Agent[]>;
+      cardChat: () => Promise<string | null>;
       onThread: (fn: (threadId: string) => void) => () => void;
       onFocus: (fn: (opts?: { fresh?: boolean }) => void) => () => void;
       sent: (threadId: string) => void;

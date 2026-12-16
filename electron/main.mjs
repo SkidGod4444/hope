@@ -1031,6 +1031,9 @@ function giveKeyboardBack() {
   if (addon?.activateApp?.(from)) log("bar closed: the keyboard is back with the app you were in");
 }
 
+// The chat whose card is on screen beside the pointer (a spoken yes or no may answer its card).
+ipcMain.handle("bar:card-chat", (e) => (bar && e.sender === bar.webContents && captionThread && captionShows(captionThread) ? captionThread : null));
+
 ipcMain.on("bar:hide", (e) => {
   if (!bar || e.sender !== bar.webContents) return;
   bar.hide();

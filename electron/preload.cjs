@@ -104,6 +104,8 @@ contextBridge.exposeInMainWorld("hope", {
     // ↑ in the empty bar: the last answer comes back beside the pointer.
     last: () => ipcRenderer.send("bar:last"),
     agents: () => ipcRenderer.invoke("bar:agents"),
+    // The chat whose card shows beside the pointer, or null: a spoken yes or no may answer its card.
+    cardChat: () => ipcRenderer.invoke("bar:card-chat"),
     onThread: listen("bar:thread"),
     onFocus: listen("bar:focus"),
   },

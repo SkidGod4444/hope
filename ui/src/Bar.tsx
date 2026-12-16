@@ -1,3 +1,4 @@
+import { cardChatFor } from "./composer";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Maximize2, Mic, RotateCcw, Square } from "lucide-react";
 import { AGENT_LOOK, agentName, call, errorText, get, keysLabel, openMain, openThread, pickMainEngine, sendFromBar, set, startFresh, toast as showToast, useStore, type Agent } from "./store";
@@ -174,15 +175,19 @@ export function Bar() {
           ask(said, setText);
         }
       };
-      // A card waits (this chat's first, else any): a plain yes or no said with the talk keys answers
-      // it (core/src/yes_no.rs); anything else goes on as before (speech-only Hope, 2026-12-16).
-      const w = get().waiting;
-      const active = get().activeId;
-      const cardChat = active && (w[active] ?? 0) > 0 ? active : Object.keys(w).find((k) => (w[k] ?? 0) > 0);
-      if (!cardChat) return route();
-      call<{ answered?: string }>("threads.send", { id: cardChat, text: said })
+      // A card waits in this chat or beside the pointer: a plain yes or no said with the talk keys
+      // answers it (core/src/yes_no.rs); anything else goes on as before (speech-only Hope,
+      // 2026-12-16). Never a card in a chat you can't see (composer.ts cardChatFor).
+      void window.hope.bar
+        .cardChat()
         .catch(() => null)
-        .then((r) => (r?.answered ? showToast(r.answered === "deny" ? "Declined." : "Allowed.") : route()));
+        .then((shown) => {
+          const cardChat = cardChatFor(get().activeId, get().waiting, shown ?? null);
+          if (!cardChat) return route();
+          return call<{ answered?: string }>("threads.send", { id: cardChat, text: said })
+            .catch(() => null)
+            .then((r) => (r?.answered ? showToast(r.answered === "deny" ? "Declined." : "Allowed.") : route()));
+        });
     });
     window.hope.bar.agents().then(setAgents).catch(() => {});
     const onKey = (e: KeyboardEvent) => {
