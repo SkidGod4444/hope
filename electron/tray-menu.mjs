@@ -36,7 +36,7 @@ function statusLine(s) {
   if (s.busy === 1) return "Working on a task";
   if (s.topUp === "card_failed") return "Card declined: credits paused";
   if (s.plan === undefined) return "Ready";
-  if (s.plan === "hope_ai") return "Hope's AI";
-  if (s.plan === "own_agent") return "Your own agent";
+  if (s.plan === "hope_ai") return "Hope Plus";
+  if (s.plan === "own_agent") return "Hope Basic";
   return "No plan";
 }

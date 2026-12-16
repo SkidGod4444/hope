@@ -446,8 +446,8 @@ for (const theme of ["light", "dark"])
         "account-credits": { buttons: ["Sign in or out", "Billing"], says: ["12.5 credits left", "10 more are added for $10 plus tax"] },
         "account-card": { buttons: ["Sign in or out", "Update card", "Manage"], says: ["Your card was declined", "and renews then"] },
         "account-unreachable": { buttons: ["Sign in or out", "Try again"], says: ["Can't reach Hope's server"] },
-        refusal: { buttons: ["Open account", "✕"], says: ["Talking to Hope comes with Hope's AI"] },
-        "bar-refusal": { buttons: ["Open account"], says: ["Talking to Hope comes with Hope's AI"] },
+        refusal: { buttons: ["Open account", "✕"], says: ["Talking to Hope comes with Hope Plus"] },
+        "bar-refusal": { buttons: ["Open account"], says: ["Talking to Hope comes with Hope Plus"] },
       }[name];
       const ok = res?.found && JSON.stringify(res.buttons) === JSON.stringify(want.buttons) && want.says.every((w) => res.text.includes(w));
       if (!ok) problems.push(`${name} ${theme}: should show ${JSON.stringify(want)} (${JSON.stringify(res)})`);

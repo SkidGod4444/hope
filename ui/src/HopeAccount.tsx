@@ -101,7 +101,7 @@ export function HopePlans() {
       <div className="px-4 py-3.5">
         <div className="flex items-center gap-4">
           <div className="flex-1">
-            <span className="text-[15px] font-medium">Hope's AI</span>
+            <span className="text-[15px] font-medium">Hope Plus</span>
             <p className="mt-0.5 text-[13px] text-muted">
               {startedHopeAi
                 ? `${credits.toLocaleString(undefined, { maximumFractionDigits: 2 })} credits left. When they run low, ${prices.topUp.credits} more are added for ${money(prices.topUp.cents, prices.currency)}${tax} from your card. Includes voice and your own agents.`
@@ -117,7 +117,7 @@ export function HopePlans() {
         <div className="px-4 py-3.5">
           <div className="flex items-center gap-4">
             <div className="flex-1">
-              <span className="text-[15px] font-medium">Your own agent</span>
+              <span className="text-[15px] font-medium">Hope Basic</span>
               <p className="mt-0.5 text-[13px] text-muted">
                 {own?.access
                   ? `Paid through ${paidThrough}${own.renews ? ", and renews then." : ". It doesn't renew."}`

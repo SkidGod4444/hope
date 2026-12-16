@@ -233,7 +233,7 @@ function HopeVoiceSettings() {
       </div>
       <p className="mt-1.5 text-[13px] text-muted">
         {!voice
-          ? "Voice requires Hope's AI (Settings › Account)."
+          ? "Voice requires Hope Plus (Settings › Account)."
           : engine === "sarvam"
             ? "What you say goes through Hope's server to Sarvam AI; answers go to Sarvam or Deepgram to be read aloud. It uses your credits. Hope keeps no recording. If they're unavailable, this computer takes over."
             : "English only. Nothing leaves this computer, and no credits are used."}

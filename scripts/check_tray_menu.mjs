@@ -19,8 +19,8 @@ for (const gone of ["Theme", "Bar position", "Shortcuts", "Engine for new agents
   ok(!idle.some((l) => l.startsWith(gone)), `"${gone}" is not in the menu`);
 
 ok(item({}, "status").enabled === false, "the status line is a line, not a button");
-ok(item({}, "status").label === "Hope's AI", `status: the plan when idle ("${item({}, "status").label}")`);
-ok(item({ plan: "own_agent" }, "status").label === "Your own agent", "status: own-agent plan");
+ok(item({}, "status").label === "Hope Plus", `status: the plan when idle ("${item({}, "status").label}")`);
+ok(item({ plan: "own_agent" }, "status").label === "Hope Basic", "status: own-agent plan");
 ok(item({ plan: null }, "status").label === "No plan", "status: no plan");
 ok(item({ busy: 2 }, "status").label === "Working on 2 tasks", "status: working beats the plan");
 ok(item({ busy: 1 }, "status").label === "Working on a task", "status: one task");

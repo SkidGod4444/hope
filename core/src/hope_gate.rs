@@ -105,7 +105,7 @@ impl Refusal {
             Refusal::SignedOut => "Sign in to Hope in Settings › Account to use it.",
             Refusal::NoPlan => "Hope needs a plan or credits to do this. See Settings › Account.",
             Refusal::NeedsHopeAi => "This chat runs on Hope's AI, which needs credits. Add them in Settings › Account, or pick your own agent for this chat.",
-            Refusal::NoVoice => "Talking to Hope comes with Hope's AI. Start it in Settings › Account.",
+            Refusal::NoVoice => "Talking to Hope comes with Hope Plus. Start it in Settings › Account.",
             Refusal::CardFailed => "Hope couldn't add credits: your card was refused. Update it in Settings › Account.",
             Refusal::Unreachable => "Hope can't reach its server, so it can't check your account. It works again once it reconnects.",
         }
