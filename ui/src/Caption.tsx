@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Maximize2, Volume2, VolumeX, X } from "lucide-react";
-import { agentName, get, keysLabel, openThread, savePref, set, useStore, type Message } from "./store";
+import { agentName, call, get, keysLabel, openThread, savePref, set, useStore, type Message } from "./store";
 import { ApprovalCard, noteStream } from "./parts";
 import { Reply, Typing, TypingLine } from "./reply";
 import { stepLine } from "./steps";
 import { useSmoothText } from "./smooth";
 import { useStickToBottom } from "./stick";
 import { Speaker } from "./speak";
+import { createApprovalVoice } from "./approvalVoice";
 import { useDictation } from "./dictation";
 import { Level } from "./ui";
 
@@ -75,6 +76,45 @@ export function Caption() {
   const listening = voice.state === "listening";
   const transcribing = voice.state === "transcribing";
   const speaker = useRef<Speaker | null>(null);
+  // Speech-only Hope (approvalVoice.ts): a waiting card is asked out loud (after any reply being
+  // read), then a low-risk one listens for a while for "yes" or "no".
+  const cardVoice = useRef<ReturnType<typeof createApprovalVoice> | null>(null);
+  if (!cardVoice.current)
+    cardVoice.current = createApprovalVoice({
+      speak: (text, done) => {
+        let stopped = false;
+        let wait = 0;
+        let s: Speaker | null = null;
+        const go = () => {
+          if (stopped) return;
+          if (speakingNow.current) {
+            wait = window.setTimeout(go, 200);
+            return;
+          }
+          s = new Speaker();
+          let over = false;
+          s.onChange = (on) => {
+            if (!on && !over) {
+              over = true;
+              done();
+            }
+          };
+          s.feed(text, true);
+        };
+        go();
+        return () => {
+          stopped = true;
+          window.clearTimeout(wait);
+          s?.stop();
+        };
+      },
+      listen: () => call("voice.start", { source: "approval" }),
+      stopListening: () => void call("voice.stop").catch(() => {}),
+      cancelListening: () => void call("voice.cancel").catch(() => {}),
+      answer: (threadId, text) => call("threads.send", { id: threadId, text }),
+      setTimer: (fn, ms) => window.setTimeout(fn, ms),
+      clearTimer: (t) => window.clearTimeout(t as number),
+    });
   const spokenFor = useRef<string | null>(null); // the last answer there when the card opened (not read again)
   const turnFor = useRef<string | null>(null); // the question whose turn is being read
   const scroller = useRef<HTMLDivElement>(null);
@@ -124,6 +164,12 @@ export function Caption() {
       if (on) setHover(false);
     });
     const offEvent = window.hope.onEvent((m) => {
+      // An answer to the card, heard while the mic listened by itself: for the card's chat only.
+      if (m.event === "voice.transcript" && m.source === "approval") {
+        cardVoice.current?.heard(String(m.text ?? ""));
+        if (!String(m.text ?? "").trim()) setNote(heardNothing(m.note));
+        return;
+      }
       if (m.event === "voice.transcript" && !String(m.text ?? "").trim()) setNote(heardNothing(m.note));
       else if (m.event === "voice.transcript") {
         // The bar holds what you said while its chat is still working (asked after it): no dots then.
@@ -199,6 +245,17 @@ export function Caption() {
     const t = window.setTimeout(() => setAsked(false), 15000);
     return () => window.clearTimeout(t);
   }, [asked]);
+
+  // The card waiting for an OK, asked out loud while the card is on screen and reading aloud is on.
+  const cardId = show && speakPref && approval ? String(approval.meta.approvalId ?? "") : "";
+  const cardFor = useRef("");
+  useEffect(() => {
+    if (cardFor.current && cardFor.current !== cardId) cardVoice.current?.closed(cardFor.current);
+    cardFor.current = cardId;
+    if (!cardId || !id || !approval) return;
+    const m = approval.meta;
+    cardVoice.current?.card({ approvalId: cardId, threadId: id, action: String(m.action ?? ""), label: String(m.label ?? ""), target: String(m.target ?? "") });
+  }, [cardId, id]);
 
   // Turned off on the card: quiet at once.
   useEffect(() => {

@@ -524,6 +524,14 @@ pub async fn send(app: Arc<App>, thread_id: &str, text: &str, spoken: bool, orig
         bail!("empty message");
     }
     let thread = app.db(|d| d.get_thread(thread_id))?;
+    // Speech-only Hope (2026-12-16): the user's own plain yes or no (said or typed) answers the card
+    // this chat waits on. Never a schedule's or a bot's message.
+    if origin == crate::asked::Origin::User
+        && let (Some(id), Some(decision)) = (app.waiting_card(&thread.id), crate::yes_no::answer(text))
+    {
+        app.respond(&id, decision)?;
+        return Ok(json!({ "ok": true, "answered": decision, "approvalId": id }));
+    }
     // A bot's chat runs on the bot's engine; a deleted bot's chat takes no more messages.
     let engine = crate::team::engine(&app, &thread.agent).map_err(|e| anyhow!(e))?;
     // A build with Hope's server: what the user's account allows (hope_gate.rs). The user's own

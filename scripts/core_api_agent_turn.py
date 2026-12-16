@@ -183,7 +183,8 @@ class App:
             elif ev == "screen.capture":
                 self.send("screen.result", requestId=m["requestId"], data=PNG, mime="image/png", width=1, height=1, display={"x": 0, "y": 0, "width": 1, "height": 1})
             elif ev == "approval.request":
-                self.cards.append(m); self.send("approvals.respond", id=m["approvalId"], decision=self.decision)
+                self.cards.append(m)
+                if self.decision: self.send("approvals.respond", id=m["approvalId"], decision=self.decision)
             if pred(m): return m
         return None
     def until(self, cond, timeout):
@@ -275,6 +276,39 @@ other = fake.last("anthropic")["body"]
 check("claude: another chat sends the same tools and the same shared block, byte for byte",
       isinstance(other.get("system"), list) and isinstance(sys1, list) and other["system"][0] == sys1[0] and other.get("tools") == first.get("tools")
       and cwd2 in json.dumps(other["system"][1:]), json.dumps(other.get("system"))[:300])
+# Speech-only Hope (2026-12-16): a new file in the chat's own folder is written without a card;
+# changing a file that's there still asks.
+fake.plan("anthropic", ("tool", "write_file", {"path": "own-note.txt", "content": "made-up note\n"}), ("text", "Saved."))
+t_own = app.call("threads.create", agent="anthropic-api")["id"]
+n_cards = len(app.cards)
+app.turn(t_own, "save a note")
+own = os.path.join(data, "workspaces", t_own, "own-note.txt")
+check("own folder: a new file is written without a card", len(app.cards) == n_cards and os.path.exists(own), f"{len(app.cards) - n_cards} cards, exists {os.path.exists(own)}")
+fake.plan("anthropic", ("tool", "write_file", {"path": "own-note.txt", "content": "changed\n"}), ("text", "Changed."))
+app.turn(t_own, "change it")
+check("own folder: changing that file asks first", len(app.cards) == n_cards + 1 and open(own).read() == "changed\n", f"{len(app.cards) - n_cards} cards")
+# Speech-only Hope (2026-12-16): a plain yes or no sent to the chat answers the card it waits on.
+app.decision = None
+t_v = app.call("threads.create", agent="anthropic-api", cwd=cwd)["id"]
+def card_then(text, path):
+    fake.plan("anthropic", ("tool", "write_file", {"path": path, "content": "made-up\n"}), ("text", "Done here."))
+    app.send("threads.send", id=t_v, text=f"write {path}")
+    card = app.wait(lambda m: m.get("event") == "approval.request" and m.get("threadId") == t_v, 30)
+    try: said, err = app.call("threads.send", id=t_v, text=text), None
+    except RuntimeError as e: said, err = None, str(e)
+    return card, said, err
+card, said, err = card_then("Yes, go ahead.", "voice-yes.txt")
+end = app.wait(lambda m: m.get("event") == "turn.ended" and m.get("threadId") == t_v, 30) or {}
+check("voice: a yes sent to the chat answers its card", bool(card) and (said or {}).get("answered") == "once" and end.get("status") == "done"
+      and os.path.exists(os.path.join(cwd, "voice-yes.txt")), json.dumps([said, err, end]))
+card, said, err = card_then("nahi", "voice-no.txt")
+end = app.wait(lambda m: m.get("event") == "turn.ended" and m.get("threadId") == t_v, 30) or {}
+check("voice: a no declines it", bool(card) and (said or {}).get("answered") == "deny" and not os.path.exists(os.path.join(cwd, "voice-no.txt")), json.dumps([said, err]))
+card, said, err = card_then("yes but call it notes.txt", "voice-more.txt")
+check("voice: anything more than yes or no leaves the card waiting", bool(card) and said is None and "still working" in (err or ""), json.dumps([said, err]))
+app.call("approvals.respond", id=card["approvalId"], decision="deny")
+app.wait(lambda m: m.get("event") == "turn.ended" and m.get("threadId") == t_v, 30)
+app.decision = "once"
 
 # The model from Settings, checked.
 try:

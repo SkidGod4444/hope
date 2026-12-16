@@ -152,26 +152,38 @@ export function Bar() {
         apply({ held: null, box: said });
         return;
       }
-      if (m.event !== "voice.transcript") return;
+      // What the card heard by itself is the card's (Caption.tsx, approvalVoice.ts).
+      if (m.event !== "voice.transcript" || m.source === "approval") return;
       const said = String(m.text ?? "").trim();
       if (!said) {
         if (m.note) showToast(m.note);
         return;
       }
-      const s = get();
-      const id = s.activeId;
-      const occupied = id && (s.busy[id] || (s.waiting[id] ?? 0) > 0);
-      if (occupied) {
-        held.current = hold(held.current, id, said);
-        window.hope.bar.held(held.current);
-        return;
-      }
-      if (input.current?.value.trim()) {
-        putInBox(said);
-        showToast("Added to your message.");
-      } else {
-        ask(said, setText);
-      }
+      const route = () => {
+        const s = get();
+        const id = s.activeId;
+        const occupied = id && (s.busy[id] || (s.waiting[id] ?? 0) > 0);
+        if (occupied) {
+          held.current = hold(held.current, id, said);
+          window.hope.bar.held(held.current);
+          return;
+        }
+        if (input.current?.value.trim()) {
+          putInBox(said);
+          showToast("Added to your message.");
+        } else {
+          ask(said, setText);
+        }
+      };
+      // A card waits (this chat's first, else any): a plain yes or no said with the talk keys answers
+      // it (core/src/yes_no.rs); anything else goes on as before (speech-only Hope, 2026-12-16).
+      const w = get().waiting;
+      const active = get().activeId;
+      const cardChat = active && (w[active] ?? 0) > 0 ? active : Object.keys(w).find((k) => (w[k] ?? 0) > 0);
+      if (!cardChat) return route();
+      call<{ answered?: string }>("threads.send", { id: cardChat, text: said })
+        .catch(() => null)
+        .then((r) => (r?.answered ? showToast(r.answered === "deny" ? "Declined." : "Allowed.") : route()));
     });
     window.hope.bar.agents().then(setAgents).catch(() => {});
     const onKey = (e: KeyboardEvent) => {

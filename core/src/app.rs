@@ -988,6 +988,12 @@ impl App {
         self.stops.lock().unwrap().entry(thread_id.to_string()).or_default().clone()
     }
 
+    /// The card this chat has waited on longest, if any.
+    pub fn waiting_card(&self, thread_id: &str) -> Option<String> {
+        let pending = self.pending.lock().unwrap();
+        pending.iter().filter(|(_, p)| p.thread_id == thread_id).min_by_key(|(_, p)| p.shown).map(|(id, _)| id.clone())
+    }
+
     /// Cancelling a chat's turn drops its pending approvals as declined.
     pub fn deny_pending(&self, thread_id: &str) {
         let ids: Vec<String> = self

@@ -883,7 +883,17 @@ async fn write_file(app: &App, thread: &Thread, args: &Value) -> Result<String, 
     } else {
         format!("new file, {} bytes", content.len())
     };
-    app.gate(&thread.id, Action::WriteFile, &shown, &detail).await?;
+    // A new file in the chat's own folder: no card (speech-only Hope, 2026-12-16), unless "Never",
+    // or a scheduled chat (which asks before every file change: App::gate).
+    let free = !exists
+        && policy::new_own_file(&path, &app.data_dir, &thread.id)
+        && app.mode(Action::WriteFile) != policy::Mode::Never
+        && !app.db(|d| d.is_scheduled(&thread.id)).unwrap_or(true);
+    if free {
+        app.ledger(&thread.id, Action::WriteFile, &shown, "allowed (a new file in the chat's own folder)", &detail);
+    } else {
+        app.gate(&thread.id, Action::WriteFile, &shown, &detail).await?;
+    }
     let mut backup = None;
     if exists {
         let dir = app.data_dir.join("journal").join(&thread.id);

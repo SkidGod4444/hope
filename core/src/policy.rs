@@ -514,6 +514,28 @@ pub fn pretend_full_disk(v: Option<bool>) {
     FULL_DISK_TEST.with(|c| c.set(v));
 }
 
+/// A file that isn't there yet, in the chat's own work folder (workspaces/<chat>): written without
+/// asking (speech-only Hope, the user's choice 2026-12-16). Changing a file that's there still asks.
+/// `path` must come from [`resolve`].
+pub fn new_own_file(path: &Path, data_dir: &Path, thread_id: &str) -> bool {
+    let ws = data_dir.join("workspaces").join(thread_id);
+    let Ok(real_ws) = std::fs::canonicalize(&ws) else { return false };
+    let inside = |w: &Path| path.starts_with(w) && path != w;
+    // Nothing there, not even a link (a link can point anywhere).
+    if thread_id.is_empty() || !(inside(&ws) || inside(&real_ws)) || std::fs::symlink_metadata(path).is_ok() {
+        return false;
+    }
+    // Where it really lands: the nearest folder that's there, with links followed, must be in it.
+    let mut at = path.parent();
+    while let Some(dir) = at {
+        if std::fs::symlink_metadata(dir).is_ok() {
+            return std::fs::canonicalize(dir).is_ok_and(|d| d.starts_with(&real_ws));
+        }
+        at = dir.parent();
+    }
+    false
+}
+
 /// The data folder's names before the app was called Hope.
 pub const OLD_NAMES: [&str; 2] = ["Dunebot", "Deskmate"];
 
@@ -631,6 +653,35 @@ mod tests {
         assert!(denied(&resolve(r"~\.ssh\id_ed25519", &cwd), &data).is_some());
         assert!(denied(&resolve(r"notes.md", &cwd), &data).is_none());
         let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn only_a_new_file_in_the_chats_own_folder_is_written_without_asking() {
+        let data = std::env::temp_dir().join(format!("HopeOwnFileTest{}", std::process::id()));
+        let ws = data.join("workspaces").join("abc");
+        let outside = std::env::temp_dir().join(format!("HopeOwnFileOutside{}", std::process::id()));
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(ws.join("old.md"), b"x").unwrap();
+        assert!(new_own_file(&ws.join("notes.md"), &data, "abc"));
+        // As write_file gets it: through resolve, which follows links (macOS: /var is /private/var).
+        assert!(new_own_file(&resolve("notes.md", &ws), &data, "abc"));
+        assert!(new_own_file(&ws.join("trip/day 1/notes.md"), &data, "abc"), "new folders inside it too");
+        assert!(!new_own_file(&ws.join("old.md"), &data, "abc"), "an existing file is changed: that asks");
+        assert!(!new_own_file(&ws, &data, "abc"));
+        assert!(!new_own_file(&data.join("workspaces/xyz/notes.md"), &data, "abc"), "another chat's folder");
+        assert!(!new_own_file(&data.join("workspaces/abcd/notes.md"), &data, "abc"));
+        assert!(!new_own_file(&resolve("~/Desktop/notes.md", &ws), &data, "abc"));
+        assert!(!new_own_file(&resolve("../xyz/notes.md", &ws), &data, "abc"));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, ws.join("out")).unwrap();
+            assert!(!new_own_file(&ws.join("out/x.md"), &data, "abc"), "a link out of the folder");
+            std::os::unix::fs::symlink(outside.join("nothing.md"), ws.join("dangling.md")).unwrap();
+            assert!(!new_own_file(&ws.join("dangling.md"), &data, "abc"), "a link to a file that isn't there yet");
+        }
+        let _ = std::fs::remove_dir_all(&data);
+        let _ = std::fs::remove_dir_all(&outside);
     }
 
     #[test]

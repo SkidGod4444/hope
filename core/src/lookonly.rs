@@ -817,6 +817,17 @@ fn reads_only(name: &str, args: &[Word]) -> bool {
     }
 }
 
+/// `open -a Name` or `open -b bundle.id` and nothing else: brings up an app the Mac already knows
+/// by its name, as a click on it in the Dock would (speech-only Hope, the user's choice 2026-12-16).
+/// Never a file (`open x.command` runs it), a link, an app from a path, a new copy (-n) or
+/// arguments for the app (--args).
+fn opens_an_app(name: &str, args: &[Word]) -> bool {
+    name == "open"
+        && matches!(args, [flag, app] if (flag.text == "-a" || flag.text == "-b")
+            && !app.text.is_empty() && !app.text.starts_with('-') && !app.text.contains('/')
+            && !app.var && !app.subst && !app.glob)
+}
+
 fn other_program(name: &str, s: &Segment, cwds: &[Option<PathBuf>], data_dir: &Path) -> Check {
     let args = &s.words[1..];
     if args.iter().chain(s.inputs.iter()).any(|a| a.var) {
@@ -824,7 +835,8 @@ fn other_program(name: &str, s: &Segment, cwds: &[Option<PathBuf>], data_dir: &P
     }
     if let Some((category, why)) = risky(name) {
         let harmless = (only_version(args) && !matches!(category, "changes-files" | "admin" | "system" | "env" | "runs-other"))
-            || reads_only(name, args);
+            || reads_only(name, args)
+            || opens_an_app(name, args);
         if !harmless {
             return ask(category, format!("{name} {why}"));
         }
@@ -2058,6 +2070,10 @@ mod tests {
             "/bin/ls ~",
             "ls ~/Downloads/*.pdf",
             "stat -f %z notes.txt",
+            // Opening an app by its name never asks (speech-only Hope, the user's choice 2026-12-16).
+            "open -a TextEdit",
+            "open -a 'Visual Studio Code'",
+            "open -b com.apple.Calculator",
             "jq .name package.json",
             "rg TODO notes.txt",
             // Auto since 2026-11-17: anything not risky runs too.
@@ -2205,7 +2221,18 @@ mod tests {
             ("cat ~/.local/share/Dunebot/history/a.mdx", "hope-folder"),
             ("printenv", "env"),
             ("pbpaste", "other-apps"),
-            ("open -a Safari", "other-apps"),
+            // Only an app by its name: never a file (`x.command` runs), a link, an app from a path,
+            // a new copy or arguments for it.
+            ("open notes.command", "other-apps"),
+            ("open -a Terminal notes.command", "other-apps"),
+            ("open -a TextEdit notes.txt", "other-apps"),
+            ("open https://example.com", "other-apps"),
+            ("open -a /tmp/x.app", "other-apps"),
+            ("open -a ./x.app", "other-apps"),
+            ("open -na TextEdit", "other-apps"),
+            ("open -a TextEdit --args -x", "other-apps"),
+            ("open -a", "other-apps"),
+            ("open -b com.apple.Calculator x.txt", "other-apps"),
             ("cd ~/.ssh && cat id_rsa", "private"),
             ("cd /tmp; cat Library/Keychains/login.keychain-db", "private"),
             ("cd $X && cat notes", "variable"),

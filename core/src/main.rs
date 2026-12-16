@@ -30,6 +30,7 @@ mod team;
 mod tools;
 mod undo;
 mod voice;
+mod yes_no;
 
 use std::{path::PathBuf, sync::Arc};
 
