@@ -172,7 +172,14 @@ export function createHost({ send, key, baseURL, askSession = async () => ({ tok
     running = new AbortController();
     const result = streamText({
       model: model(config.model),
-      instructions: config.instructions,
+      // The shared instructions, marked for Claude's cache on their own so every chat reuses them;
+      // then this chat's own part (its folder, a bot's role), which differs from chat to chat.
+      instructions: config.chatInstructions
+        ? [
+            { role: "system", content: config.instructions, providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } } },
+            { role: "system", content: config.chatInstructions },
+          ]
+        : config.instructions,
       messages: [...messages],
       tools,
       stopWhen: isStepCount(MAX_STEPS),

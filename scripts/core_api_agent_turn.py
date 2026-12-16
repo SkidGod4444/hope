@@ -259,6 +259,22 @@ fake.plan("anthropic", ("text", "Second answer."))
 app.turn(t, "and again")
 msgs = fake.last("anthropic")["body"]["messages"]
 check("claude: the next message carries the chat so far, tool calls included", len(msgs) == 7 and texts(msgs)[0] == ("user", "look at my screen, then write a note") and texts(msgs)[-1] == ("user", "and again"), json.dumps(texts(msgs)))
+# Caching across chats: Hope's tools and the instructions every chat shares come first, marked for
+# the cache on their own, so a new chat reads them from the cache instead of writing them again. The
+# chat's own part (its folder, a bot's role) comes after the mark.
+sys1 = first.get("system")
+check("claude: the shared instructions are their own system block, marked for the cache",
+      isinstance(sys1, list) and len(sys1) == 2 and sys1[0].get("cache_control") == {"type": "ephemeral"} and "cache_control" not in sys1[1], json.dumps(sys1)[:300])
+check("claude: the chat's folder is in the chat's own block, not the shared one",
+      isinstance(sys1, list) and len(sys1) == 2 and cwd not in sys1[0].get("text", "") and cwd in sys1[1].get("text", ""), json.dumps(sys1)[:300])
+cwd2 = tempfile.mkdtemp(prefix="hope-api-agent-other-")
+fake.plan("anthropic", ("text", "Other chat."))
+t_other = app.call("threads.create", agent="anthropic-api", cwd=cwd2)["id"]
+app.turn(t_other, "hello from another chat")
+other = fake.last("anthropic")["body"]
+check("claude: another chat sends the same tools and the same shared block, byte for byte",
+      isinstance(other.get("system"), list) and isinstance(sys1, list) and other["system"][0] == sys1[0] and other.get("tools") == first.get("tools")
+      and cwd2 in json.dumps(other["system"][1:]), json.dumps(other.get("system"))[:300])
 
 # The model from Settings, checked.
 try:
