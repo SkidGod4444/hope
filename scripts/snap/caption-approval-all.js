@@ -9,6 +9,7 @@
   await dm.send(t.id, `run rm ${files}`, true); // Auto asks: rm is risky
   const end = Date.now() + 10000;
   while (Date.now() < end && !(dm.get().waiting[t.id] > 0)) await sleep(100);
+  await dm.typed(); // the cloud types its words out (ui/src/cloud.ts)
   await sleep(800);
   const card = document.querySelector(".dm-caption [data-approval-card]");
   const show = card?.querySelector("[data-show-all]");

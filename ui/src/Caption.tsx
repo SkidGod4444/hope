@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Maximize2, Volume2, VolumeX, X } from "lucide-react";
 import { agentName, get, keysLabel, openThread, savePref, set, useStore, type Message } from "./store";
-import { ApprovalCard, noteStream } from "./parts";
+import { ApprovalCard } from "./parts";
 import { Reply, Typing, TypingLine } from "./reply";
 import { stepLine } from "./steps";
-import { useSmoothText } from "./smooth";
+import { useTyped } from "./typed";
+import { chimeFor, speaksAloud } from "./cloud";
+import { playChime } from "./chime";
 import { useStickToBottom } from "./stick";
 import { Speaker } from "./speak";
 import { createApprovalVoice } from "./approvalVoice";
@@ -12,8 +14,11 @@ import { useDictation } from "./dictation";
 import { Level } from "./ui";
 
 /**
- * The answer beside the pointer (HeyClicky-style): no chat, just what Hope is doing now and its
- * answer, read aloud. The window is see-through, click-through and a fixed size; the card sits in the
+ * The text cloud beside the pointer: no chat, just what Hope is doing now and its answer, typed out
+ * in a cloud of glass that trails back to the pointer (cloud.ts; the user, 2026-12-16: "a text
+ * cloud floating on screen and hope can type on it what it wants to say instead of always
+ * speaking"). It's silent unless reading aloud was turned on (the speaker button under the words).
+ * The window is see-through, click-through and a fixed size; the card sits in the
  * corner nearest the pointer and grows away from it, so the window itself never moves while a reply
  * arrives. It carries everything a turn can need from you: listening, working (thinking dots, and
  * beside them one plain line for the step the agent is on, so a quiet voice doesn't look stopped:
@@ -44,6 +49,13 @@ export function Caption() {
     speakingNow.current = on;
     setSpeakingState(on);
   };
+  // The answer is still being typed out: like `speaking`, the cloud isn't done until it's all there.
+  const [writing, setWritingState] = useState(false);
+  const writingNow = useRef(false);
+  const setWriting = (on: boolean) => {
+    writingNow.current = on;
+    setWritingState(on);
+  };
   const [fading, setFading] = useState(false);
   const [note, setNote] = useState<string | null>(null); // "Didn't catch that", a mic problem
   const typing = useDictation(setNote); // Right ⌥ let go: what you said is being typed (dictation.tsx)
@@ -51,7 +63,7 @@ export function Caption() {
   const [asked, setAsked] = useState(false);
   const [next, setNext] = useState<string | null>(null); // said while this answer was coming: asked after it
   const voice = useStore((s) => s.voice);
-  const speakPref = useStore((s) => s.prefs["voice.speak"]) !== "0";
+  const speakPref = useStore((s) => speaksAloud(s.prefs));
   const toastText = useStore((s) => s.toast);
   // Sarvam reads aloud unless Settings › Voice says this computer (with no key saved, the first try
   // fails at once and the system voice reads that answer).
@@ -180,8 +192,8 @@ export function Caption() {
     };
   }, []);
 
-  // Reads the turn aloud as it arrives (only answers to what you asked from the bar), all of it in
-  // order with one voice: a first line like "Sure, checking the weather now" the moment it's
+  // With reading aloud turned on, reads the turn aloud as it arrives (only answers to what you
+  // asked from the bar), all of it in order with one voice: a first line like "Sure, checking the weather now" the moment it's
   // written, while the work goes on, then the answer after it (never cutting the first line off).
   // What was already there when the card opened isn't read again.
   const replyIsLast = !!reply && shown[shown.length - 1]?.id === reply.id;
@@ -211,18 +223,18 @@ export function Caption() {
     speaker.current?.feed(turnText, turnOver, starts);
   }, [show, speakPref, question, turnText, turnOver]);
 
-  // A question waits for this answer: once it has ended and nothing more of it is being read, the
-  // bar asks it (held.ts). Once per question.
+  // A question waits for this answer: once it has ended and nothing more of it is being typed or
+  // read, the bar asks it (held.ts). Once per question.
   const doneFor = useRef<string | null>(null);
   useEffect(() => {
     if (!next) {
       doneFor.current = null;
       return;
     }
-    if (!id || busy || speakingNow.current || reply?.meta.status === "streaming" || doneFor.current === next) return;
+    if (!id || busy || speakingNow.current || writingNow.current || reply?.meta.status === "streaming" || doneFor.current === next) return;
     doneFor.current = next;
     window.hope.caption.nextDone();
-  }, [next, id, busy, speaking, reply?.meta.status]);
+  }, [next, id, busy, speaking, writing, reply?.meta.status]);
 
   // Thinking until the agent's turn starts (then `busy` says so); a send that never happened lets go.
   useEffect(() => {
@@ -234,7 +246,8 @@ export function Caption() {
     return () => window.clearTimeout(t);
   }, [asked]);
 
-  // The card waiting for an OK, asked out loud while the card is on screen and reading aloud is on.
+  // The card waiting for an OK, asked out loud while the card is on screen and reading aloud is on
+  // (the cloud asks it in words either way: Ask, below).
   const cardId = show && speakPref && approval ? String(approval.meta.approvalId ?? "") : "";
   const cardFor = useRef("");
   useEffect(() => {
@@ -245,19 +258,28 @@ export function Caption() {
     cardVoice.current?.card({ approvalId: cardId, threadId: id, action: String(m.action ?? ""), label: String(m.label ?? ""), target: String(m.target ?? "") });
   }, [cardId, id]);
 
+  // Silent, a card that starts waiting still makes a short sound (cloud.ts chimeFor), once per card:
+  // the same card shown again after the cloud hid doesn't chime twice.
+  const shownCard = show && approval ? String(approval.meta.approvalId ?? "") : "";
+  const chimedFor = useRef("");
+  useEffect(() => {
+    if (chimeFor(chimedFor.current, shownCard, speakPref)) playChime();
+    if (shownCard) chimedFor.current = shownCard;
+  }, [shownCard]);
+
   // Turned off on the card: quiet at once.
   useEffect(() => {
     if (!speakPref) speaker.current?.stop();
   }, [speakPref]);
 
   // It follows the pointer until there's nothing left to do or say (main also stops it for a card).
-  const settled = !(busy || asked || !!next || !!approval || listening || transcribing || typing || speaking);
+  const settled = !(busy || asked || !!next || !!approval || listening || transcribing || typing || speaking || writing);
   useEffect(() => {
     if (show) window.hope.caption.settled(settled);
   }, [show, settled]);
 
-  // Fades once there is nothing left to do or hear, after time to read what it says.
-  const active = busy || asked || !!next || !!approval || listening || transcribing || typing || speaking || hover;
+  // Fades once there is nothing left to do, type or hear, after time to read what it says.
+  const active = busy || asked || !!next || !!approval || listening || transcribing || typing || speaking || writing || hover;
   const empty = !id && !note && !listening && !transcribing && !typing && !asked; // a hold that ended without anything to say
   useEffect(() => {
     if (!show) return;
@@ -299,7 +321,10 @@ export function Caption() {
   const wide = !!approval || !!note || !!(reply && reply.text);
 
   return (
-    <div className={`flex h-full p-4 ${show.side === "above" ? "items-end" : "items-start"} ${show.align === "right" ? "justify-end" : "justify-start"}`}>
+    <div className={`relative flex h-full p-4 ${show.side === "above" ? "items-end" : "items-start"} ${show.align === "right" ? "justify-end" : "justify-start"}`}>
+      {/* The cloud's trail: two beads of the same glass, from the card's corner back toward the
+          pointer (styles.css). Outside the card, which clips what's in it; never takes the mouse. */}
+      <span aria-hidden data-side={show.side} data-align={show.align} className={`dm-cloud-trail ${fading ? "opacity-0" : "opacity-100"}`} />
       <div
         className={`dm-caption group relative flex max-h-full flex-col overflow-hidden ${wide ? "w-[360px]" : "w-fit max-w-[360px]"} ${fading ? "opacity-0" : "opacity-100"}`}
         onMouseEnter={() => !moving.current && setHover(true)}
@@ -338,7 +363,7 @@ export function Caption() {
           ) : (
             <>
               {reply && !asked && (reply.text || reply.meta.status === "streaming") ? (
-                <Answer m={reply} />
+                <Answer key={reply.id} m={reply} last={replyIsLast && busy} fresh={reply.id !== spokenFor.current} onTyping={setWriting} />
               ) : (busy || asked) && !approval ? (
                 <Working step={busy ? step : undefined} />
               ) : null}
@@ -346,7 +371,7 @@ export function Caption() {
               {reply && !asked && reply.text && busy && !approval && !replyIsLast && <Working step={step} />}
               {approval && <ApprovalCard key={approval.id} m={approval} agent={thread?.agent ?? "claude"} bar />}
               {/* What a button here answered with ("Take a second to read the card first."). */}
-              {toastText && (
+              {toastText && !approval && (
                 <p role="status" className="text-[12.5px] leading-[1.45] font-medium text-ink">
                   {toastText}
                 </p>
@@ -362,10 +387,17 @@ export function Caption() {
           )}
         </div>
         {/* The card's buttons live in this row, under the words, so they never cover the answer
-            (they sat over its first line). It shows on hover, and while an answer is read aloud. */}
-        {(speaking || (hover && !listening && !transcribing)) && (
-          <div data-caption-row className="flex items-center gap-2 border-t border-line py-1 pr-1.5 pl-4 text-[11.5px] text-muted">
-            {speaking ? (
+            (they sat over its first line). It shows on hover, and while an answer is read aloud.
+            While a card waits it is always there, so nothing under the pointer moves when the
+            pointer arrives or a refused click says why (both moved Allow once, 2026-12-16): it
+            says how to answer by voice, or what the click answered. */}
+        {(speaking || (approval && !listening && !transcribing) || (hover && !listening && !transcribing)) && (
+          <div data-caption-row className="flex min-h-8 items-center gap-2 border-t border-line py-1 pr-1.5 pl-4 text-[11.5px] text-muted">
+            {approval && (toastText || !hover) && !speaking ? (
+              <span role="status" className={`min-w-0 flex-1 truncate ${toastText ? "font-medium text-ink" : ""}`} title={toastText || undefined}>
+                {toastText || voiceAnswerHint()}
+              </span>
+            ) : speaking ? (
               <button title="Stop reading this answer" aria-label="Stop reading this answer" onClick={() => (speaker.current?.stop(), setSpeaking(false))} className="flex items-center gap-1.5 hover:text-ink">
                 <Volume2 size={12} className="shrink-0 text-brand" /> Speaking · stop
               </button>
@@ -378,7 +410,7 @@ export function Caption() {
                 className="flex items-center gap-1.5 hover:text-ink"
               >
                 {speakPref ? <Volume2 size={12} className="shrink-0" /> : <VolumeX size={12} className="shrink-0" />}
-                {speakPref ? "Read aloud" : "Not read aloud"}
+                {speakPref ? "Read aloud" : "Silent"}
               </button>
             ) : null}
             <span className="ml-auto min-w-0 truncate">{thread ? agentName(thread.agent) : ""}</span>
@@ -397,6 +429,11 @@ export function Caption() {
   );
 }
 
+/** Under a waiting card: how to answer it without a click (core/src/yes_no.rs). */
+function voiceAnswerHint() {
+  return window.hope.platform === "darwin" ? `Or hold ${keysLabel(get().prefs)} and say yes or no.` : "Or hold the mic button and say yes or no.";
+}
+
 /** What to say when a hold heard nothing. Off the Mac the bar talks only through its mic button
  * (there are no keys to hold), so the core's "Hold the keys…" is said as the button. */
 function heardNothing(note?: string) {
@@ -405,19 +442,30 @@ function heardNothing(note?: string) {
   return note || `Didn't catch that. Hold ${keysLabel(get().prefs)} and try again.`;
 }
 
-/** The reply as it arrives (the same safe renderer as the chats window), or its error. */
-function Answer({ m }: { m: Message }) {
+/** The reply, typed out as it arrives (the same safe renderer as the chats window), or its error.
+ * `last`: nothing has come after it and the turn still runs, so more of it may come. `fresh`: it
+ * wasn't there when the cloud opened. */
+function Answer({ m, last, fresh, onTyping }: { m: Message; last: boolean; fresh: boolean; onTyping: (on: boolean) => void }) {
   const streaming = m.meta.status === "streaming";
-  const text = useSmoothText(m.text, streaming, noteStream);
-  const live = streaming || text.length < m.text.length;
-  if (m.meta.status === "error")
+  const error = m.meta.status === "error";
+  // A line a step follows has ended, though the core only marks it done when the next words come:
+  // its last word is typed now. So is a stopped turn's, which may never be marked done.
+  const { text, typing } = useTyped(m.text, !streaming || !last, fresh);
+  const live = typing || (streaming && last); // more of it to come: the dot leads the words
+  useEffect(() => onTyping(typing && !error), [typing, error]);
+  useEffect(() => () => onTyping(false), []);
+  if (error)
     return (
       <div className="flex gap-2 text-[14px] leading-[1.45] text-ink">
         <AlertCircle size={16} className="mt-0.5 shrink-0" />
         <span className="min-w-0 break-words">{m.text || "Something went wrong."}</span>
       </div>
     );
-  return <div className="md text-[15px] leading-[1.5] select-text">{text ? <Reply text={text} streaming={live} /> : <TypingLine />}</div>;
+  return (
+    <div data-typing={typing || undefined} className="md text-[15px] leading-[1.5] select-text">
+      {text ? <Reply text={text} streaming={live} caret /> : <TypingLine />}
+    </div>
+  );
 }
 
 /** The working dots, with the step the agent is on beside them when there is one. */
@@ -444,7 +492,7 @@ export const showNext: { current: ((t: string | null) => void) | null } = { curr
 /** The voice that will read the answer opens while you're still being written down (or as the card
  * opens for a typed question), so its first sentence doesn't wait for a connection. Once per question. */
 function warmVoice() {
-  if (Speaker.sarvam && get().prefs["voice.speak"] !== "0") Speaker.prewarm();
+  if (Speaker.sarvam && speaksAloud(get().prefs)) Speaker.prewarm();
 }
 
 Speaker.onStats = (s) =>

@@ -169,6 +169,7 @@ jobs:
           bun scripts/check_reply.tsx
           bun scripts/check_speech.ts
           bun scripts/check_approval_voice.ts
+          bun scripts/check_cloud.ts
           bun scripts/check_composer.ts
           bun scripts/check_speech_account.ts
           bun scripts/check_steps.ts

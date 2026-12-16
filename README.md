@@ -4,8 +4,8 @@
 
 An assistant for your own computer. Ask from a small bar, or hold a key and talk. A coding agent you
 already use (Claude Code, Codex, Cursor, OpenCode, Grok or Antigravity) does the work on your
-computer, not in a cloud box. The answer appears in a small card by your pointer and is read aloud,
-and every action goes through one gate that asks you first when it's risky.
+computer, not in a cloud box. The answer is typed out in a small cloud by your pointer (and read
+aloud too, if you turn that on), and every action goes through one gate that asks you first when it's risky.
 
 [![CI](https://github.com/SkidGod4444/hope/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SkidGod4444/hope/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/SkidGod4444/hope?include_prereleases&label=release)](https://github.com/SkidGod4444/hope/releases)
@@ -35,7 +35,8 @@ and every action goes through one gate that asks you first when it's risky.
 ## What it does
 
 - **Ask or talk, from anywhere.** Tap ⌥⌘ for the bar, hold ⌥⌘ to talk (macOS); Ctrl+Alt+Space on
-  Windows and Linux. The answer is read aloud in a card beside your pointer.
+  Windows and Linux. The answer is typed out in a cloud beside your pointer; its speaker button
+  reads answers aloud as well.
 - **Dictate into any app.** Hold Right ⌥ (macOS) or Right Ctrl, talk, let go: the words are typed
   where your text cursor is.
 - **Uses the agent you have.** codemax, included in every download, runs it with Hope's tools

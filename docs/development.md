@@ -82,8 +82,9 @@ as it ships:
 - pictures are never loaded (they show as "Image blocked");
 - links may only be web pages (open in your browser) or email addresses (open a new mail).
 
-Streamed text is shown at a steady pace (`ui/src/smooth.ts`). The answer card uses the same renderer;
-only the words are read aloud (no code, paths, links or tags; up to three sentences for each part of
+Streamed text is shown at a steady pace (`ui/src/smooth.ts`). The cloud beside the pointer uses the
+same renderer and types the words out (`ui/src/cloud.ts`, checked by `scripts/check_cloud.ts`). With
+reading aloud turned on (`voice.speak` "1"; off by default), only the words are read aloud (no code, paths, links or tags; up to three sentences for each part of
 the turn). Try it with the test agent: `stream` and `markdown`.
 
 ## Package it

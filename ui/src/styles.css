@@ -247,18 +247,63 @@ html:not([data-os="darwin"]) .dm-top {
   label:has(> select:focus-visible) { outline: 2px solid var(--dm-ink); outline-offset: 2px; }
 }
 
-/* The answer beside the pointer: a solid card (nothing behind it shows) in a see-through window. */
+/* The text cloud beside the pointer: a solid card (nothing behind it shows) in a see-through
+   window. Round enough that a line of it ("Listening…") is a capsule and an answer a soft slab. */
 html.caption, html.caption body { background: transparent; overflow: hidden; }
 .dm-caption {
-  background: var(--dm-glass); border: 1px solid var(--dm-line); border-radius: 20px;
+  background: var(--dm-glass); border: 1px solid var(--dm-line); border-radius: 24px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32), 0 1px 3px rgba(0, 0, 0, 0.2); transition: opacity 0.3s ease;
 }
+/* Its trail, which makes it a cloud and says whose words these are: two beads of the same glass,
+   smaller toward the pointer, in the 16 px between the card's corner and the window's (the corner
+   the pointer is at: Caption.tsx gives the side). Beads, not a pointed tail: a tail drawn onto
+   see-through glass shows a seam where the two overlap; separate pieces don't. The larger one sits
+   in the room the card's round corner leaves, 2 px off the glass. */
+.dm-cloud-trail { position: absolute; z-index: 1; width: 16px; height: 16px; pointer-events: none; transition: opacity 0.3s ease; }
+.dm-cloud-trail[data-side="below"] { top: 0; }
+.dm-cloud-trail[data-side="above"] { bottom: 0; }
+.dm-cloud-trail[data-align="left"] { left: 0; }
+.dm-cloud-trail[data-align="right"] { right: 0; }
+.dm-cloud-trail::before, .dm-cloud-trail::after {
+  content: ""; position: absolute; border-radius: 50%;
+  background: var(--dm-glass); border: 1px solid var(--dm-line);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.28), 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+.dm-cloud-trail::before { width: 11px; height: 11px; }
+.dm-cloud-trail::after { width: 6px; height: 6px; }
+.dm-cloud-trail[data-side="below"]::before { bottom: -7px; }
+.dm-cloud-trail[data-side="above"]::before { top: -7px; }
+.dm-cloud-trail[data-align="left"]::before { right: -7px; }
+.dm-cloud-trail[data-align="right"]::before { left: -7px; }
+.dm-cloud-trail[data-side="below"]::after { bottom: 3.5px; }
+.dm-cloud-trail[data-side="above"]::after { top: 3.5px; }
+.dm-cloud-trail[data-align="left"]::after { right: 3.5px; }
+.dm-cloud-trail[data-align="right"]::after { left: 3.5px; }
+/* The beads come after the cloud, the nearer one first, as if it had just drifted off the pointer.
+   A fade only (nothing moves), and not with "Reduce motion". */
+@media (prefers-reduced-motion: no-preference) {
+  .dm-cloud-trail::before { animation: dm-cloud-bead 0.24s ease-out 0.06s backwards; }
+  .dm-cloud-trail::after { animation: dm-cloud-bead 0.24s ease-out 0.16s backwards; }
+}
+@keyframes dm-cloud-bead { from { opacity: 0; } }
+/* While Hope types, a dot leads the words (Streamdown's caret): quiet and small, a bead like the
+   trail's, not a block cursor. */
+.dm-caption .md [class*="--streamdown-caret"] > :last-child::after,
+.dm-caption .md [class*="--streamdown-caret"] > :is(ul, ol):last-child > li:last-child::after { color: var(--dm-muted); font-size: 0.55em; vertical-align: 0.2em; }
+/* In a list the dot belongs after the item being typed, not on a line of its own under the list. */
+.dm-caption .md [class*="--streamdown-caret"] > :is(ul, ol):last-child::after { content: none; }
+.dm-caption .md [class*="--streamdown-caret"] > :is(ul, ol):last-child > li:last-child::after { content: var(--streamdown-caret); }
 /* On a Mac the card is a piece of glass too: a lit edge and a strong frost. Its window is larger
    than the card and sits over other apps, where the page can't blur what's behind (only Apple's
    glass can, and that fills a whole window), so the frost is strong and nothing is blurred. */
 html.caption:is([data-frost="clear"], [data-frost="solid"]) .dm-caption {
   background: var(--dm-fill-overlay); border-color: transparent;
   box-shadow: var(--glass-rim), 0 12px 32px rgba(0, 0, 0, 0.32), 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+html.caption:is([data-frost="clear"], [data-frost="solid"]) .dm-cloud-trail::before,
+html.caption:is([data-frost="clear"], [data-frost="solid"]) .dm-cloud-trail::after {
+  background: var(--dm-fill-overlay); border-color: transparent;
+  box-shadow: var(--glass-rim), 0 3px 8px rgba(0, 0, 0, 0.28), 0 1px 2px rgba(0, 0, 0, 0.18);
 }
 /* A long answer scrolls (it stays on its newest line) without a scrollbar: Windows and Linux bars
    would take 10 px of its width, macOS's float, so it would wrap differently on each. */

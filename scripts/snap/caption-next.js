@@ -8,6 +8,7 @@
   const end = Date.now() + 15000;
   while (Date.now() < end && !done()) await new Promise((r) => setTimeout(r, 100));
   dm.next("and how much space do they take altogether, in megabytes?");
+  await dm.typed(); // the cloud types its words out (ui/src/cloud.ts)
   await new Promise((r) => setTimeout(r, 800));
   return { next: !!document.body.textContent.includes("Next:") };
 })();

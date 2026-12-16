@@ -410,7 +410,8 @@ export function ApprovalCard({ m, agent, bar }: { m: Message; agent: string; bar
         <ShieldAlert size={17} className="shrink-0 text-ink" />
         {agentName(agent)} wants to {askText(action, coreLabel)}
       </div>
-      {/* In the small card, a long command stays short enough that what's asked stays in view. What
+      {/* In the small card, a long command stays short enough that what's asked stays in view (four
+          lines: the row under a waiting card is always there, Caption.tsx, 2026-12-16). What
           doesn't fit is said over a fade at the box's foot (inside it, so the card doesn't grow). */}
       <div className="relative mt-3">
         <pre
@@ -419,7 +420,7 @@ export function ApprovalCard({ m, agent, bar }: { m: Message; agent: string; bar
             const el = e.currentTarget;
             if (el.scrollTop + el.clientHeight >= el.scrollHeight - 2) setSeen(true);
           }}
-          className={`${whole ? "" : bar ? "max-h-32" : "max-h-60"} overflow-auto whitespace-pre-wrap ${long ? "break-words" : "break-all"} rounded-xl border border-line bg-white px-3 py-2.5 font-mono text-[12.5px] leading-[1.5] select-text`}
+          className={`${whole ? "" : bar ? "max-h-24" : "max-h-60"} overflow-auto whitespace-pre-wrap ${long ? "break-words" : "break-all"} rounded-xl border border-line bg-white px-3 py-2.5 font-mono text-[12.5px] leading-[1.5] select-text`}
         >
           {boxed}
         </pre>

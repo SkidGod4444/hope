@@ -7,5 +7,6 @@
   const done = () => (dm.get().messages[t.id] ?? []).some((m) => m.role === "assistant" && m.meta.status === "done");
   const end = Date.now() + 15000;
   while (Date.now() < end && !done()) await new Promise((r) => setTimeout(r, 100));
+  await dm.typed(); // the cloud types its words out (ui/src/cloud.ts)
   await new Promise((r) => setTimeout(r, 1200)); // the reply finishes appearing (smooth.ts)
 })();

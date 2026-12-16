@@ -39,6 +39,7 @@ const SHOTS = [
   ["caption-approval-long", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-approval-long.js") }],
   ["caption-approval-all", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-approval-all.js") }],
   ["caption-approval", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-approval.js") }],
+  ["caption-approval-still", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-approval-still.js") }],
   // The answer card following a scripted pointer, then holding still while a card waits for an OK.
   ["caption-follow", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-follow.js"), HOPE_SNAPSHOT_FOLLOW: "1" }],
   ["caption-grab", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-grab.js"), HOPE_SNAPSHOT_FOLLOW: "grab" }],
@@ -516,6 +517,17 @@ for (const theme of ["light", "dark"])
       )
         problems.push(`${name} ${theme}: ${JSON.stringify(res)}`);
       else note += " Hope, Work and Your day, each its most pressing state and count, the idle chat left out, the list inside the window, nothing they said";
+    }
+    if (name === "caption-approval-still") {
+      // The card holds still under the pointer: hovering it, or a refused click's hint, never moves Allow once.
+      let res = null;
+      try {
+        res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
+      } catch {}
+      if (!res?.found || res.hovered !== res.before || res.hinted !== res.before || !res.hint || !res.stillWaiting)
+        problems.push(`${name} ${theme}: Allow once moved ${JSON.stringify(res)}`);
+      else if (res.chimes !== 1) problems.push(`${name} ${theme}: a silent card should chime once, got ${res.chimes}`);
+      else note += " Allow once stays put on hover and after a refused click; one chime";
     }
     if (name === "caption-hover") {
       // Pointer over the card: Open in Agents and Close in the row under the words, none over the answer.

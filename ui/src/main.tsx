@@ -1,4 +1,5 @@
 import "./styles.css";
+import { chimes } from "./chime";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { Bar } from "./Bar";
@@ -44,4 +45,10 @@ if (!isSetup && !isPointer) (isCrew ? bootCrew() : isBar ? bootBar() : isCaption
 else if (isSetup) window.hope.onEvent((m) => m.event === "core.exit" && set({ coreDown: true }));
 
 // for snapshot scripts
-(window as any).__dm = { get, set, openThread, send, sendFromBar, startChat, caption: (s: any) => showCaption.current?.(s), next: (t: string | null) => showNext.current?.(t), speechVolume: (v: number) => (Speaker.volume = v), Speaker };
+/** Once the cloud beside the pointer has typed out all it has (Caption.tsx marks what's being typed). */
+async function typed() {
+  const end = Date.now() + 10000;
+  await new Promise((r) => setTimeout(r, 100));
+  while (Date.now() < end && document.querySelector("[data-typing]")) await new Promise((r) => setTimeout(r, 50));
+}
+(window as any).__dm = { get, set, openThread, send, sendFromBar, startChat, caption: (s: any) => showCaption.current?.(s), next: (t: string | null) => showNext.current?.(t), speechVolume: (v: number) => (Speaker.volume = v), Speaker, typed, chimes: () => chimes.count };

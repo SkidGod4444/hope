@@ -364,7 +364,8 @@ export async function sendFromBar(text: string) {
   const s = get();
   const open = s.activeId && s.threads.some((t) => t.id === s.activeId && t.main) ? s.activeId : null;
   const id = open ?? (await openMain());
-  // Its answer is read aloud and shown beside the pointer: the agent is asked to keep it short.
+  // Its answer is typed out beside the pointer (and read aloud if that was turned on): the agent is
+  // asked to keep it short.
   return (await send(id, text, true)) ? id : null;
 }
 

@@ -8,6 +8,7 @@
   const end = Date.now() + 10000;
   while (Date.now() < end && !(dm.get().waiting[t.id] > 0)) await sleep(100);
   dm.next("and how big is it?");
+  await dm.typed(); // the cloud types its words out (ui/src/cloud.ts)
   await sleep(600);
   return { label: document.body.textContent.includes("Next, once you answer this:") };
 })();

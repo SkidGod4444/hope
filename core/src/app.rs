@@ -47,7 +47,7 @@ fn min_read_time() -> Duration {
 /// `setup.asked`: what macOS has answered for the mic and notifications ("mic:granted,…"): setup opens
 /// again only if it forgets one of those (electron/setup-needed.mjs).
 /// `bar.place`: where the bar opens when you ask for it ("bottom", "top", "pointer").
-/// `voice.speak`: "0" stops answers from being read aloud (the answer card's speaker button).
+/// `voice.speak`: "1" reads answers aloud (the text cloud's speaker button); unset or "0" is silent.
 /// `voice.engine`: "local" listens and reads aloud on this computer even when a Sarvam key is saved.
 /// `keys.chord`: the keys that tap/hold on macOS ("opt-cmd" ⌥⌘ by default, "ctrl-opt", "ctrl-cmd", "right-cmd").
 /// `dictation`: "off" stops Right ⌥ held alone from typing what you say (macOS; unset is on).
