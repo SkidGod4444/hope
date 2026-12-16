@@ -54,13 +54,15 @@ export function HopePlans() {
   // Again whenever the account changes (a payment arrived, signed in or out).
   const news = JSON.stringify(known ?? null);
   useEffect(load, [load, news]);
+  // A note from the last button ("finish in your browser") is out of date once the account changes.
+  useEffect(() => setSaid(null), [news]);
 
   const open = async (kind: HopePage) => {
     setBusy(kind);
     setSaid(null);
     try {
       const r = await window.hope.server!.open(kind);
-      setSaid(r.error ?? "Finish in your browser. This page updates after payment.");
+      setSaid(r.error ?? (kind === "portal" ? "Opened in your browser." : "Finish in your browser. This page updates after payment."));
     } catch (e) {
       setSaid(errorText(e));
     } finally {
