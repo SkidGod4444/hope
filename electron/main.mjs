@@ -620,8 +620,7 @@ ipcMain.handle("core:call", (e, method, params) => {
   if (snapshot && process.env.HOPE_SNAPSHOT_CALLS === "1") console.log(`page call: ${String(method)}`);
   if (!ALLOWED.has(method)) throw new Error(`"${method}" isn't available to the window`);
   if (method === "agents.stopAll") return stopAgents("a window's Stop");
-  // "approval": the card listening by itself for a yes or no (ui/src/approvalVoice.ts).
-  if (method === "voice.start") return startVoice(params?.source === "approval" ? "approval" : "button");
+  if (method === "voice.start") return startVoice("button");
   if (method === "voice.say") return sayWithSarvam(params?.text);
   if (method === "voice.streamOpen") return sarvamReady().then(() => call("voice.streamOpen", {}));
   if (method === "voice.streamSay") return sayStreamed(params?.stream, params?.text);

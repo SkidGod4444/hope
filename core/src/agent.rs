@@ -527,8 +527,11 @@ pub async fn send(app: Arc<App>, thread_id: &str, text: &str, spoken: bool, orig
     // Speech-only Hope (2026-12-16): the user's own plain yes or no (said or typed) answers the card
     // this chat waits on. Never a schedule's or a bot's message.
     if origin == crate::asked::Origin::User
-        && let (Some(id), Some(decision)) = (app.waiting_card(&thread.id), crate::yes_no::answer(text))
+        && let Some(id) = app.waiting_card(&thread.id)
     {
+        let Some(decision) = crate::yes_no::answer(text) else {
+            bail!("Hope is waiting for a yes or no on its card first.");
+        };
         app.respond(&id, decision)?;
         return Ok(json!({ "ok": true, "answered": decision, "approvalId": id }));
     }

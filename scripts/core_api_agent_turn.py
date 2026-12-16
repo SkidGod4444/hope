@@ -305,7 +305,7 @@ card, said, err = card_then("nahi", "voice-no.txt")
 end = app.wait(lambda m: m.get("event") == "turn.ended" and m.get("threadId") == t_v, 30) or {}
 check("voice: a no declines it", bool(card) and (said or {}).get("answered") == "deny" and not os.path.exists(os.path.join(cwd, "voice-no.txt")), json.dumps([said, err]))
 card, said, err = card_then("yes but call it notes.txt", "voice-more.txt")
-check("voice: anything more than yes or no leaves the card waiting", bool(card) and said is None and "still working" in (err or ""), json.dumps([said, err]))
+check("voice: anything more than yes or no leaves the card waiting, and says what it waits for", bool(card) and said is None and "yes or no" in (err or ""), json.dumps([said, err]))
 app.call("approvals.respond", id=card["approvalId"], decision="deny")
 app.wait(lambda m: m.get("event") == "turn.ended" and m.get("threadId") == t_v, 30)
 app.decision = "once"

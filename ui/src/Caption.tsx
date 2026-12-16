@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Maximize2, Volume2, VolumeX, X } from "lucide-react";
-import { agentName, call, get, keysLabel, openThread, savePref, set, useStore, type Message } from "./store";
+import { agentName, get, keysLabel, openThread, savePref, set, useStore, type Message } from "./store";
 import { ApprovalCard, noteStream } from "./parts";
 import { Reply, Typing, TypingLine } from "./reply";
 import { stepLine } from "./steps";
@@ -77,7 +77,7 @@ export function Caption() {
   const transcribing = voice.state === "transcribing";
   const speaker = useRef<Speaker | null>(null);
   // Speech-only Hope (approvalVoice.ts): a waiting card is asked out loud (after any reply being
-  // read), then a low-risk one listens for a while for "yes" or "no".
+  // read); the answer is said with the talk keys held (Bar.tsx).
   const cardVoice = useRef<ReturnType<typeof createApprovalVoice> | null>(null);
   if (!cardVoice.current)
     cardVoice.current = createApprovalVoice({
@@ -108,12 +108,6 @@ export function Caption() {
           s?.stop();
         };
       },
-      listen: () => call("voice.start", { source: "approval" }),
-      stopListening: () => void call("voice.stop").catch(() => {}),
-      cancelListening: () => void call("voice.cancel").catch(() => {}),
-      answer: (threadId, text) => call("threads.send", { id: threadId, text }),
-      setTimer: (fn, ms) => window.setTimeout(fn, ms),
-      clearTimer: (t) => window.clearTimeout(t as number),
     });
   const spokenFor = useRef<string | null>(null); // the last answer there when the card opened (not read again)
   const turnFor = useRef<string | null>(null); // the question whose turn is being read
@@ -164,12 +158,6 @@ export function Caption() {
       if (on) setHover(false);
     });
     const offEvent = window.hope.onEvent((m) => {
-      // An answer to the card, heard while the mic listened by itself: for the card's chat only.
-      if (m.event === "voice.transcript" && m.source === "approval") {
-        cardVoice.current?.heard(String(m.text ?? ""));
-        if (!String(m.text ?? "").trim()) setNote(heardNothing(m.note));
-        return;
-      }
       if (m.event === "voice.transcript" && !String(m.text ?? "").trim()) setNote(heardNothing(m.note));
       else if (m.event === "voice.transcript") {
         // The bar holds what you said while its chat is still working (asked after it): no dots then.

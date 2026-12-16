@@ -1,3 +1,4 @@
+import { composerButton } from "./composer";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, ChevronDown, FolderOpen, FolderPlus, Monitor, RotateCcw, Square, Star, Trash2, Undo2 } from "lucide-react";
 import { agentName, call, errorText, isOwnAgent, loadAgents, openThread, send, startChat, startFresh, toast, useStore, type Message, type Thread } from "./store";
@@ -360,8 +361,11 @@ function Composer({ threadId, agent, busy }: { threadId: string; agent: string; 
   };
   const ref = useAutosize(text);
   useEffect(() => ref.current?.focus(), [threadId]);
+  // A card waiting: a typed "yes" or "no" answers it (composer.ts).
+  const cardsWaiting = useStore((s) => s.waiting[threadId] ?? 0);
+  const button = composerButton(busy, cardsWaiting, text);
   const go = () => {
-    if (!text.trim() || busy) return;
+    if (!text.trim() || button === "stop") return;
     send(threadId, text);
     setText("");
   };
@@ -384,7 +388,7 @@ function Composer({ threadId, agent, busy }: { threadId: string; agent: string; 
             placeholder={`Message ${agentName(agent)}`}
             className="max-h-[200px] min-h-10 flex-1 resize-none bg-transparent px-3 py-2 text-[15px] leading-[1.45] outline-none select-text"
           />
-          {busy ? (
+          {button === "stop" ? (
             <button onClick={() => call("threads.cancel", { id: threadId }).catch((e) => toast(errorText(e)))} title="Stop" aria-label="Stop" className="grid size-10 shrink-0 place-items-center rounded-full bg-ink text-white hover:bg-black">
               <Square size={14} fill="currentColor" />
             </button>

@@ -152,8 +152,7 @@ export function Bar() {
         apply({ held: null, box: said });
         return;
       }
-      // What the card heard by itself is the card's (Caption.tsx, approvalVoice.ts).
-      if (m.event !== "voice.transcript" || m.source === "approval") return;
+      if (m.event !== "voice.transcript") return;
       const said = String(m.text ?? "").trim();
       if (!said) {
         if (m.note) showToast(m.note);
