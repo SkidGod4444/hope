@@ -93,24 +93,34 @@ news). Search looks through all of them. Deleting an agent deletes what it asked
 When an agent needs your OK in a conversation you didn't ask from the bar, the card appears in the
 screen's top corner and a notification says so.
 
-## Agents on the screen's edge
+## Hope at the top of the screen
 
-Three Hopes wait at the side of your main screen (right by default; Settings › Look: **Left** or
-**Off**):
+While Hope is doing something, a small pill sits at the top centre of your screen, just under the
+menu bar. When nothing is happening, nothing is there. (Settings › Look: **On** or **Off**.)
 
-- **Hope**, in blue headphones, is your main agent. With nothing going on he waits small and faded.
-- **Work**, in a cap, takes the chats that work on your computer: files, apps, code and commands.
-- **Your day**, in a beanie, takes your calendar, reminders, mail, messages and notes.
+- Hope's face, in his blue headphones, and what he's doing: **Listening…**, the step he's on
+  ("Clicking the address bar"; never what he types), or **Needs your OK**.
+- A round **Stop** while he listens or works. It stops Hope's turn, the listening, and reading
+  aloud. Your other agents carry on (the menu bar's **Stop** stops everyone).
+- What your other agents have for you: **2 need you** stays until you've answered them; **1 done**
+  or **1 didn't finish** shows for 20 seconds (Agents keeps showing it after).
+- Click the pill to open the chat it's about, or the list of agents when it's about several.
 
+On a Mac, pressing **Esc twice within a second** stops Hope too, whatever app is in front. Hope
+never takes the key: one Esc still does what it does in your app, and Hope only looks at it while
+he is working, listening or reading aloud.
+
+The pill only reports. You answer a card on the card itself (beside the pointer, or in its chat),
+never on the pill. It shows counts and what's going on, never a chat's name or anyone's words. It
+appears on the screen your pointer is on and stays there until it goes. It shows over full-screen
+apps too. Agents never see it in pictures of the screen, and clicks beside it go to the app
+underneath. Your own screen shares and recordings do show it. Not under Wayland yet.
+
+Your chats still belong to one of two helpers in Agents: **Work**, in a cap, takes the chats that
+work on your computer (files, apps, code and commands); **Your day**, in a beanie, takes your
+calendar, reminders, mail, messages and notes. **Hope**, in blue headphones, is your main agent.
 Hope picks each chat's helper from what the chat does. To change it, open the chat's menu (the
-helper's name in its header) and pick **Move to …**, or **Let Hope pick** to give it back. A helper
-shows while one of its chats works, needs your OK or has news, with how many chats it has. It hops
-while working, bounces with a "!" when one needs you, smiles with a ✓ when done, and droops when one
-didn't finish. Point at one to see its chats by name; click it to open its chat, or the list of
-agents when it has several. Only names and what they're doing show, never answers. They step aside
-for full-screen apps (slides, videos, games) on macOS and Windows. Agents never see the Hopes in
-pictures of the screen, and clicks around them go to the app underneath. Your own screen shares and
-recordings do show them. Not under Wayland yet.
+helper's name in its header) and pick **Move to …**, or **Let Hope pick** to give it back.
 
 ## Settings
 

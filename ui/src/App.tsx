@@ -28,7 +28,7 @@ export function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  // The agent open in front of you: what it finishes is seen (not news on the screen's edge), and so
+  // The agent open in front of you: what it finishes is seen (not news in Agents or on Hope's pill), and so
   // is what it finished while you were away, once you're back.
   useEffect(() => {
     const looking = (id?: string) => {

@@ -1,4 +1,5 @@
-// A mascot's face, alive on screen (the crew on the screen's edge): its eyes glance about as the
+// A mascot's face, alive on screen (made for the agents that stood on the screen's edge; nothing
+// draws one now that Hope's pill took their place, scripts/check_mascot.ts still checks its steps): its eyes glance about as the
 // state suggests (idle: wandering; working: reading along; needs you: looking out at the screen, then
 // at you; done: up and content; didn't finish: down), it blinks at its own unsteady pace, a working
 // mouth mumbles, and it looks at the pointer over it, or at a crewmate the pointer is over.

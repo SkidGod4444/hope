@@ -145,7 +145,7 @@ export function Bar() {
     const offCardDone = window.hope.bar.onCardDone(() => apply(cardDone(held.current, get().activeId)));
     const offEvent = window.hope.onEvent((m) => {
       if (m.event === "voice.state" && m.state === "listening") freshen();
-      // The main agent's answer was on the card beside the pointer: seen, so it isn't news on the edge.
+      // The main agent's answer was on the card beside the pointer: seen, so it isn't news in Agents.
       if (m.event === "turn.ended" && get().threads.some((t) => t.main && t.id === m.threadId)) call("threads.seen", { id: m.threadId }).catch(() => {});
       if (m.event === "turn.ended") return apply(afterTurn(held.current, String(m.threadId), String(m.status), get().activeId));
       if (m.event === "core.exit" && held.current) {

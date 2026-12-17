@@ -100,5 +100,16 @@ interface Window {
       settled: (on: boolean) => void;
       testShow: (threadId: string) => void;
     };
+    /** Hope's pill at the top of the screen (electron/pill.mjs). */
+    pill?: {
+      /** Whether there's a pill to show, and how wide it's drawn. */
+      show: (visible: boolean, width: number) => void;
+      /** The pointer is on the pill: its window takes clicks (else they go to what's under it). */
+      mouse: (on: boolean) => void;
+      /** Opens a chat in Agents (null: the list). */
+      open: (id: string | null) => void;
+      /** Hope stops: his turn, listening, reading aloud. */
+      stop: () => void;
+    };
   };
 }

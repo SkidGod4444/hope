@@ -3,6 +3,7 @@ import { KEYS, errorText, hopeServerBuild, keysLabel, loadAgents, savePref, useS
 import { HopePlans } from "./HopeAccount";
 import { lockedBy, lockNoun, Segmented, PageShell } from "./ui";
 import { DictationSetting } from "./dictation";
+import { pillOn } from "./pill-state";
 
 const THEMES = [
   ["dark", "Dark"],
@@ -64,24 +65,25 @@ function SetupAgain() {
   );
 }
 
-const CREW = [
-  ["right", "Right"],
-  ["left", "Left"],
-  ["off", "Off"],
+const PILL = [
+  [true, "On"],
+  [false, "Off"],
 ] as const;
 
-/** Hope and his two helpers on the screen's edge (electron/crew.mjs): which edge, or off. */
-function CrewSettings() {
-  const saved = useStore((s) => s.prefs.crew);
-  const now = CREW.some(([k]) => k === saved) ? saved : "right";
+/** Hope's pill at the top of the screen (electron/pill.mjs): on or off. The pref is still "crew",
+ * from when your agents stood on the screen's edge: "off" is off, anything else on (pill-state.ts pillOn).
+ * On is saved as "right", a value every version of the core takes. */
+function PillSettings() {
+  const on = pillOn(useStore((s) => s.prefs.crew));
   return (
     <div className="mt-2.5 rounded-2xl border border-line px-4 py-3.5">
       <div className="flex items-center gap-4">
-        <span className="flex-1 text-[15px] font-medium">Agents on the screen's edge</span>
-        <Segmented label="Agents on the screen's edge" value={now} options={CREW} onChange={(value) => savePref("crew", value)} />
+        <span className="flex-1 text-[15px] font-medium">Hope at the top of the screen</span>
+        <Segmented label="Hope at the top of the screen" value={on} options={PILL} onChange={(value) => savePref("crew", value ? "right" : "off")} />
       </div>
       <p className="mt-1.5 text-[13px] text-muted">
-        Shows Hope at the side of your main screen, joined by Work and Your day while their chats are active. Hidden from agents' screenshots.
+        A small pill under the menu bar while Hope is listening or working, or when another agent needs you or has finished. It has a Stop button
+        {window.hope.platform === "darwin" ? ", and pressing Esc twice within a second stops Hope too" : ""}. Nothing shows when nothing is happening. Hidden from agents' screenshots.
         {window.hope.platform === "linux" ? " Not available under Wayland." : ""}
       </p>
     </div>
@@ -133,7 +135,7 @@ export function SettingsPage() {
       <AccountSetting />
       <h2 className="mt-6 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Appearance</h2>
       <ThemeSettings />
-      <CrewSettings />
+      <PillSettings />
       <BarPlaceSettings />
       <h2 className="mt-8 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Shortcuts</h2>
       {window.hope.platform === "darwin" && <KeySettings />}

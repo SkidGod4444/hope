@@ -1,0 +1,91 @@
+/* Hope's pill at the top of the screen (Pill.tsx), over other apps: bluish liquid glass, in Hope's
+   own blues (ui/src/mascot/hope.ts: his tile's light blue, his fur's deep one).
+
+   On macOS 26+ it is Apple's own Liquid Glass, as the bar's is (electron/pill.mjs, main.mjs
+   applyGlass): the glass fills the window, so the window is the pill, and the page only washes it
+   blue and writes on it. Without that glass (older macOS, Windows, Linux, snapshots) the page draws
+   the pill in the middle of a wider see-through window (electron/pill-place.mjs: 560 x 72, the pill
+   8 px down and 40 px tall).
+
+   The numbers: the wash's colour and how much of it is painted (--pill-frost: the rest is what's
+   behind, through the glass), the words' colour, and how strong the quieter counts are.
+   scripts/check_pill.ts reads them and holds the words to 4.5:1 over the worst that can be behind
+   (white in the dark theme, black in the light one), counting Apple's glass as perfectly clear. */
+/* pill:light */
+html.pill { --pill-wash: #c9d7f8; --pill-ink: #121212; --pill-frost: 0.7; --pill-quiet: 0.86; }
+/* pill:end */
+@media (prefers-color-scheme: dark) {
+  /* pill:dark */
+  html.pill { --pill-wash: #0f2a66; --pill-ink: #ffffff; --pill-frost: 0.72; --pill-quiet: 0.86; }
+  /* pill:end */
+}
+html.pill {
+  --pill-fill: var(--pill-wash); /* solid: no glass at all, or macOS's Reduce transparency */
+  --pill-rim: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 0 0 0.5px rgba(255, 255, 255, 0.35);
+}
+html.pill[data-frost="clear"] { --pill-fill: color-mix(in srgb, var(--pill-wash) calc(var(--pill-frost) * 100%), transparent); }
+@media (prefers-reduced-transparency: reduce) {
+  html.pill[data-frost="clear"] { --pill-fill: var(--pill-wash); }
+}
+@media (prefers-color-scheme: dark) {
+  html.pill { --pill-rim: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14); }
+}
+html.pill, html.pill body { background: transparent; overflow: hidden; }
+.dm-pill-stage { position: fixed; inset: 0; display: flex; justify-content: center; align-items: flex-start; padding-top: 8px; user-select: none; }
+.dm-pill {
+  --pill-shadow: 0 6px 16px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.1);
+  flex: none; display: flex; align-items: center; height: 40px; max-width: 520px; box-sizing: border-box; padding: 0 6px;
+  border-radius: 9999px; background: var(--pill-fill); box-shadow: var(--pill-rim), 0 0 0 0.5px rgba(0, 0, 0, 0.12), var(--pill-shadow);
+  color: var(--pill-ink); font: 500 13px/18px "Geist", ui-sans-serif, system-ui, sans-serif; letter-spacing: -0.005em;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+@media (prefers-color-scheme: dark) {
+  .dm-pill { --pill-shadow: 0 6px 16px rgba(0, 0, 0, 0.4), 0 1px 3px rgba(0, 0, 0, 0.3); }
+}
+.dm-pill[data-leaving] { opacity: 0; transform: translateY(-4px) scale(0.98); }
+/* Apple's glass under the page: the window is the pill (macOS draws its shadow from the glass), so
+   the wash and the lit edge fill the window and the pill is only its words. They never move there:
+   the glass wouldn't move with them. */
+html.pill[data-material="glass"] .dm-pill-stage { padding-top: 0; overflow: hidden; border-radius: 20px; background: var(--pill-fill); box-shadow: var(--pill-rim); }
+html.pill[data-material="glass"] .dm-pill { background: none; box-shadow: none; transform: none !important; }
+
+/* The pill itself is the button (what it opens); Stop is beside it, never inside it. */
+.dm-pill-main {
+  display: flex; align-items: center; gap: 9px; min-width: 0; height: 100%; padding: 0 10px 0 0; border: 0; background: none;
+  color: inherit; font: inherit; letter-spacing: inherit; border-radius: 9999px; text-align: left;
+}
+.dm-pill-main:only-child { padding-right: 14px; }
+/* Blue Hope's face, round in the round end of the pill. */
+.dm-pill-face {
+  flex: none; width: 28px; height: 28px; border-radius: 9999px; overflow: hidden;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+.dm-pill-face > *, .dm-pill-face svg { display: block; }
+.dm-pill-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What your other agents have for you: a count each, after a hairline when something comes before. */
+.dm-pill-news { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dm-pill-news[data-after] { padding-left: 10px; margin-left: 1px; border-left: 1px solid color-mix(in srgb, var(--pill-ink) 24%, transparent); }
+.dm-pill-news[data-kind="need"] { font-weight: 600; }
+.dm-pill-news[data-kind="done"], .dm-pill-news[data-kind="failed"] { color: color-mix(in srgb, var(--pill-ink) calc(var(--pill-quiet) * 100%), transparent); }
+.dm-pill-text + .dm-pill-news[data-kind="need"] { font-weight: 500; }
+
+/* The listening bars, in the words' colour. */
+.dm-pill .bg-brand { background-color: var(--pill-ink); }
+/* Stop: round, the pill's one solid thing, as in the bar. */
+.dm-pill-stop {
+  flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 9999px;
+  background: var(--pill-ink); color: var(--pill-wash); transition: transform 0.12s ease, opacity 0.12s ease;
+}
+.dm-pill-stop:hover { opacity: 0.86; }
+.dm-pill-stop:active { transform: scale(0.94); }
+.dm-pill-main:focus-visible, .dm-pill-stop:focus-visible { outline: 2px solid var(--pill-ink); outline-offset: -2px; }
+
+/* It arrives from under the menu bar. Nothing moves with "Reduce motion". */
+@media (prefers-reduced-motion: no-preference) {
+  .dm-pill { animation: dm-pill-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+}
+@keyframes dm-pill-in { from { opacity: 0; transform: translateY(-6px) scale(0.98); } }
+@media (prefers-reduced-motion: reduce) {
+  .dm-pill, .dm-pill * { animation: none !important; transition: none !important; }
+  .dm-pill[data-leaving] { transform: none; }
+}

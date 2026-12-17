@@ -122,13 +122,14 @@ contextBridge.exposeInMainWorld("hope", {
     settled: (on) => ipcRenderer.send("caption:settled", !!on),
     testShow: (threadId) => ipcRenderer.send("caption:test-show", String(threadId)),
   },
-  // Your agents on the screen's edge (electron/crew.mjs): the pointer on a character (the window
-  // takes clicks then), how many there are (its size), opening one, and which edge.
-  crew: {
-    mouse: (on) => ipcRenderer.send("crew:mouse", !!on),
-    size: (n, more, wide, rest) => ipcRenderer.send("crew:size", Number(n) || 0, !!more, !!wide, !!rest),
-    open: (id) => ipcRenderer.send("crew:open", typeof id === "string" ? id : null),
-    onEdge: latest("crew:edge"),
+  // Hope's pill at the top of the screen (electron/pill.mjs): whether there's something to show and
+  // how wide the pill is drawn, the pointer on it (the window takes clicks then), opening a chat (null:
+  // the list of agents), and its Stop.
+  pill: {
+    show: (visible, width) => ipcRenderer.send("pill:show", !!visible, Number(width) || 0),
+    mouse: (on) => ipcRenderer.send("pill:mouse", !!on),
+    open: (id) => ipcRenderer.send("pill:open", typeof id === "string" ? id : null),
+    stop: () => ipcRenderer.send("pill:stop"),
   },
   // The highlight an agent points with when it teaches (electron/pointer.mjs): what to draw, and
   // "drawn" once it is (the window is shown only then).

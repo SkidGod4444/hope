@@ -2,6 +2,10 @@
 //!
 //! It polls the modifier state and "time since the last key/mouse press" instead of watching
 //! keystrokes, so it needs no Input Monitoring permission and never sees what you type.
+//!
+//! One key is asked about by name: Esc, and only while the app says Hope is working, listening or
+//! reading aloud (`watch_esc`), so that pressing it twice can stop him. It is asked whether it is
+//! down, the same way; it is never taken from the app in front.
 
 pub const CMD: u64 = 0x10_0000;
 pub const OPT: u64 = 0x08_0000;
@@ -122,6 +126,27 @@ pub fn input_busy() -> bool {
     use std::sync::atomic::Ordering::SeqCst;
     let ended = INPUT_ENDED.load(SeqCst);
     INPUTS.load(SeqCst) > 0 || (ended > 0 && clock().saturating_sub(ended) < 400)
+}
+
+/// Esc is looked at (macOS) only while the app says there is something to stop: Hope working,
+/// listening or reading aloud (electron/esc-stop.mjs). Twice within a second stops Hope; the app
+/// counts. The key is never taken: this only asks whether it is down, as the chord asks about ⌥⌘.
+static ESC_WATCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn watch_esc(on: bool) {
+    ESC_WATCH.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn esc_watched() -> bool {
+    ESC_WATCH.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// A press of Esc to tell the app about: it went down since the last poll, while it's looked for and
+/// Hope isn't pressing keys itself (an agent's own Esc must never count toward stopping it).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn esc_pressed(watched: bool, hope_typing: bool, was_down: bool, down: bool) -> bool {
+    watched && !hope_typing && down && !was_down
 }
 
 /// One poll. Fires only on release (tap, end of a hold) or once a hold passes HOLD_MS.
@@ -440,6 +465,13 @@ pub(crate) mod mac {
         fn CGEventSourceFlagsState(state: i32) -> u64;
         fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
         fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
+        fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
+    }
+    const ESC: u16 = 53; // kVK_Escape
+
+    /// Whether Esc is down now.
+    pub fn esc_down() -> bool {
+        unsafe { CGEventSourceKeyState(HID, ESC) }
     }
     const HID: i32 = 1;
     const KEY_DOWN: u32 = 10;
@@ -462,16 +494,26 @@ pub(crate) mod mac {
     }
 }
 
-/// Starts the poller (macOS only). `on_fire` runs on the poller thread.
+/// Starts the poller (macOS only). `on_fire` and `on_esc` (a press of Esc while it's looked for) run
+/// on the poller thread.
 #[cfg(target_os = "macos")]
-pub fn watch(on_fire: impl Fn(Fire) + Send + 'static) -> bool {
+pub fn watch(on_fire: impl Fn(Fire) + Send + 'static, on_esc: impl Fn() + Send + 'static) -> bool {
     std::thread::Builder::new()
         .name("hope-chord".into())
         .spawn(move || {
             let start = std::time::Instant::now();
             let mut state = State::default();
+            let mut esc_was = false;
             loop {
                 let now = start.elapsed().as_millis() as u64;
+                // Esc, only while there's something to stop. Asked even while Hope types, so a key
+                // it holds down then is never taken for a new press after.
+                let watched = esc_watched();
+                let esc = watched && mac::esc_down();
+                if esc_pressed(watched, input_busy(), esc_was, esc) {
+                    on_esc();
+                }
+                esc_was = esc;
                 // While Hope types, nothing new starts: whatever is held is part of its keys, so it
                 // waits for all of it to go. A hold to talk that was already going runs its course
                 // (its end or cancel still fires).
@@ -486,7 +528,8 @@ pub fn watch(on_fire: impl Fn(Fire) + Send + 'static) -> bool {
                     on_fire(f);
                 }
                 // Quick while a modifier is down, relaxed otherwise.
-                let ms = if matches!(state, State::Idle { .. }) { 30 } else { 12 };
+                // (And while Esc is looked for: a quick tap of a key is down for some 50 ms.)
+                let ms = if matches!(state, State::Idle { .. }) && !watched { 30 } else { 12 };
                 std::thread::sleep(std::time::Duration::from_millis(ms));
             }
         })
@@ -494,7 +537,7 @@ pub fn watch(on_fire: impl Fn(Fire) + Send + 'static) -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn watch(_on_fire: impl Fn(Fire) + Send + 'static) -> bool {
+pub fn watch(_on_fire: impl Fn(Fire) + Send + 'static, _on_esc: impl Fn() + Send + 'static) -> bool {
     false
 }
 
@@ -514,6 +557,26 @@ mod tests {
         out
     }
     const LONG: u64 = 1_000_000;
+
+    #[test]
+    fn esc_counts_once_per_press_and_only_while_looked_for() {
+        // (watched, Hope typing, was down, down)
+        assert!(esc_pressed(true, false, false, true), "it went down");
+        assert!(!esc_pressed(true, false, true, true), "held: one press, not one per poll");
+        assert!(!esc_pressed(true, false, true, false), "let go");
+        assert!(!esc_pressed(true, false, false, false), "not pressed");
+        assert!(!esc_pressed(false, false, false, true), "not looked for: nothing");
+        assert!(!esc_pressed(true, true, false, true), "Hope's own Esc for an agent never counts");
+    }
+
+    #[test]
+    fn esc_is_not_looked_for_until_asked() {
+        assert!(!esc_watched());
+        watch_esc(true);
+        assert!(esc_watched());
+        watch_esc(false);
+        assert!(!esc_watched());
+    }
 
     #[test]
     fn tap_opens() {

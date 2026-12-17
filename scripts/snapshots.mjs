@@ -79,8 +79,12 @@ const SHOTS = [
     HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-dictation.js"),
   }],
   ["bar-held", "bar", { HOPE_SNAPSHOT_HELD: "1", HOPE_SNAPSHOT_WAIT: "100", HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "bar-held.js") }],
-  // Your agents on the screen's edge: every state, the pointer over the one waiting for an OK.
-  ["crew", "crew", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "crew.js") }],
+  // Hope's pill at the top of the screen: listening, at work on a step (Stop), waiting for your OK,
+  // other agents' news ("2 need you", "1 done"), all of it at once, and nothing when idle. The last
+  // two are the Mac's glass over a busy backdrop, bright and dark.
+  ...["pill-listening", "pill-working", "pill-needs-ok", "pill-others", "pill-mixed", "pill-idle"].map((n) => [n, "pill", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", `${n}.js`) }]),
+  ["pill-glass", "pill", { HOPE_SNAPSHOT_MATERIAL: "glass", HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "pill-mixed.js") }],
+  ["pill-glass-dark", "pill", { HOPE_SNAPSHOT_MATERIAL: "glass", HOPE_SNAPSHOT_STANDIN: "dark", HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "pill-others.js") }],
   ["setup", "setup", {}],
   ["main", "main", {}],
   ["chat", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "chat.js") }],
@@ -491,32 +495,46 @@ for (const theme of ["light", "dark"])
       if (!ok) problems.push(`${name} ${theme}: Theme ${JSON.stringify(res)}`);
       else note += ` ${want[0]} picked: ${res.before.body} → ${res.after.body}`;
     }
-    if (name === "crew") {
-      // Hope, then Work and Your day, each in its most pressing chat's state and counting the chats
-      // that aren't idle; the list beside the one under the pointer, inside the window; on the edge;
-      // nothing any of them said.
+    if (name.startsWith("pill-")) {
+      // What the pill says in each state, Stop only while Hope works or listens, the pill in the
+      // middle of its window where pill-place.mjs says, and no chat's name or words on the page.
       let res = null;
       try {
         res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
       } catch {}
-      const [hope, work, day] = res?.labels ?? [];
-      if (
+      const WANT = {
+        "pill-listening": { text: "Listening…", news: [], stop: "Stop Hope", state: "working", level: true },
+        "pill-working": { text: "Clicking the address bar", news: [], stop: "Stop Hope", state: "working", level: false },
+        "pill-needs-ok": { text: "Needs your OK", news: [], stop: "Stop Hope", state: "needs-you", level: false },
+        "pill-others": { text: "", news: ["2 need you", "1 done"], stop: null, state: "needs-you", level: false },
+        "pill-mixed": { text: "Typing into the search field", news: ["2 need you", "1 done", "1 didn't finish"], stop: "Stop Hope", state: "working", level: false },
+      };
+      WANT["pill-glass"] = WANT["pill-mixed"];
+      WANT["pill-glass-dark"] = WANT["pill-others"];
+      const want = WANT[name];
+      if (name === "pill-idle") {
+        if (!res || res.found || res.buttons.length || res.said) problems.push(`${name} ${theme}: something is drawn while idle ${JSON.stringify(res)}`);
+        else note += " nothing drawn";
+      } else if (
         !res?.found ||
-        res.states.join() !== "idle,failed,needs-you" ||
-        !/^Main \(main agent\)/.test(hope ?? "") ||
-        !/^Work: 2 chats\./.test(work ?? "") ||
-        !/^Your day: 2 chats\./.test(day ?? "") ||
-        res.labels.some((l) => /Quiet one/.test(l)) ||
-        !/Your day/.test(res.named) ||
-        !/Trip planner/.test(res.named) ||
-        !/Needs approval/.test(res.named) ||
-        !/Inbox sweep/.test(res.named) ||
-        !res.nameInside ||
-        !res.onEdge ||
-        res.said
+        res.text !== want.text ||
+        res.news.join("|") !== want.news.join("|") ||
+        res.stop !== want.stop ||
+        res.state !== want.state ||
+        res.level !== want.level ||
+        !res.face ||
+        res.box.top !== 8 ||
+        res.box.height !== 40 ||
+        res.box.off > 1 ||
+        !res.inside ||
+        res.private ||
+        res.buttons.length !== (want.stop ? 2 : 1) ||
+        res.buttons.some((b) => /allow|approve|deny/i.test(b ?? "")) ||
+        res.window.width !== 560 ||
+        res.window.height !== 72
       )
         problems.push(`${name} ${theme}: ${JSON.stringify(res)}`);
-      else note += " Hope, Work and Your day, each its most pressing state and count, the idle chat left out, the list inside the window, nothing they said";
+      else note += ` "${[res.text, ...res.news].filter(Boolean).join(" · ")}"${res.stop ? ", Stop" : ", no Stop"}, ${res.box.width} px wide, centred, no names or words`;
     }
     if (name === "caption-approval-still") {
       // The card holds still under the pointer: hovering it, or a refused click's hint, never moves Allow once.

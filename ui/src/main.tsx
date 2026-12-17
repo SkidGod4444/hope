@@ -6,17 +6,18 @@ import { Bar } from "./Bar";
 import { Setup } from "./Setup";
 import { Caption, showCaption, showNext } from "./Caption";
 import { Pointer } from "./Pointer";
-import { Crew } from "./Crew";
+import { Pill } from "./Pill";
 import { Speaker } from "./speak";
-import { boot, bootBar, bootCaption, bootCrew, get, openThread, send, sendFromBar, set, startChat } from "./store";
+import { boot, bootBar, bootCaption, bootPill, get, openThread, send, sendFromBar, set, startChat } from "./store";
 
 const isBar = location.hash === "#bar";
 const isSetup = location.hash.startsWith("#setup");
 const isCaption = location.hash === "#caption";
-// Your agents on the screen's edge: characters in a see-through window, no glass.
-const isCrew = location.hash === "#crew";
-if (isCrew) {
-  document.documentElement.classList.add("crew");
+// Hope's pill at the top of the screen: a pill in a see-through window, no glass behind it (on a
+// Mac the pill itself is drawn as glass, as the cloud by the pointer is).
+const isPill = location.hash === "#pill";
+if (isPill) {
+  document.documentElement.classList.add("pill", "floating");
   document.documentElement.dataset.material = "none";
 }
 // The bar and setup float over the desktop; the history window is a normal window.
@@ -40,8 +41,8 @@ window.hope.onLook((look) => {
 });
 // The highlight an agent points with when it teaches: drawn from what the app sends, no store.
 const isPointer = location.hash === "#pointer";
-createRoot(document.getElementById("root")!).render(isPointer ? <Pointer /> : isCrew ? <Crew /> : isBar ? <Bar /> : isSetup ? <Setup /> : isCaption ? <Caption /> : <App />);
-if (!isSetup && !isPointer) (isCrew ? bootCrew() : isBar ? bootBar() : isCaption ? bootCaption() : boot()).catch(() => set({ coreDown: true }));
+createRoot(document.getElementById("root")!).render(isPointer ? <Pointer /> : isPill ? <Pill /> : isBar ? <Bar /> : isSetup ? <Setup /> : isCaption ? <Caption /> : <App />);
+if (!isSetup && !isPointer) (isPill ? bootPill() : isBar ? bootBar() : isCaption ? bootCaption() : boot()).catch(() => set({ coreDown: true }));
 else if (isSetup) window.hope.onEvent((m) => m.event === "core.exit" && set({ coreDown: true }));
 
 // for snapshot scripts

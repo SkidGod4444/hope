@@ -61,7 +61,7 @@ Tick each line. Write down anything that differs, with the time (the server's lo
 - [ ] Ask a question by typing: the answer streams, the answer card works.
 - [ ] Ask again mid-answer.
 - [ ] Each answer takes a fraction of a credit off (watch the balance).
-- [ ] An agent task (agents & activity, agents on the screen's edge) runs on Hope's AI.
+- [ ] An agent task (agents & activity, Hope at the top of the screen) runs on Hope's AI.
 - [ ] Switch the engine to your own Claude or ChatGPT subscription: it runs, no credits taken.
 
 ### 5. Voice on Hope's AI (credits, 3x)
@@ -98,7 +98,7 @@ Use a second account so the plans don't mix.
 ### 9. Everything else (as in the guide)
 
 Each section of `docs/guide.md`, on Hope's AI: Ask, Talk, Dictate, answers at once, the answer
-card, ask again, where the bar opens, light or dark, agents & activity, agents on the screen's edge,
+card, ask again, where the bar opens, light or dark, agents & activity, Hope at the top of the screen,
 Settings, what agents may do, connectors (Google, Microsoft, Mail, Calendar, Notes), clipboard,
 selection, PDF and Word.
 

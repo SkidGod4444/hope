@@ -330,8 +330,10 @@ export async function openMain(): Promise<string> {
   return t.id;
 }
 
-/** Your agents on the screen's edge: the list and its events, nothing else (no engine scan). */
-export async function bootCrew() {
+/** Hope's pill at the top of the screen: the list and its events (and each turn from its start, for
+ * the step Hope is on), nothing else (no engine scan). */
+export async function bootPill() {
+  trackTurns = true;
   window.hope.onEvent(onEvent);
   const [threads] = await Promise.all([loadThreads(), loadLooks()]);
   set({ ready: true, threads, view: "chat", activeId: null });

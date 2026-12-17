@@ -125,9 +125,11 @@ watching what you type.
 - **Open Hope…** in the menu bar opens Agents: each conversation is an agent, with what it's
   doing (needs your OK, working, done), what it asked your bots under it, **Settings** (look, keys,
   AI, voice, updates) and **Permissions** (actions, accounts, bots, what's off limits).
-- Three Hopes on the screen's edge: Hope (your main agent), Work (files, apps, code) and Your day
-  (calendar, mail, notes), each with how many chats it has (Settings › Look; not under Wayland
-  yet). Only names and states, never their answers.
+- Hope at the top of the screen: a small pill under the menu bar while Hope listens or works
+  ("Listening…", the step he's on, "Needs your OK"), with a Stop button, and what your other
+  agents have for you ("2 need you", "1 done"). Nothing shows when nothing is happening. On a Mac,
+  Esc twice within a second stops Hope too. (Settings › Look; not under Wayland yet.) Only states
+  and counts, never names or answers.
 - Light or dark: dark by default; Settings › Look, or menu bar › Theme.
 
 Every detail, including the keys' alternatives when another app uses ⌥⌘: [Using Hope](docs/guide.md).

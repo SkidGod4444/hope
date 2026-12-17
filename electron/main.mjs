@@ -26,7 +26,8 @@ import { dockFollower } from "./dock.mjs";
 import { appMenuTemplate } from "./app-menu.mjs";
 import { passClicks, watchScales } from "./click-through.mjs";
 import { createPointer } from "./pointer.mjs";
-import { createCrew } from "./crew.mjs";
+import { createPill } from "./pill.mjs";
+import { createEscStop } from "./esc-stop.mjs";
 import { forCore as clipboardForCoreAnswer, waylandKind } from "./clipboard.mjs";
 import { OLD_APP_MESSAGE, oldAppRunning, refuseOldSettings } from "./old-app.mjs";
 import { barWindowOptions, keepOpen, reopen } from "./bar-window.mjs";
@@ -364,7 +365,7 @@ function lockHope() {
   clearInterval(paymentWatch);
   paymentWatch = null;
   try {
-    crew.setEdge("off");
+    pill.setOn(false);
   } catch {}
   tray?.destroy();
   tray = null;
@@ -632,7 +633,7 @@ ipcMain.handle("core:call", (e, method, params) => {
       if (r?.prefs) {
         prefs = r.prefs;
         if (params?.key === "look.theme") applyTheme();
-        if (params?.key === "crew" || params?.key === "setup.done") applyCrew();
+        if (params?.key === "crew" || params?.key === "setup.done") applyPill();
         if (params?.key === "updates.check") scheduleUpdateChecks(5_000);
         if (params?.key === "bar.place" && bar && !bar.isDestroyed() && bar.isVisible() && barOpenedByUser) placeBar(barPlace());
         broadcast({ event: "prefs.updated", prefs: r.prefs });
@@ -878,6 +879,7 @@ function refreshGlass() {
   }
   if (reduced !== reducedWas) {
     if (caption && !caption.isDestroyed()) caption.webContents.send("look", overlay());
+    pill.relook();
     if (reducedWas !== null) log(`reduce transparency now ${reduced ? "on" : "off"}`);
     reducedWas = reduced;
   }
@@ -1298,6 +1300,7 @@ function hushCaption() {
 function hideCaption() {
   if (caption && !caption.isDestroyed()) caption.hide();
   captionOpen = false;
+  escLook(); // nothing is read aloud from a hidden cloud
   updateFollow();
 }
 
@@ -1324,6 +1327,7 @@ ipcMain.on("caption:mouse", (e, on) => {
 ipcMain.on("caption:settled", (e, on) => {
   if (!caption || e.sender !== caption.webContents) return;
   captionSettled = !!on;
+  escLook(); // reading aloud began or ended
   updateFollow();
 });
 // Hidden-window check only (the bar-held view): words as if you had just said them, so the bar's
@@ -1999,20 +2003,30 @@ async function clipboardForCore(m) {
 // Never on Hope's own windows, and never typing into Hope: an agent must not answer its own
 // cards or change its settings.
 const ACCESSIBILITY_PANE = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
-const ownName = (w) => (w === caption ? "answer card" : w === bar ? "bar" : crew.is(w) ? "agents on the screen's edge" : "window");
+const ownName = (w) => (w === caption ? "answer card" : w === bar ? "bar" : pill.is(w) ? "pill at the top of the screen" : "window");
 // The highlight an agent points with when it teaches (electron/pointer.mjs): click-through, always.
 const highlight = createPointer({ BrowserWindow, screen, ipcMain, pageUrl, webPreferences, harden, platform: process.platform, wayland, snapshot: !!snapshot, log, call, frost: () => overlay().frost });
-// Your agents as little characters on the screen's edge (electron/crew.mjs): click-through but for
-// them, out of every picture an agent takes, off on Wayland. A click opens that agent in Agents.
-const crew = createCrew({
+// Hope's pill at the top of the screen (electron/pill.mjs), where the agents on the screen's edge
+// were: there only while Hope is doing something, click-through but on the pill, out of every
+// picture an agent takes, off on Wayland. A click opens the chat it's about, or the list of agents.
+const pill = createPill({
   BrowserWindow, screen, ipcMain, pageUrl, webPreferences, harden, passClicks, platform: process.platform, wayland, snapshot: !!snapshot, log,
   open: (id) => openMain(id ? `thread:${id}` : "chat"),
-  // Windows: hidden while a full-screen app or presentation is in front (an older addon: never asked).
-  fullScreenInFront: inputAddon?.fullScreenInFront ? () => inputAddon.fullScreenInFront() : undefined,
+  stop: () => stopHope("the pill's Stop"),
+  // Real Liquid Glass under it, as the bar has, a capsule (40 px tall); left clear, not tinted toward
+  // the page's colour as the bar's is: the page washes it in Hope's blue instead (ui/src/pill.css).
+  glass: (w) => applyGlass(w, { name: "pill", style: GLASS_STYLE, radius: 20, tint: false }),
+  shadow: isMac && !snapshot,
+  look: (material) => {
+    if (material !== "glass") return overlay();
+    const msg = lookMessage({ material, reducedTransparency: reducedTransparency(), snapshot: !!snapshot });
+    return msg;
+  },
 });
 /** Settings › Look's choice, once the first-run setup is done (setup comes first on a first launch).
- * Never in a test run: a scene that draws it asks for it (crew.window()). */
-const applyCrew = () => !snapshot && !selfcheck && crew.setEdge(prefs["setup.done"] === "1" ? (prefs.crew ?? "right") : "off");
+ * The pref is still "crew": "off" is off, anything else on ("right" and "left" are from the edge).
+ * Never in a test run: a scene that draws it asks for it (pill.window()). */
+const applyPill = () => !snapshot && !selfcheck && pill.setOn(prefs["setup.done"] === "1" && prefs.crew !== "off");
 
 /** Which of Hope's own windows a click at this point would reach, if one would. A window of
  * Hope's behind another app's doesn't count; the card while it follows the pointer, or while
@@ -2021,7 +2035,7 @@ const applyCrew = () => !snapshot && !selfcheck && crew.setEdge(prefs["setup.don
  * it's up, even hidden for a picture or in a hidden-window test, so the test checks this rule. */
 function ownWindowAt(x, y) {
   const shown = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && (w.isVisible() || highlight.up(w)));
-  const passes = (w) => highlight.is(w) || ((w === caption || crew.is(w)) && (pointerBusy > 0 || (w === caption && captionMoving)));
+  const passes = (w) => highlight.is(w) || ((w === caption || pill.is(w)) && (pointerBusy > 0 || (w === caption && captionMoving)));
   const hit = (w) => {
     const b = w.getBounds();
     return !passes(w) && x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height;
@@ -2151,6 +2165,32 @@ function stopAgents(why, { keepSession = false } = {}) {
   return call("agents.stopAll").catch(() => {});
 }
 
+/** Hope stops (the pill's Stop, Esc twice): the main agent's turn, listening, and reading aloud.
+ * Your other agents carry on (the tray's Stop all stops everyone). A card that was waiting on that
+ * turn is refused with it, never allowed. */
+function stopHope(why) {
+  log(`stop: ${why}`);
+  if (voiceNow === "listening" || voiceNow === "transcribing") call("voice.cancel").catch(() => {});
+  hushCaption();
+  if (!busy.size) return;
+  call("threads.main")
+    .then((t) => (t?.id && busy.has(t.id) ? call("threads.cancel", { id: t.id }) : null))
+    .catch((e) => log(`stop: Hope's turn didn't stop (${e.message})`));
+}
+/** Esc twice within a second stops Hope (electron/esc-stop.mjs). The key is never taken from the app
+ * in front: the core only looks at whether it's down (macOS), and only while Hope works, listens or
+ * reads aloud. A global shortcut would swallow every Esc meanwhile, so there is none. */
+let voiceNow = "idle";
+const escStop = createEscStop({
+  arm: (on) => {
+    log(`esc: ${on ? "looked for (twice in a second stops Hope)" : "not looked for"}`);
+    call("keys.escWatch", { on }).catch(() => {}); // an older core: no Esc twice
+  },
+  stop: () => stopHope("Esc twice"),
+});
+const escLook = () =>
+  !snapshot && !selfcheck && escStop.update({ working: busy.size > 0, voice: voiceNow, speaking: !!caption && !caption.isDestroyed() && caption.isVisible() && !captionSettled });
+
 /** Wayland: Hope's windows while an agent uses the pointer (electron/pass-clicks.mjs): clicks let
  * through where GNOME honours it, and every page shielded, so a click that still lands on one presses
  * nothing and the step says so. The card's click-through has its own rule (applyCaptionMouse). */
@@ -2199,7 +2239,7 @@ async function inputForCore(m) {
         pointerBusy++;
         busy = true;
         applyCaptionMouse();
-        crew.pointerBusy(true);
+        pill.pointerBusy(true);
         const deaf = guard ? await guard.raise() : [];
         if (deaf.length)
           throw new Error(`Hope's own ${deaf[0]} didn't answer in time, so Hope can't be sure the ${m.kind} wouldn't land on it, and didn't do it. Try again.`);
@@ -2209,7 +2249,7 @@ async function inputForCore(m) {
       if (busy) {
         pointerBusy--;
         applyCaptionMouse();
-        crew.pointerBusy(false);
+        pill.pointerBusy(false);
         if (guard && !pointerBusy) guard.lower();
       }
     }
@@ -2290,7 +2330,7 @@ function askScreen() {
 async function captureForCore(requestId) {
   try {
     wl?.begin();
-    const shot = await highlight.whileHidden(() => crew.whileHidden(takeScreenshot)); // never with the highlight or the crew in it
+    const shot = await highlight.whileHidden(() => pill.whileHidden(takeScreenshot)); // never with the highlight or the pill in it
     log(`screen: picture ${shot.width}x${shot.height}, ${Math.round((shot.data.length * 0.75) / 1024)} KB`);
     await call("screen.result", { requestId, ...shot });
   } catch (err) {
@@ -2532,7 +2572,7 @@ ipcMain.handle("setup:finish", async (e, done) => {
   if (!fromSetup(e)) throw new Error("refused");
   if (done) {
     await savePref("setup.done", "1");
-    applyCrew(); // your agents on the screen's edge, from now on
+    applyPill(); // Hope's pill at the top of the screen, from now on
     await keepAnswers();
   }
   setupWin?.close(); // ⌘W may have closed it while the answers were saved
@@ -2630,8 +2670,12 @@ function onCoreEvent(m) {
     case "thread.deleted":
       if (lastAsked === m.id) (lastAsked = null), refreshTray();
       break;
+    case "key.esc": // Esc went down while it's looked for (never logged per press)
+      escStop.pressed();
+      return;
     case "turn.started":
       busy.add(m.threadId);
+      escLook();
       firstWords.add(m.threadId);
       // Which AI each agent ran on: the Agents list shows its mascot, the log keeps the engine (and
       // the chat by the start of its id, never its title or words).
@@ -2644,6 +2688,7 @@ function onCoreEvent(m) {
       break;
     case "turn.ended":
       busy.delete(m.threadId);
+      escLook();
       firstWords.delete(m.threadId);
       log(`turn ended (${m.status ?? "done"})`);
       hideVoiceBarSoon(8000);
@@ -2692,6 +2737,7 @@ function onCoreEvent(m) {
       }
       break;
     case "voice.state":
+      if (m.state !== "downloading") (voiceNow = m.state), escLook();
       if (m.state !== "downloading") log(`voice ${m.state}${m.message ? `: ${m.message}` : ""}`);
       if (m.state === "downloading") {
         const next = `Downloading speech model… ${m.progress}%`;
@@ -3142,7 +3188,7 @@ app.whenReady().then(async () => {
     if (process.env.HOPE_SNAPSHOT_THEME) nativeTheme.themeSource = process.env.HOPE_SNAPSHOT_THEME;
     if (snapView === "bar" && process.env.HOPE_SNAPSHOT_HELD) createCaption(); // made at startup, as in the app
     const win =
-      snapView === "bar" ? createBar() : snapView === "caption" ? createCaption() : snapView === "setup" ? openSetup() : snapView === "pointer" ? highlight.window() : snapView === "crew" ? crew.window() : openMain(process.env.HOPE_SNAPSHOT_MAIN_VIEW ?? "chat");
+      snapView === "bar" ? createBar() : snapView === "caption" ? createCaption() : snapView === "setup" ? openSetup() : snapView === "pointer" ? highlight.window() : snapView === "pill" ? pill.window() : openMain(process.env.HOPE_SNAPSHOT_MAIN_VIEW ?? "chat");
     takeSnapshot(win);
     return;
   }
@@ -3173,7 +3219,7 @@ app.whenReady().then(async () => {
   sarvamImport();
   prefs = (await call("settings.get").catch(() => ({}))).prefs ?? {};
   applyTheme(); // before any window is shown (the bar and card are made hidden)
-  applyCrew();
+  applyPill();
   // A version named earlier and since installed (or passed) isn't news any more.
   if (prefs["updates.latest"] && !newerKnown()) await savePref("updates.latest", "");
   refreshTray();

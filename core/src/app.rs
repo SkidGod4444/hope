@@ -55,7 +55,8 @@ fn min_read_time() -> Duration {
 /// `dictation.key`: the key dictation listens for (dictation::CHOICES; unset is Right ⌥ / Right Ctrl).
 /// `updates.check`: "off" stops the app asking GitHub once a day for a newer version (unset is on).
 /// `updates.latest`: the newer version GitHub last named ("0.2.0"), "" when there's none.
-/// `crew`: your agents as characters on the screen's edge: "right" (unset), "left" or "off".
+/// `crew`: Hope's pill at the top of the screen: "off" is off, anything else on. ("right" and "left"
+/// are from when your agents stood on the screen's edge; the app saves "right" for on.)
 pub const PREFS: [&str; 17] = [
     "agent",
     "agent.anthropicModel",

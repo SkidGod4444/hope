@@ -239,6 +239,13 @@ pub(crate) async fn handle(app: &Arc<App>, method: &str, p: &Value) -> anyhow::R
             crate::voice::warm();
             json!({ "ok": true })
         }
+        // The app only (never a page): Esc is looked at (macOS) while Hope works, listens or reads
+        // aloud, and not otherwise (keys.rs; twice within a second stops Hope).
+        "keys.escWatch" => {
+            let on = p.get("on").and_then(Value::as_bool).unwrap_or(false);
+            crate::keys::watch_esc(on);
+            json!({ "ok": true, "on": on })
+        }
         // The app only (never a page): it's unlocking the voice keys (true) or done (false); a
         // recording's text waits for them (sarvam.rs).
         "voice.keysComing" => {
