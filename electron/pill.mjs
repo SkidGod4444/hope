@@ -203,6 +203,10 @@ export function createPill({ BrowserWindow, screen, ipcMain, pageUrl, webPrefere
       busy = Math.max(0, busy + (using ? 1 : -1));
       applyMouse();
     },
+    /** Where the pill is on screen while it's shown (a picture covers it there: cover.mjs), else null. */
+    shownBounds() {
+      return win && !win.isDestroyed() && win.isVisible() ? win.getBounds() : null;
+    },
     /** Takes a picture of the screen without the pill in it: hidden meanwhile, back after. */
     async whileHidden(take) {
       const wasShown = !!win && !win.isDestroyed() && win.isVisible();

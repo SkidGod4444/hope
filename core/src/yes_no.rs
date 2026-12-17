@@ -17,10 +17,11 @@ pub fn answer(text: &str) -> Option<&'static str> {
 /// A yes, phrase by phrase ("please" and "ji" only go with one).
 const YES: &[&str] = &[
     "yes", "yeah", "yep", "yup", "sure", "ok", "okay", "go ahead", "do it", "allow", "allow it", "allow once", "approve",
-    "haan", "han", "theek hai", "thik hai", "kar do", "हाँ", "हां", "ठीक है", "कर दो",
+    "allowed", "approved", "you can", "go on", "continue", "proceed", "alright", "all right", "fine", "go for it",
+    "allow all", "allow everything", "chalo", "haan", "han", "theek hai", "thik hai", "kar do", "हाँ", "हां", "ठीक है", "कर दो",
 ];
 const NO: &[&str] = &[
-    "no", "nope", "nah", "dont", "do not", "dont do it", "stop", "cancel", "deny", "dont allow", "nahi", "nahin",
+    "no", "nope", "nah", "dont", "do not", "dont do it", "stop", "cancel", "deny", "dont allow", "not allowed", "nahi", "nahin",
     "nahi karo", "mat karo", "rehne do", "नहीं", "नही", "मत करो", "रहने दो",
 ];
 /// Said with an answer, never one by themselves.
@@ -78,12 +79,16 @@ mod tests {
             "yes", "Yes.", "YES!", "yeah", "yep", "yup", "sure", "ok", "Okay.", "go ahead", "do it", "allow", "allow it",
             "allow once", "approve", "yes please", "Yes, go ahead.", "uh, yes", "yes do it", "haan", "Haan ji", "ji haan",
             "theek hai", "thik hai", "kar do", "haan kar do", "हाँ", "हां", "ठीक है", "हाँ कर दो",
+            // Heard live 2026-12-17: "Yes, allowed." was held as a new question.
+            "Yes, allowed.", "Yes, allowed. Yes, allowed.", "allowed", "approved", "yes approved", "yes you can",
+            "go on", "continue", "proceed", "alright", "all right", "fine", "go for it", "yes allow", "allow all",
+            "allow everything", "haan allow", "chalo", "haan chalo",
         ] {
             assert_eq!(answer(t), Some("once"), "{t}");
         }
         for t in [
             "no", "No.", "nope", "nah", "no thanks", "no, don't", "don't", "do not", "don't do it", "dont", "stop", "cancel",
-            "deny", "don't allow", "um no", "nahi", "nahin", "nahi karo", "mat karo", "rehne do", "नहीं", "मत करो", "रहने दो",
+            "deny", "don't allow", "not allowed", "no, not allowed", "um no", "nahi", "nahin", "nahi karo", "mat karo", "rehne do", "नहीं", "मत करो", "रहने दो",
         ] {
             assert_eq!(answer(t), Some("deny"), "{t}");
         }

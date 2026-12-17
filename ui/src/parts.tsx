@@ -354,7 +354,7 @@ function useOnScreenSince() {
 }
 
 export function ApprovalCard({ m, agent, bar }: { m: Message; agent: string; bar?: boolean }) {
-  const { approvalId, action, target, detail, status, why, label: coreLabel, onceOnly } = m.meta;
+  const { approvalId, action, target, detail, status, why, label: coreLabel, onceOnly, forTask } = m.meta;
   // A detail of more than one line (a new note, a Mail draft, a shortcut's input), or a long one (a
   // Slack message, an X post), goes in the box under what's asked, whole, so Allow waits until it's
   // all been seen, as for a long command. A folder ("in ~/…") stays on its own line.
@@ -384,7 +384,8 @@ export function ApprovalCard({ m, agent, bar }: { m: Message; agent: string; bar
   };
   if (status !== "pending") {
     const done: Record<string, [typeof Check, string, string]> = {
-      "approved-once": [ShieldCheck, "Allowed once", "text-ink"],
+      // After outside text, one yes covers the rest of the task (core app.rs task_ok, 2026-12-17).
+      "approved-once": [ShieldCheck, forTask ? "Allowed for this task" : "Allowed once", "text-ink"],
       "approved-chat": [ShieldCheck, "Allowed for the rest of this chat", "text-ink"],
       denied: [ShieldX, "Not allowed", "text-ink"],
       expired: [ShieldX, "No answer: not done", "text-muted"],
@@ -448,7 +449,7 @@ export function ApprovalCard({ m, agent, bar }: { m: Message; agent: string; bar
       {why && <p className={bar ? "mt-0.5 text-[12.5px] leading-[1.45] text-muted" : "mt-1 text-[13px] text-ink"}>Asking because {why}.</p>}
       <div className={`flex flex-wrap items-center gap-2 ${bar ? "mt-3" : "mt-3.5"}`}>
         <button onClick={() => allow("once")} className={`rounded-full bg-ink font-semibold text-white hover:bg-black ${bar ? "h-8 px-4 text-[13.5px]" : "h-9 px-4 text-[14px]"}`}>
-          Allow once
+          {forTask ? "Allow for this task" : "Allow once"}
         </button>
         {/* Some actions ask every time (the core refuses a "for this chat" for them anyway). */}
         {!bar && !onceOnly && (

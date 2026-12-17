@@ -100,6 +100,7 @@ interface Window {
       onPlace: (fn: (p: { side: "below" | "above"; align: "left" | "right" }) => void) => () => void;
       onMoving: (fn: (moving: boolean) => void) => () => void;
       settled: (on: boolean) => void;
+      quiet: (on: boolean) => void;
       testShow: (threadId: string) => void;
     };
     /** Hope's pill at the top of the screen (electron/pill.mjs). */

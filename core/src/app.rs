@@ -94,6 +94,12 @@ pub struct App {
     tokens: Mutex<HashMap<String, String>>,
     pending: Mutex<HashMap<String, Pending>>,
     grants: Mutex<HashSet<(String, Action)>>,
+    /// Chats whose task got a yes after reading outside text: the rest of that task, and follow-ups
+    /// ("go on"), run as if nothing had been read (the user's choices, 2026-12-17), until `task_ok_for`
+    /// passes with no step it covered. When it last covered one.
+    task_ok: Mutex<HashMap<String, std::time::Instant>>,
+    /// How long a yes after outside text lasts once Hope stops using it: 10 minutes.
+    pub task_ok_for: Duration,
     last_msg: Mutex<HashMap<String, String>>,
     stops: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
     pub last_used: Mutex<HashMap<String, std::time::Instant>>,
@@ -190,6 +196,8 @@ impl App {
             tokens: Mutex::new(HashMap::new()),
             pending: Mutex::new(HashMap::new()),
             grants: Mutex::new(HashSet::new()),
+            task_ok: Mutex::new(HashMap::new()),
+            task_ok_for: Duration::from_secs(600),
             last_msg: Mutex::new(HashMap::new()),
             stops: Mutex::new(HashMap::new()),
             last_used: Mutex::new(HashMap::new()),
@@ -925,12 +933,28 @@ impl App {
         let shown = shown.unwrap_or(detail);
         let mode = self.mode(action);
         let scheduled = self.db(|d| d.is_scheduled(thread_id)).unwrap_or(true);
-        let read = self.tainted(thread_id);
+        // A yes earlier in this task covers it: as if nothing had been read.
+        let covered = {
+            let mut ok = self.task_ok.lock().unwrap_or_else(|e| e.into_inner());
+            match ok.get(thread_id) {
+                Some(at) if at.elapsed() < self.task_ok_for => {
+                    ok.insert(thread_id.to_string(), std::time::Instant::now()); // in use: it lasts
+                    true
+                }
+                Some(_) => {
+                    ok.remove(thread_id);
+                    false
+                }
+                None => false,
+            }
+        };
+        let read = if covered { None } else { self.tainted(thread_id) };
         let verdict = policy::decide_after(action, mode, &kind, scheduled, read);
-        // A card because outside text was read: it says so, and "for this chat" can't skip it.
-        let (why, once) = match read {
-            Some(t) if verdict == Verdict::Ask && policy::asks_after_reading(action, &kind, t) => (Some(t.why()), true),
-            _ => (why, false),
+        // A card because outside text was read: it says so, "for this chat" can't skip it, and its yes
+        // covers the rest of the task.
+        let (why, once, for_task) = match read {
+            Some(t) if verdict == Verdict::Ask && policy::asks_after_reading(action, &kind, t) => (Some(t.why()), true, true),
+            _ => (why, false, false),
         };
         match verdict {
             Verdict::Refuse(said) => {
@@ -957,18 +981,24 @@ impl App {
                     Some(w) => format!("{detail}; asked because {w}"),
                     None => detail.to_string(),
                 };
-                self.ask_first(thread_id, action, target, &detail_logged, shown, why.as_deref(), once).await
+                let done = self.ask_first(thread_id, action, target, &detail_logged, shown, why.as_deref(), once, for_task).await;
+                if done.is_ok() && for_task {
+                    eprintln!("hope-core: outside text: a yes covers the rest of this task");
+                    self.task_ok.lock().unwrap_or_else(|e| e.into_inner()).insert(thread_id.to_string(), std::time::Instant::now());
+                }
+                done
             }
         }
     }
 
     /// The card, and what its answer means.
-    async fn ask_first(&self, thread_id: &str, action: Action, target: &str, detail: &str, shown: &str, why: Option<&str>, once: bool) -> Result<(), String> {
+    #[allow(clippy::too_many_arguments)]
+    async fn ask_first(&self, thread_id: &str, action: Action, target: &str, detail: &str, shown: &str, why: Option<&str>, once: bool, for_task: bool) -> Result<(), String> {
         let once = once || self.once_only(thread_id, action);
         let decision = if !once && self.grants.lock().unwrap().contains(&(thread_id.to_string(), action)) {
             "allowed (this chat)"
         } else {
-            match self.ask(thread_id, action, target, shown, why, once).await {
+            match self.ask(thread_id, action, target, shown, why, once, for_task).await {
                 Some(Decision::Once) => "approved once",
                 Some(Decision::Chat) if once => "approved once",
                 Some(Decision::Chat) => {
@@ -1072,12 +1102,14 @@ impl App {
 
     /// `shown`: what the card shows (the detail without the gate's reason); `why` (Auto) says why
     /// this one asks.
-    async fn ask(&self, thread_id: &str, action: Action, target: &str, shown: &str, why: Option<&str>, once: bool) -> Option<Decision> {
+    #[allow(clippy::too_many_arguments)]
+    async fn ask(&self, thread_id: &str, action: Action, target: &str, shown: &str, why: Option<&str>, once: bool, for_task: bool) -> Option<Decision> {
         let id = new_id();
         let (tx, rx) = oneshot::channel();
         let meta = json!({
             "approvalId": id, "action": action.key(), "label": action.label(),
             "target": target, "detail": shown, "why": why, "status": "pending", "onceOnly": once,
+            "forTask": for_task,
         });
         let msg = self.add_message(thread_id, "approval", action.label(), meta.clone()).ok()?;
         self.pending.lock().unwrap().insert(id.clone(), Pending { tx, thread_id: thread_id.to_string(), shown: std::time::Instant::now() });
@@ -1194,6 +1226,7 @@ mod countdown_tests {
         let (out, rx) = crate::protocol::Out::capture();
         let mut app = App::new(out, store, dir);
         app.countdown_for = Duration::from_millis(300);
+        app.task_ok_for = Duration::from_millis(1500);
         let app = Arc::new(app);
         let t = app.create_thread("echo", "New chat", None).unwrap();
         (app, t.id, rx)
@@ -1352,6 +1385,59 @@ mod countdown_tests {
         let run = tokio::spawn(async move { a.gate_command(&tt, "rm notes.md", "in /tmp", crate::policy::Kind::last("Deleting files"), None).await });
         assert_eq!(next(&mut rx, "countdown.started").await["label"], "Deleting files");
         assert_eq!(run.await.unwrap(), Ok(()));
+    }
+
+    /// The user's choice, 2026-12-17: after outside text, one yes covers the rest of the task in every
+    /// app (no card per click), and follow-ups ("go on") for 10 minutes after it (1.5 s in this rig).
+    /// Covered, it runs as if nothing had been read: steps that can't be undone still count down.
+    #[tokio::test]
+    async fn one_yes_after_outside_text_covers_the_rest_of_the_task() {
+        let (app, t, mut rx) = rig();
+        app.taint(&t, crate::policy::Taint::WebPage);
+        let a = app.clone();
+        let tt = t.clone();
+        let run = tokio::spawn(async move { a.gate(&tt, Action::Click, "Chrome", "click at (10, 10)").await });
+        let card = next(&mut rx, "approval.request").await;
+        assert_eq!(card_meta(&app, &t)["forTask"], true, "the card says one yes covers the task");
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        app.respond(card["approvalId"].as_str().unwrap(), "once").unwrap();
+        assert_eq!(run.await.unwrap(), Ok(()));
+        // More clicks and typing, in any app: no card (a card would wait: give up after 2 s).
+        let quick = |f| tokio::time::timeout(Duration::from_secs(2), f);
+        assert_eq!(quick(app.gate(&t, Action::Click, "Excalidraw", "click at (20, 20)")).await, Ok(Ok(())), "no card");
+        assert_eq!(quick(app.gate(&t, Action::Type, "Notes", "typing, 5 characters")).await, Ok(Ok(())), "no card");
+        // A step that can't be undone: the countdown, not a card.
+        let a = app.clone();
+        let tt = t.clone();
+        let run = tokio::spawn(async move { a.gate_command(&tt, "rm notes.md", "in /tmp", crate::policy::Kind::last("Deleting files"), None).await });
+        assert_eq!(next(&mut rx, "countdown.started").await["label"], "Deleting files");
+        assert_eq!(run.await.unwrap(), Ok(()));
+        // Text read again in the same task: still covered.
+        app.taint(&t, crate::policy::Taint::Email);
+        assert_eq!(quick(app.gate(&t, Action::Click, "Mail", "click at (30, 30)")).await, Ok(Ok(())), "no card");
+        // A follow-up soon after ("go on"): still covered.
+        app.turn_begins(&t);
+        app.taint(&t, crate::policy::Taint::WebPage);
+        assert_eq!(quick(app.gate(&t, Action::Click, "Chrome", "click at (12, 12)")).await, Ok(Ok(())), "a follow-up soon after: no card");
+        // Once the time is up, a new task asks again.
+        tokio::time::sleep(Duration::from_millis(1600)).await;
+        app.turn_begins(&t);
+        app.taint(&t, crate::policy::Taint::WebPage);
+        let a = app.clone();
+        let tt = t.clone();
+        let run = tokio::spawn(async move { a.gate(&tt, Action::Click, "Chrome", "click at (10, 10)").await });
+        let card = next(&mut rx, "approval.request").await;
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        app.respond(card["approvalId"].as_str().unwrap(), "deny").unwrap();
+        assert!(run.await.unwrap().is_err());
+        // A no covers nothing: the next risky step asks again.
+        let a = app.clone();
+        let tt = t.clone();
+        let run = tokio::spawn(async move { a.gate(&tt, Action::Click, "Chrome", "click at (11, 11)").await });
+        let card = next(&mut rx, "approval.request").await;
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        app.respond(card["approvalId"].as_str().unwrap(), "deny").unwrap();
+        assert!(run.await.unwrap().is_err());
     }
 
     /// A downloaded file read by Hope's tool or by a command makes the turn's next risky step ask; the

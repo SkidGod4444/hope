@@ -4,6 +4,8 @@
 // Hope has no main window. It lives in the menu bar (tray); a hotkey opens a small floating
 // bar next to the pointer. The full chat history opens from the tray menu when wanted. On first
 // launch (and whenever macOS has forgotten a permission) a setup window asks for everything at once.
+import { coverBitmap, pictureRect, unionBox } from "./cover.mjs";
+import { createSerial } from "./serial.mjs";
 import {
   app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, safeStorage, screen, shell, systemPreferences, Tray,
 } from "electron";
@@ -1113,6 +1115,9 @@ let captionOpen = false;
 let captionCornered = false;
 let captionSettled = false; // the page says: nothing left to do or say
 let captionHeld = false; // you moved toward it (or reopened it): it stays where it is
+// Hope only works, with nothing to say: the cloud's window is hidden until it has words, a card waits
+// or you talk (the page decides: ui/src/cloudQuiet.ts). It still follows the pointer meanwhile.
+let captionQuiet = false;
 let lastAsked = null; // the chat last asked from the bar, for "Show last answer"
 let trail = []; // the pointer's last moves with where the card was: { at, p, card }
 let captionPlace = null; // { side, align } last sent to the page
@@ -1179,7 +1184,7 @@ ipcMain.on("caption:size", (e, width, height) => {
 function showCaptionNow() {
   clearTimeout(captionAwaits);
   captionAwaits = null;
-  if (captionOpen && caption && !caption.isDestroyed() && !snapshot && !caption.isVisible()) caption.showInactive();
+  if (captionOpen && !captionQuiet && caption && !caption.isDestroyed() && !snapshot && !caption.isVisible()) caption.showInactive();
 }
 
 function pointer() {
@@ -1344,6 +1349,8 @@ function showCaption(threadId, { speak = true, corner = false, held = false } = 
   captionCornered = corner;
   captionSettled = false;
   captionHeld = held;
+  // A question just asked: quiet until Hope has words (the page says so at once if it already has).
+  captionQuiet = !!threadId && !held && !corner;
   trail = [];
   captionPlace = { side, align };
   lastPointer = p;
@@ -1358,7 +1365,7 @@ function showCaption(threadId, { speak = true, corner = false, held = false } = 
   if (captionGlass && !captionCard) {
     clearTimeout(captionAwaits);
     captionAwaits = setTimeout(showCaptionNow, 160);
-  } else if (!snapshot) caption.showInactive();
+  } else if (!snapshot && !captionQuiet) caption.showInactive();
   captionMoving = null; // tell the page again
   updateFollow();
   log(`caption shown ${corner ? "in the corner" : `${side} the pointer, ${align}${canFollow && !held ? ", following it" : ""}`}${threadId ? "" : " (listening)"}`);
@@ -1385,7 +1392,8 @@ function cloudLookChanged() {
   log(`caption: its card is now up to ${size.card.w}x${size.card.h}`);
 }
 
-const captionShows = (threadId) => !!caption && !caption.isDestroyed() && caption.isVisible() && captionThread === threadId;
+const captionShows = (threadId) =>
+  !!caption && !caption.isDestroyed() && (caption.isVisible() || (captionOpen && captionQuiet)) && captionThread === threadId;
 function hushCaption() {
   if (caption && !caption.isDestroyed()) caption.webContents.send("caption:hush");
 }
@@ -1394,6 +1402,7 @@ function hideCaption() {
   clearTimeout(captionAwaits);
   captionAwaits = null;
   captionOpen = false;
+  captionQuiet = false;
   escLook(); // nothing is read aloud from a hidden cloud
   updateFollow();
 }
@@ -1417,6 +1426,15 @@ ipcMain.on("caption:mouse", (e, on) => {
   if (!caption || e.sender !== caption.webContents) return;
   captionWantsMouse = !!on;
   applyCaptionMouse();
+});
+ipcMain.on("caption:quiet", (e, on) => {
+  if (!caption || caption.isDestroyed() || e.sender !== caption.webContents) return;
+  if (captionQuiet === !!on) return;
+  captionQuiet = !!on;
+  log(captionQuiet ? "caption: hidden while Hope works" : "caption: Hope has something to show");
+  if (captionQuiet) caption.hide();
+  else if (captionOpen && !snapshot && (!captionGlass || captionCard)) caption.showInactive();
+  else if (captionOpen && captionGlass) showCaptionNow();
 });
 ipcMain.on("caption:settled", (e, on) => {
   if (!caption || e.sender !== caption.webContents) return;
@@ -2347,6 +2365,10 @@ const nativePoint = (x, y) => input.nativePoint(x, y);
 // "element" and "front" only look (before a click, before Return): the core counts down Buy, Send…
 const INPUTS = { click: input.clickAt, scroll: input.scrollAt, drag: input.dragFrom, type: input.typeText, keys: input.pressKeys, element: input.elementOf, front: input.frontApp };
 
+// Hope's steps on the screen run one at a time, in the order asked: an agent can ask for a click and
+// typing at once, and run together the click's glide read as the user taking the mouse (serial.mjs).
+const onScreen = createSerial();
+
 async function inputForCore(m) {
   try {
     if (m.kind !== "element" && m.kind !== "front") wl?.begin(); // looking needs no remote-desktop session
@@ -2410,7 +2432,9 @@ async function inputForCore(m) {
 // It goes to the core over its stdin, never through a window, and nothing keeps it.
 const SHOT_EDGE = 1568;
 
-async function takeScreenshot() {
+/** `cover`: where Hope's pill is, asked before and after the picture (it can change size meanwhile). */
+async function takeScreenshot({ cover = null } = {}) {
+  const before = cover?.() ?? null;
   const pointer = screen.getCursorScreenPoint();
   const d = screen.getDisplayNearestPoint(pointer);
   // Checks: a stand-in picture from a file. A test run never takes a real one.
@@ -2446,7 +2470,23 @@ async function takeScreenshot() {
   const src = sources.find((s) => s.display_id === String(d.id)) ?? (sources.length === 1 ? sources[0] : null);
   if (!src || src.thumbnail.isEmpty()) throw new Error("Hope couldn't take a picture of the screen.");
   const size = src.thumbnail.getSize();
-  return { data: src.thumbnail.toJPEG(75).toString("base64"), mime: "image/jpeg", ...size, display: d.bounds, pointer };
+  // Hope's pill stays on screen: the picture gets a grey box where it is (cover.mjs).
+  let img = src.thumbnail;
+  let covered = false;
+  const pillAt = unionBox(before, cover?.() ?? null);
+  const box = pictureRect(pillAt, d.bounds, size);
+  if (pillAt && !box) log("screen: the pill isn't on this screen's picture");
+  if (box) {
+    const bmp = img.toBitmap();
+    if (bmp.length !== size.width * size.height * 4) log(`screen: couldn't cover the pill (${bmp.length} bytes for ${size.width}x${size.height})`);
+    if (bmp.length === size.width * size.height * 4) {
+      img = nativeImage.createFromBitmap(coverBitmap(bmp, size.width, size.height, box), size);
+      covered = !img.isEmpty();
+      if (!covered) img = src.thumbnail;
+      log(`screen: the pill covered at ${box.x},${box.y} ${box.w}x${box.h}`);
+    }
+  }
+  return { data: img.toJPEG(75).toString("base64"), mime: "image/jpeg", ...size, display: d.bounds, pointer, ...(covered ? { covered: "pill" } : {}) };
 }
 
 // Asking macOS directly is what puts Hope in System Settings' Screen Recording list; the
@@ -2465,7 +2505,11 @@ function askScreen() {
 async function captureForCore(requestId) {
   try {
     wl?.begin();
-    const shot = await highlight.whileHidden(() => pill.whileHidden(() => notes.whileHidden(takeScreenshot))); // never with the highlight, the pill or Hope's notes in it
+    // Never with the highlight or Hope's notes in it. The pill stays on screen and is covered in the
+    // picture (the user, 2026-12-17: it mustn't vanish midway); Wayland's picture can't be covered.
+    const shot = wl
+      ? await highlight.whileHidden(() => pill.whileHidden(() => notes.whileHidden(takeScreenshot)))
+      : await highlight.whileHidden(() => notes.whileHidden(() => takeScreenshot({ cover: () => pill.shownBounds() })));
     log(`screen: picture ${shot.width}x${shot.height}, ${Math.round((shot.data.length * 0.75) / 1024)} KB`);
     await call("screen.result", { requestId, ...shot });
   } catch (err) {
@@ -2863,7 +2907,7 @@ function onCoreEvent(m) {
       dictation.onEvent(m);
       return;
     case "screen.capture":
-      captureForCore(m.requestId);
+      onScreen(() => captureForCore(m.requestId));
       return;
     case "location.request":
       locationForCore(m.requestId);
@@ -2875,7 +2919,7 @@ function onCoreEvent(m) {
       calendarForCore(m);
       return;
     case "input.do":
-      inputForCore(m);
+      onScreen(() => inputForCore(m));
       return;
     case "input.cancel":
       inputCancelled.add(m.requestId);

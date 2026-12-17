@@ -5,6 +5,7 @@ import { ApprovalCard, Mascot, MascotAvatar } from "./parts";
 import { furOf } from "./jobs";
 import { Reply, Typing, TypingLine } from "./reply";
 import { stepLine } from "./steps";
+import { cloudQuiet, LINGER_MS, readMs } from "./cloudQuiet";
 import { useTyped } from "./typed";
 import { chimeFor, speaksAloud } from "./cloud";
 import { cloudStyle, colours, fitCard, solidWash } from "../../electron/cloud-style.mjs";
@@ -291,6 +292,26 @@ export function Caption() {
     if (show) window.hope.caption.settled(settled);
   }, [show, settled]);
 
+  // Hidden while Hope only works: shown when it has words, a card waits or you're talking
+  // (cloudQuiet.ts). Words stay up a short moment once they're all out, then it hides.
+  const [wordsDone, setWordsDone] = useState<{ key: string; at: number } | null>(null);
+  const [, tick] = useState(0);
+  const wordsKey = reply?.text ? `${reply.id}:${reply.text.length}` : null;
+  const streaming = reply?.meta.status === "streaming";
+  useEffect(() => {
+    if (!wordsKey || writing || streaming) return setWordsDone(null);
+    setWordsDone((w) => (w?.key === wordsKey ? w : { key: wordsKey, at: Date.now() }));
+    const t = window.setTimeout(() => tick((n) => n + 1), LINGER_MS + 50);
+    return () => window.clearTimeout(t);
+  }, [wordsKey, writing, streaming]);
+  const quiet = cloudQuiet({
+    busy, asked, approval: !!approval, listening, transcribing, typing, note: !!note, next: !!next, hover, speaking, writing,
+    replyText: !!reply?.text, sinceWordsMs: wordsDone ? Date.now() - wordsDone.at : null,
+  });
+  useEffect(() => {
+    if (show) window.hope.caption.quiet(quiet);
+  }, [show, quiet]);
+
   // Fades once there is nothing left to do, type or hear, after time to read what it says.
   const active = busy || asked || !!next || !!approval || listening || transcribing || typing || speaking || writing || hover;
   const empty = !id && !note && !listening && !transcribing && !typing && !asked; // a hold that ended without anything to say
@@ -298,7 +319,7 @@ export function Caption() {
     if (!show) return;
     setFading(false);
     if (active) return;
-    const read = empty ? 0 : Math.min(14000, Math.max(4000, 2500 + (reply?.text.length ?? note?.length ?? 0) * 35));
+    const read = empty ? 0 : readMs(reply?.text.length ?? note?.length ?? 0);
     const card = opened.current;
     const t = window.setTimeout(() => opened.current === card && setFading(true), read);
     return () => window.clearTimeout(t);

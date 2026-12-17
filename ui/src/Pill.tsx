@@ -22,6 +22,9 @@ import { Level } from "./ui";
 const bridge = window.hope.pill;
 /** After there's nothing to show, the pill fades for this long before its window goes. */
 const LEAVE_MS = 160;
+/** A gap between two states (your words written down, then the task starting) doesn't make it blink
+ * off: it stays as it was this long first (the user, 2026-12-17: it mustn't vanish midway). */
+const HOLD_MS = 1500;
 
 export function Pill() {
   const ready = useStore((s) => s.ready);
@@ -46,12 +49,27 @@ export function Pill() {
 
   // What's drawn: the pill as it is, or as it last was while it fades out.
   const [shown, setShown] = useState<PillView | null>(null);
-  const visible = ready && now.visible;
+  const live = ready && now.visible;
+  const [holding, setHolding] = useState(false);
+  const wasLive = useRef(false);
   useEffect(() => {
-    if (visible) return setShown(now);
+    if (live) {
+      wasLive.current = true;
+      return setHolding(false);
+    }
+    if (!wasLive.current) return;
+    wasLive.current = false;
+    setHolding(true);
+    const t = window.setTimeout(() => setHolding(false), HOLD_MS);
+    return () => window.clearTimeout(t);
+  }, [live]);
+  const visible = live || holding;
+  useEffect(() => {
+    if (live) return setShown(now);
+    if (holding) return; // as it was
     const t = window.setTimeout(() => setShown(null), LEAVE_MS);
     return () => window.clearTimeout(t);
-  }, [visible, now]);
+  }, [live, holding, now]);
 
   // The window is shown while there's a pill, and told how wide it's drawn (Linux looks for the
   // pointer over it by that).

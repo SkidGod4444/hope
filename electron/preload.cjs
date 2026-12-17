@@ -122,6 +122,8 @@ contextBridge.exposeInMainWorld("hope", {
     onPlace: latest("caption:place"),
     onMoving: latest("caption:moving"),
     settled: (on) => ipcRenderer.send("caption:settled", !!on),
+    // Nothing to say while Hope works: the window hides until there is (ui/src/cloudQuiet.ts).
+    quiet: (on) => ipcRenderer.send("caption:quiet", !!on),
     testShow: (threadId) => ipcRenderer.send("caption:test-show", String(threadId)),
   },
   // Hope's pill at the top of the screen (electron/pill.mjs): whether there's something to show and
