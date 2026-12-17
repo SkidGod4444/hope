@@ -68,6 +68,23 @@ await opened;
 await tick();
 check("a chat already here is refreshed from the fetch", ids("b").join() === "q2:How big?,r2:Ten megabytes.", ids("b"));
 
+// 4. A step counting down (the pill's "Sending email in 3…"), and a turn the user stopped ("Stopped · Undo").
+emit({ event: "countdown.started", id: "c1", threadId: "a", label: "Sending email", seconds: 3, ms: 3000 });
+const c = get().countdowns?.a;
+check("a countdown is kept by its chat, with when it began", c?.id === "c1" && c.label === "Sending email" && c.ms === 3000 && Math.abs(c.at - Date.now()) < 1000, c);
+emit({ event: "countdown.ended", id: "other", threadId: "a", status: "ran" });
+check("another countdown's end leaves it", get().countdowns?.a?.id === "c1", get().countdowns);
+emit({ event: "countdown.ended", id: "c1", threadId: "a", status: "stopped" });
+check("its end takes it away", !get().countdowns?.a, get().countdowns);
+emit({ event: "turn.ended", threadId: "a", status: "cancelled" });
+const st = get().stopped;
+check("a turn the user stopped is kept, with when", st?.threadId === "a" && Math.abs(st.at - Date.now()) < 1000, st);
+emit({ event: "turn.started", threadId: "a" });
+check("a new turn in that chat: no longer stopped", get().stopped === null, get().stopped);
+emit({ event: "countdown.started", id: "c2", threadId: "a", label: "Posting in Slack", seconds: 3, ms: 3000 });
+emit({ event: "turn.ended", threadId: "a", status: "done" });
+check("a turn that ended on its own isn't 'stopped', and its countdown goes with it", get().stopped === null && !get().countdowns?.a, [get().stopped, get().countdowns]);
+
 if (failed) {
   console.log(`${failed} FAIL`);
   process.exit(1);

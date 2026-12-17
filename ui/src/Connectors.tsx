@@ -65,7 +65,7 @@ export function Connectors() {
     <div className="rounded-2xl border border-line">
       <p className="px-4 pt-3.5 pb-1 text-[13px] text-muted">
         Accounts are read only when you ask in a chat, never because an email, message or page says to. Sending, posting and changes follow the setting
-        under each account. Sign-ins stay on this computer, locked by{" "}
+        under each account: on Always they wait 3 seconds in the pill first, so you can stop them. Sign-ins stay on this computer, locked by{" "}
         {lockedBy()}.
       </p>
       <div className="divide-y divide-line">

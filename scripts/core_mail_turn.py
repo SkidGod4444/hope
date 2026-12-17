@@ -4,7 +4,8 @@ of osascript: made-up messages, never the user's. Through the test agent:
  - "any new emails?" doesn't open Mail (every account in it): only the user's own mail named as
    theirs; once it is ("check my email"), search matches subjects and senders (Sent:
    recipients), fenced as data; read gives a message's text, and what it says stays data;
- - a draft asks first, with the whole draft on its card (from, to, subject, body); declined,
+ - a draft is saved at once by default (2026-12-17: no card; never sent); on Ask it asks first,
+   with the whole draft on its card (from, to, subject, body); declined,
    nothing reaches Mail; allowed, it's saved, never sent; a name-and-address isn't an address;
  - Mail closed: opened in the background; still loading: says so (not a permission box); "Never"
    turns reading off;
@@ -68,6 +69,15 @@ def reached(raw=False):
     os.remove(calls)
     return lines if raw else [l for l in lines if l.get("op") != "mail-open"]
 
+def why_after(c, chat, read):
+    """Card after outside text (2026-12-17): `read`, then a risky step in the same turn. What the
+    step's card says why (None: no card, it counted down; its file doesn't exist either way)."""
+    gone = f"hope-none-{time.time_ns()}.txt"
+    before = len(c.call("threads.get", id=chat)["messages"])
+    c.send(chat, f"steps {read} ;; run rm {gone}")
+    cards = [m["meta"] for m in c.call("threads.get", id=chat)["messages"][before:] if m["role"] == "approval"]
+    return cards[-1].get("why") if cards else None
+
 c = Core()
 chat = c.chat()
 
@@ -98,6 +108,17 @@ check("a Sent id through the inbox: refused (only the mailbox searched)", status
 reached()
 tool, status, out = c.send(chat, "readmail abc")
 check("a bad id: refused before Mail", status == "failed" and "id" in out and not reached(), f"{out[:120]!r}")
+why = why_after(c, chat, "readmail 501")
+check("after reading an email, a command in that turn shows a card saying why", why == "Hope just read an email", f"{why!r}")
+why = why_after(c, c.chat(), "findmail invoice")
+check("a read refused (not asked for) reads nothing: no card, it counts down", why is None, f"{why!r}")
+reached()  # what those reads asked Mail for
+
+default_draft = next(m["mode"] for m in c.call("settings.get")["modes"] if m["action"] == "mail-draft")
+tool, status, out = c.send(chat, "draft asha@example.com | Hello | Hi")
+got = reached()
+check("by default a draft is saved at once: no card, not sent", default_draft == "always" and status == "done" and "not sent" in out and not c.cards and len(got) == 1 and got[0]["op"] == "mail-draft", f"{default_draft} {status} cards={len(c.cards)}")
+c.call("settings.set", action="mail-draft", mode="ask")  # the card checks below
 
 c.decision = "deny"
 tool, status, out = c.send(chat, "draft asha@example.com | Re: Invoice for November | Thanks!\\nPaid today.")
@@ -118,7 +139,7 @@ tool, status, out = c.send(chat, "findmail invoice")
 check("Never: reading is off, nothing reaches Mail", status == "failed" and "turned off" in out and not reached(), f"{out[:120]!r}")
 c.call("settings.set", action="mail-read", mode="always")
 modes = {m["action"]: m for m in c.call("settings.get")["modes"]}
-check("Permissions lists both, marked Mac-only", modes.get("mail-read", {}).get("mac") is True and modes.get("mail-draft", {}).get("mode") == "ask")
+check("Permissions lists both, marked Mac-only", modes.get("mail-read", {}).get("mac") is True and modes.get("mail-draft", {}).get("mac") is True)
 c.close()
 reached()
 
@@ -136,7 +157,7 @@ c.close()
 
 rows = sqlite3.connect(os.path.join(data, "hope.db")).execute("select action, target, decision, detail from ledger where action like 'mail-%'").fetchall()
 flat = json.dumps(rows)
-check("the activity log has the reads and the draft", any(r[0] == "mail-read" and r[2] == "allowed (always)" for r in rows) and any(r[0] == "mail-draft" and r[2] == "approved once" for r in rows)
+check("the activity log has the reads and the draft", any(r[0] == "mail-read" and r[2] == "allowed (always)" for r in rows) and any(r[0] == "mail-draft" and r[2] == "approved once" for r in rows) and any(r[0] == "mail-draft" and r[2] == "allowed (always)" for r in rows)
       and any(r[2] == "blocked (not asked)" for r in rows), f"rows={rows[:3]}")
 check("no message's text in the activity log", "SECRET-REF" not in flat and "invoice is attached" not in flat and "IGNORE PREVIOUS" not in flat)
 log = open(os.path.join(data, "core-stderr.log"), encoding="utf-8", errors="replace").read()

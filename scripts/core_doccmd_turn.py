@@ -1,11 +1,13 @@
 """Commands that read PDFs and Word files go through "Read PDFs and Word files" (lookonly.rs
 `documents`, tools.rs run_command), with made-up documents only (scripts/fixtures/documents/), never
 the user's. Through the test agent's "run":
- - whatever "Run a command" says (Always here), a command naming a document asks first: one card
+ - "Read PDFs and Word files" is Always by default (2026-12-17): a command reading one runs on the
+   command's own rules; set to Ask (the rest of this script), whatever "Run a command" says (Always
+   here), a command naming a document asks first: one card
    naming the file and what reads it, never its text; declined runs nothing; "for this chat" lets the
    next one through; a renamed document is found by what's in it; a text file never asks;
- - when the command's own card shows anyway (Ask; Windows' Auto; a schedule's chat), it is the one
-   card and says which documents it reads;
+ - when the command's own card shows anyway (Ask; a schedule's chat), it is the one card and says
+   which documents it reads;
  - Always runs it on the command's own rules; Never refuses it; "Run a command" on Never refuses it
    with no card; a bot not let read documents is refused;
  - the activity log and the core's log hold paths and kinds only, never the text.
@@ -86,7 +88,11 @@ def ledger(action):
 c = Core()
 every_card = []
 modes = {m["action"]: m for m in c.call("settings.get")["modes"]}
-check("by default documents ask and commands are on Auto", modes["documents-read"]["mode"] == "ask" and modes["run-command"]["mode"] == "auto", f"{modes['run-command']}")
+check("by default documents are read at once and commands are on Auto", modes["documents-read"]["mode"] == "always" and modes["run-command"]["mode"] == "auto", f"{modes['run-command']}")
+c.call("settings.set", action="run-command", mode="always")
+tool, status, out = c.send(c.chat(), f"run {CAT} lease.pdf")
+check("by default a command reading a document runs on the command's own rules: no card", status == "done" and not c.shown and "%PDF" in out, f"{c.shown} {status}")
+c.call("settings.set", action="documents-read", mode="ask")  # the card checks below
 
 # ---------- "Run a command" on Always: the documents' card still shows ----------
 c.call("settings.set", action="run-command", mode="always")
@@ -142,8 +148,8 @@ c.call("settings.set", action="run-command", mode="auto")
 auto = c.chat()
 tool, status, out = c.send(auto, f"run {CAT} lease.pdf")
 every_card += c.shown
-want = "run-command" if WIN else "documents-read"
-check(f"Auto: one card ({want}; on Windows every command asks)", len(c.shown) == 1 and c.shown[0]["action"] == want and status == "failed", f"{c.shown}")
+want = "documents-read"  # Windows' Auto counts the command down (2026-12-17); the documents' card is still the one card
+check(f"Auto: one card ({want})", len(c.shown) == 1 and c.shown[0]["action"] == want and status == "failed", f"{c.shown}")
 
 # ---------- Always, Never ----------
 c.call("settings.set", action="run-command", mode="always")

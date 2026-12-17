@@ -34,12 +34,7 @@ pub fn check(cmd: &str, cwd: &Path, data_dir: &Path) -> Check {
     if cfg!(windows) {
         return ask("windows", "on Windows every command asks for now");
     }
-    let lower = cmd.to_lowercase();
-    let data = std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
-    let named = [data_dir, data.as_path()].iter().any(|d| lower.contains(&d.display().to_string().to_lowercase()));
-    // Its folders by name too, the ones from before the rename (Dunebot) included.
-    let own = ["hope.db", "dunebot.db", "application support/hope", "application support/dunebot", ".local/share/hope", ".local/share/dunebot", ".config/hope", ".config/dunebot"];
-    if named || own.iter().any(|o| lower.contains(o)) {
+    if names_hope_folder(cmd, data_dir) {
         return ask("hope-folder", "it names Hope's own folder");
     }
     let segs = Parser::new(cmd).parse()?;
@@ -71,6 +66,101 @@ pub fn check(cmd: &str, cwd: &Path, data_dir: &Path) -> Check {
         }
     }
     Ok(())
+}
+
+/// An off-limits place (policy::denied) or Hope's own folder that `cmd` names anywhere, in any of its
+/// commands, arguments or redirects; None when it names none. Unlike `check`, it doesn't stop at the
+/// first thing that asks: a command that counts down instead of asking must not reach any of these.
+pub fn reach(cmd: &str, cwd: &Path, data_dir: &Path) -> Option<String> {
+    if names_hope_folder(cmd, data_dir) {
+        return Some("Hope's own folder".into());
+    }
+    // Every word sh would see (quotes taken off, ~ and $HOME expanded), and every piece of the line as
+    // typed (so a path inside a script, `python3 -c "open('…/.ssh/…')"`, or a line sh can't be
+    // followed in still counts).
+    let mut words: Vec<String> = Vec::new();
+    if let Ok(segs) = Parser::new(cmd).parse() {
+        for s in &segs {
+            words.extend(s.words.iter().chain(&s.inputs).chain(&s.outputs).map(|w| w.text.clone()));
+        }
+    }
+    let home = policy::home().map(|h| h.display().to_string()).unwrap_or_default();
+    words.extend(
+        cmd.split(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | '`' | ';' | '|' | '&' | '(' | ')' | '<' | '>' | ',' | '='))
+            .filter(|t| !t.is_empty())
+            .map(|t| t.replace("${HOME}", &home).replace("$HOME", &home)),
+    );
+    for w in words {
+        let w = w.trim_start_matches('@'); // curl -d @file
+        let mut places = vec![w.to_string()];
+        if let Some((_, v)) = w.split_once('=') {
+            places.push(v.to_string()); // --file=…
+        }
+        if !w.contains("://") {
+            if let Some((_, p)) = w.split_once(':') {
+                places.push(p.to_string()); // scp host:path, git rev:path
+            }
+        }
+        for p in places.into_iter().filter(|p| !p.is_empty()) {
+            let at = policy::resolve(&p, cwd);
+            if let Some(why) = policy::denied(&at, data_dir) {
+                return Some(why);
+            }
+            if at.starts_with("/proc") {
+                return Some("other programs' environment and memory (/proc)".into());
+            }
+        }
+    }
+    None
+}
+
+/// Programs that bring a page from the internet onto the screen.
+const ONLINE: &[&str] = &["curl", "wget", "http", "https", "xh", "lynx", "w3m", "links", "elinks", "gh", "aria2c", "yt-dlp"];
+
+/// Whether `cmd` reads from the internet: one of the programs above, or a web address anywhere in it
+/// (`python3 -c "urlopen('https://…')"`). Its output is outside text (policy::Taint::WebPage).
+pub fn reads_online(cmd: &str) -> bool {
+    let lower = cmd.to_lowercase();
+    if lower.contains("http://") || lower.contains("https://") {
+        return true;
+    }
+    match Parser::new(cmd).parse() {
+        Ok(segs) => segs.iter().any(|s| ONLINE.contains(&split(&s.words).0.as_str())),
+        // A line sh can't be followed in: any word that is one of them counts.
+        Err(_) => cmd
+            .split(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | '`' | ';' | '|' | '&' | '(' | ')' | '$'))
+            .any(|t| ONLINE.contains(&bare_program(t).as_str())),
+    }
+}
+
+/// Whether `cmd` names a downloaded file (policy::from_outside: under ~/Downloads, or marked by
+/// macOS as from the internet), so what it prints is outside text. Every word that could be a path
+/// counts, relative ones from `cwd`: listing Downloads counts too (file names come from outside).
+pub fn reads_downloaded(cmd: &str, cwd: &Path) -> bool {
+    let home = policy::home();
+    loose_words(cmd).iter().any(|w| {
+        // `--file=x` names x too.
+        let w = w.rsplit_once('=').map_or(w.as_str(), |(_, v)| v);
+        let path = match (w.strip_prefix("~/"), &home) {
+            (Some(rest), Some(h)) => h.join(rest),
+            _ => match (w.strip_prefix("$HOME/").or_else(|| w.strip_prefix("${HOME}/")), &home) {
+                (Some(rest), Some(h)) => h.join(rest),
+                _ if w.is_empty() || w.starts_with('-') => return false,
+                _ => cwd.join(w),
+            },
+        };
+        policy::from_outside(&path)
+    })
+}
+
+/// Whether `cmd` names Hope's own folder, today's or one from before the rename, by its path.
+fn names_hope_folder(cmd: &str, data_dir: &Path) -> bool {
+    let lower = cmd.to_lowercase();
+    let data = std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
+    let named = [data_dir, data.as_path()].iter().any(|d| lower.contains(&d.display().to_string().to_lowercase()));
+    // Its folders by name too, the ones from before the rename (Dunebot) included.
+    let own = ["hope.db", "dunebot.db", "application support/hope", "application support/dunebot", ".local/share/hope", ".local/share/dunebot", ".config/hope", ".config/dunebot"];
+    named || own.iter().any(|o| lower.contains(o))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -115,6 +205,8 @@ struct Segment {
     writes: bool,
     /// Files read with `<`.
     inputs: Vec<Word>,
+    /// Files written with `>` or `>>` (`reach` looks at them).
+    outputs: Vec<Word>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -174,6 +266,7 @@ impl Parser {
                             if w.text != "/dev/null" || w.var || w.subst || w.glob {
                                 seg.writes = true;
                             }
+                            seg.outputs.push(w);
                         }
                         Some(Redirect::In) => seg.inputs.push(w),
                         None => seg.words.push(w),
@@ -2037,6 +2130,47 @@ mod documents_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reading_from_the_internet_is_seen() {
+        for c in [
+            "curl -s https://example.com", "curl -s wttr.in/?format=3", "wget -qO- example.com", "cd x && curl example.com | head",
+            "sudo curl example.com", "env A=1 curl example.com", "gh issue view 12", "/usr/bin/curl example.com",
+            r#"python3 -c "import urllib.request as u; print(u.urlopen('https://example.com').read())""#, "open http://example.com",
+            "echo $(curl -s example.com)",
+        ] {
+            assert!(reads_online(c), "{c}");
+        }
+        for c in ["ls -la", "cat notes.md", "git status", "rm old.md", "echo curly", "grep -r http_proxy .", "python3 build.py", ""] {
+            assert!(!reads_online(c), "{c}");
+        }
+    }
+
+    #[test]
+    fn reading_a_downloaded_file_is_seen() {
+        let Some(home) = policy::home() else { return };
+        let docs = home.join("Documents");
+        for c in ["cat ~/Downloads/invoice.txt", "head -n 5 \"$HOME/Downloads/a b.txt\"", "wc -l < ~/Downloads/x.csv", "ls ~/Downloads",
+                  "cd ~ && cat Downloads/x.md", "grep -r total ~/Downloads/*.csv"] {
+            let cwd = if c.starts_with("cd ~") { home.clone() } else { docs.clone() };
+            assert!(reads_downloaded(c, &cwd), "{c}");
+        }
+        assert!(reads_downloaded("cat x.md", &home.join("Downloads")), "a relative name in Downloads");
+        for c in ["cat notes.md", "ls ~/Documents", "cat ~/DownloadsArchive/x", "echo Downloads", "rm old.md", ""] {
+            assert!(!reads_downloaded(c, &docs), "{c}");
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let dir = std::env::temp_dir().join(format!("HopeDl{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("page.html"), "<p>hi</p>").unwrap();
+            std::fs::write(dir.join("mine.html"), "<p>hi</p>").unwrap();
+            let c = std::ffi::CString::new(dir.join("page.html").to_str().unwrap()).unwrap();
+            let v = b"0083;00000000;Safari;";
+            assert_eq!(unsafe { libc::setxattr(c.as_ptr(), c"com.apple.quarantine".as_ptr(), v.as_ptr().cast(), v.len(), 0, 0) }, 0);
+            assert!(reads_downloaded("cat page.html", &dir) && !reads_downloaded("cat mine.html", &dir), "the quarantine mark");
+        }
+    }
 
     fn run(cmd: &str) -> Check {
         let cwd = policy::home().unwrap();

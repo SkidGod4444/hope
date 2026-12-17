@@ -5,7 +5,8 @@
 An assistant for your own computer. Ask from a small bar, or hold a key and talk. A coding agent you
 already use (Claude Code, Codex, Cursor, OpenCode, Grok or Antigravity) does the work on your
 computer, not in a cloud box. The answer is typed out in a small cloud by your pointer (and read
-aloud too, if you turn that on), and every action goes through one gate that asks you first when it's risky.
+aloud too, if you turn that on), and every action goes through one gate: Hope just does it, and a
+step that can't be undone (sending, posting, deleting) waits 3 seconds in the pill so you can stop it.
 
 [![CI](https://github.com/SkidGod4444/hope/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SkidGod4444/hope/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/SkidGod4444/hope?include_prereleases&label=release)](https://github.com/SkidGod4444/hope/releases)
@@ -43,8 +44,11 @@ aloud too, if you turn that on), and every action goes through one gate that ask
   only: its own file and shell tools are switched off. Or save your own Anthropic or OpenAI API key
   in Settings › AI, and Hope runs the agent itself: on Claude, Opus 5.5 for your main agent and your
   chats, Sonnet 5.5 or Haiku 5.5 for your bots.
-- **Asks before it acts.** Each kind of action is Auto, Ask, Always or Never, and the risky ones show
-  a card first ([Safety](docs/safety.md)).
+- **Does it, and lets you stop what can't be undone.** No OK cards in normal use: a send, a post,
+  a delete or a risky command shows "Sending email in 3… Esc to stop" in the pill first. Off-limits
+  places, passwords and payments are refused. After Hope reads a web page, an email or a downloaded
+  file, that turn's risky steps ask first and say why. Each kind of action is Auto, Ask, Always or
+  Never; Ask brings the card back ([Safety](docs/safety.md)).
 - **Knows your Mac.** Apple Notes, Mail, Calendar, Reminders, Shortcuts, your browser's front tab
   and, if you turn it on, Messages. Each is read only when your own words name it.
 - **Connects your accounts.** Slack, Notion, Gmail, Google Calendar, X, and Outlook and OneDrive
@@ -126,9 +130,9 @@ watching what you type.
   doing (needs your OK, working, done), what it asked your bots under it, **Settings** (look, keys,
   AI, voice, updates) and **Permissions** (actions, accounts, bots, what's off limits).
 - Hope at the top of the screen: a small pill under the menu bar while Hope listens or works
-  ("Listening…", the step he's on, "Needs your OK"), with a Stop button, and what your other
-  agents have for you ("2 need you", "1 done"). Nothing shows when nothing is happening. On a Mac,
-  Esc twice within a second stops Hope too. (Settings › Look; not under Wayland yet.) Only states
+  ("Listening…", the step he's on, "Sending email in 3… Esc to stop"), with a Stop button, and what
+  your other agents have for you ("2 need you", "1 done"). Nothing shows when nothing is happening.
+  On a Mac, Esc twice within a second stops Hope too; then "Stopped · Undo" shows for 5 seconds. (Settings › Look; not under Wayland yet.) Only states
   and counts, never names or answers.
 - Light or dark: dark by default; Settings › Look, or menu bar › Theme.
 
@@ -137,22 +141,25 @@ Every detail, including the keys' alternatives when another app uses ⌥⌘: [Us
 ## What agents may do
 
 Agents act only through Hope's tools. Each kind of action has a setting in **Permissions**:
-Auto (commands only), Ask, Always or Never.
+Auto (commands only), Ask, Always or Never. Hope just does it; a step that can't be undone waits
+3 seconds in the pill first ("Sending email in 3… Esc to stop"); **Ask** brings back the OK card,
+as does outside text read in that turn ([Safety](docs/safety.md#a-card-after-outside-text)).
 
 | Action | Default |
 |---|---|
-| Run a command | **Auto**: runs without asking unless something in it is risky |
-| Create or change a file | **Ask** |
+| Run a command | **Auto**: runs at once unless something in it is risky; risky ones count down 3 seconds; ones naming an off-limits place are refused |
+| Create or change a file | **Always** (a changed file's old copy is kept for Undo) |
 | Read a file, look inside a folder, search your past chats | **Always** |
-| Read PDFs and Word files | **Ask** (Beta) |
+| Read PDFs and Word files | **Always** (Beta) |
 | Look at your screen | **Always** (macOS asks once for Screen Recording) |
 | Find where you are | **Always** (the system asks once) |
 | Click, scroll, drag, type and press keys | **Always** (macOS asks once for Accessibility) |
-| Your Mac's apps, accounts, clipboard and selection | Read only when your own words name them; adding or changing something in an app or account shows a card first |
+| Your Mac's apps, accounts, clipboard and selection | Read only when your own words name them; adding a note, draft, event or reminder is done at once; sending, posting or deleting in an account waits 3 seconds in the pill |
 
 Some things no setting lifts: the file tools never touch SSH keys, logins, keychains, browser
-profiles, Mail, Notes or Messages data, `.env` files or Hope's own data. An approval card is
-single use and can't be clicked in the first half second. Hope never sends email or texts from
+profiles, Mail, Notes or Messages data, `.env` files or Hope's own data, and a command under Auto
+that names one is refused. An approval card (on Ask) is single use and can't be clicked in the
+first half second. Hope never sends email or texts from
 Messages, and never deletes a note, an event or a reminder. Every attempt is in the Activity log.
 
 The full rules, action by action: **[Safety](docs/safety.md)**.

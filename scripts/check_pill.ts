@@ -1,9 +1,9 @@
 // Hope at the top of the screen (the pill): when it shows, what it says, what it counts, when Stop is
 // there, and where its window goes. `bun scripts/check_pill.ts`
 (globalThis as any).window = { hope: { platform: "darwin", onEvent() {}, call: async () => ({}) } };
-const { pillOf, stepOf, pillOn, DONE_MS } = await import("../ui/src/pill-state");
+const { pillOf, stepOf, pillOn, DONE_MS, STOPPED_MS } = await import("../ui/src/pill-state");
 const { placePill, pillAt, WIDTH, HEIGHT, TOP, PILL_H, PILL_TOP } = await import("../electron/pill-place.mjs");
-const { escPress, escArmed, createEscStop, ESC_MS } = await import("../electron/esc-stop.mjs");
+const { escPress, escArmed, createEscStop, ESC_MS, RESUME_TEXT, resumeTurn } = await import("../electron/esc-stop.mjs");
 
 let failed = 0;
 const check = (name: string, got: unknown, want: unknown) => {
@@ -21,8 +21,8 @@ const agent = (id: string, state = "idle", extra: Record<string, unknown> = {}) 
 const main = (state = "idle", extra: Record<string, unknown> = {}) => agent("main", state, { main: true, ...extra });
 /** A helper chat whose turn ended `ago` ms before NOW. */
 const ended = (id: string, state: string, ago: number, extra: Record<string, unknown> = {}) => agent(id, state, { finishedAt: NOW - ago, ...extra });
-const pill = (threads: any[], o: { busy?: any; waiting?: any; voice?: string; now?: number; step?: string | null } = {}) =>
-  pillOf(threads, o.busy ?? {}, o.waiting ?? {}, o.voice ?? "idle", o.now ?? NOW, o.step);
+const pill = (threads: any[], o: { busy?: any; waiting?: any; voice?: string; now?: number; step?: string | null; countdowns?: any; stopped?: any } = {}) =>
+  pillOf(threads, o.busy ?? {}, o.waiting ?? {}, o.voice ?? "idle", o.now ?? NOW, o.step, { countdowns: o.countdowns, stopped: o.stopped });
 const brief = (p: any) => [p.visible, p.text, p.needYou, p.done, p.canStop];
 
 // Hidden when nothing is happening.
@@ -116,6 +116,46 @@ check("the newest step", stepOf([msg("user"), msg("tool", "done"), msg("tool", "
 check("words since: no step (it's talking)", stepOf([msg("user"), msg("tool", "done"), msg("assistant")], "darwin"), null);
 check("a new question: the last turn's step is gone", stepOf([msg("user"), msg("tool", "done"), msg("user")], "darwin"), null);
 check("a card in between doesn't hide the step", stepOf([msg("user"), msg("tool", "running"), msg("approval", "pending")], "darwin"), "Clicking the address bar");
+
+// A step that can't be undone (sending, posting, deleting) counts down here before it runs (the
+// user's choice, 2026-12-17): what it is, the seconds left ticking down, Esc to stop. Never what's
+// sent or to whom: the core sends generic words only.
+{
+  const cd = (threadId: string, at: number, label = "Sending email", ms = 3000) => ({ [threadId]: { id: "c1", threadId, label, ms, at } });
+  const p = pill([main("working")], { busy: { main: true }, countdowns: cd("main", NOW), step: "Clicking the address bar" });
+  check("countdown: what it is, 3 seconds, Esc to stop", p.text, "Sending email in 3… Esc to stop");
+  check("countdown: shown, Stop there (it stops the turn)", [p.visible, p.canStop, p.stop, p.open], [true, true, "turn", "main"]);
+  check("countdown: it says when the number next changes", p.until, NOW + 1000);
+  check("ticks: 2", pill([main("working")], { countdowns: cd("main", NOW), now: NOW + 1000 }).text, "Sending email in 2… Esc to stop");
+  check("ticks: 1, then stays at 1 until it runs", [pill([main("working")], { countdowns: cd("main", NOW), now: NOW + 2500 }).text, pill([main("working")], { countdowns: cd("main", NOW), now: NOW + 3200 }).text], ["Sending email in 1… Esc to stop", "Sending email in 1… Esc to stop"]);
+  check("…and its next change is a second after the last", pill([main("working")], { countdowns: cd("main", NOW), now: NOW + 1500 }).until, NOW + 2000);
+  check("never cut short as a step is", pill([main("working")], { countdowns: cd("main", NOW, "Changing your calendar") }).text, "Changing your calendar in 3… Esc to stop");
+  check("over listening and over a card", [pill([main("working")], { voice: "listening", countdowns: cd("main", NOW) }).text, pill([main("needs-you")], { countdowns: cd("main", NOW) }).text], ["Sending email in 3… Esc to stop", "Sending email in 3… Esc to stop"]);
+  const helper = pill([main(), agent("a", "working")], { countdowns: cd("a", NOW, "Posting in Slack") });
+  check("a helper's countdown shows too, and opens that chat", [helper.visible, helper.text, helper.open, helper.canStop], [true, "Posting in Slack in 3… Esc to stop", "a", true]);
+  check("countdown: no words of a chat's own, still no way to answer a card", [JSON.stringify(p).includes("private"), Object.keys(p).some((k) => /allow|approve|respond|answer/i.test(k))], [false, false]);
+  check("what a screen reader hears", p.said, "Hope: Sending email in 3… Esc to stop.");
+}
+
+// Stopped by Esc twice or Stop: "Stopped · Undo" for 5 s; Undo has the chat carry on.
+{
+  const stopped = { threadId: "main", at: NOW - 1_000 };
+  const s = pill([main()], { stopped });
+  check("stopped: shown, says so, Undo, no Stop", [s.visible, s.text, s.undo, s.resume, s.canStop], [true, "Stopped", true, "main", false]);
+  check("stopped: for 5 s", [STOPPED_MS, s.until], [5_000, NOW - 1_000 + 5_000]);
+  check("just inside 5 s: still there", pill([main()], { stopped, now: NOW + 3_999 }).undo, true);
+  check("after 5 s: gone", brief(pill([main()], { stopped, now: NOW + 4_000 })), [false, "", 0, 0, false]);
+  check("working again (a new turn): no Undo", [pill([main("working")], { stopped }).undo, pill([main()], { busy: { main: true }, stopped }).undo], [false, false]);
+  check("a helper stopped (from its chat): nothing here", pill([main(), agent("a")], { stopped: { threadId: "a", at: NOW - 1_000 } }).visible, false);
+  check("what a screen reader hears", s.said, "Hope: Stopped.");
+  check("Undo can't answer a card either", Object.keys(s).some((k) => /allow|approve|respond|answer/i.test(k)), false);
+  // Undo: the chat is told to carry on, as a message of the user's (the turn isn't sent again: a step
+  // that already ran, a sent email, would run twice).
+  const calls: any[] = [];
+  await resumeTurn((m: string, p: any) => (calls.push([m, p]), Promise.resolve({})), "main");
+  check("Undo: one message to that chat, to carry on", calls, [["threads.send", { id: "main", text: RESUME_TEXT }]]);
+  check("…in plain words, which aren't a yes or a no", RESUME_TEXT, "Continue where you left off.");
+}
 
 // Settings: on unless switched off; the old edge choices count as on.
 check("the setting: unset, right, left are on; off is off", [pillOn(undefined), pillOn(null), pillOn("right"), pillOn("left"), pillOn("on"), pillOn("off")], [true, true, true, true, true, false]);

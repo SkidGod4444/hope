@@ -110,8 +110,10 @@ interface Window {
       mouse: (on: boolean) => void;
       /** Opens a chat in Agents (null: the list). */
       open: (id: string | null) => void;
-      /** Hope stops: his turn, listening, reading aloud. */
+      /** Hope stops: his turn, listening, reading aloud, and any step counting down. */
       stop: () => void;
+      /** Undo after a stop ("Stopped · Undo"): that chat carries on. */
+      resume?: (id: string) => void;
     };
   };
 }

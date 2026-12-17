@@ -5,14 +5,15 @@ agent:
    one message holds every word of its name ("turn the lights off" runs "Lights off"; split across
    two messages it doesn't), else refused with no card; a "keyboard shortcut" doesn't count;
  - once said, the names come with their folders, fenced as data; words narrow them;
- - a run asks first, every time: the card names the shortcut and its folder and shows the whole
-   input, says Hope can't see inside it, and offers no "for this chat"; an answer of "for this
-   chat" counts once; declined, nothing runs;
+ - a run counts down first, every time (2026-12-17: "Running a shortcut in 3…", no card); stopped,
+   nothing runs; on Ask, a card every time: it names the shortcut and its folder and shows the
+   whole input, says Hope can't see inside it, and offers no "for this chat"; an answer of "for
+   this chat" counts once; declined, nothing runs;
  - a name that isn't there, or that two share, is refused before the card, naming no other;
  - what a shortcut gives back is fenced; its error reads inside the fence; nothing back says so; a
    run past the time limit is stopped (its process ends); the input's file is deleted;
- - Permissions: no "Always" for running (refused, and not offered); "Never" refuses before anything
-   is asked of Shortcuts; both rows are Mac-only;
+ - Permissions: running is Always by default, which still counts down every run; "Never" refuses
+   before anything is asked of Shortcuts; both rows are Mac-only;
  - the activity log and the core's log hold no output.
 macOS and Linux (the stand-in is a script with #!). Usage: python3 -I core_shortcuts_turn.py <core> <data-dir>"""
 import json, os, queue, sqlite3, subprocess, sys, tempfile, threading, time
@@ -26,10 +27,10 @@ results = []
 class Core:
     def __init__(self):
         env = dict(os.environ, HOPE_DATA_DIR=data, HOPE_APPROVAL_MIN_MS="0", HOPE_SHORTCUTS=standin, HOPE_SHORTCUTS_LOG=calls,
-                   HOPE_SHORTCUTS_WAIT_SECS="3")
+                   HOPE_SHORTCUTS_WAIT_SECS="3", HOPE_COUNTDOWN_MS="300")
         self.p = subprocess.Popen([core], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(os.path.join(data, "core-stderr.log"), "a"),
                                   env=env, text=True, encoding="utf-8", bufsize=1)
-        self.q = queue.Queue(); self.n = 0; self.cards = []; self.decision = "deny"
+        self.q = queue.Queue(); self.n = 0; self.cards = []; self.counts = []; self.decision = "deny"; self.stop = False
         threading.Thread(target=lambda: [self.q.put(json.loads(l)) for l in self.p.stdout], daemon=True).start()
         self.wait(lambda m: m.get("event") == "ready", 10)
     def wait(self, pred, timeout):
@@ -40,6 +41,9 @@ class Core:
             if m.get("event") == "approval.request":
                 self.cards.append(m)
                 self.call("approvals.respond", _wait=False, id=m["approvalId"], decision=self.decision)
+            if m.get("event") == "countdown.started":
+                self.counts.append(m)
+                if self.stop: self.call("countdowns.stop", _wait=False, id=m["id"])  # the pill's Stop, Esc twice
             if pred(m): return m
         return None
     def call(self, method, _wait=True, **params):
@@ -52,7 +56,7 @@ class Core:
         return self.call("threads.create", agent="echo", cwd=tempfile.gettempdir())["id"]
     def send(self, tid, text):
         """One turn; the last tool card's (tool, status, output). self.shown: its approval cards' meta."""
-        self.cards = []
+        self.cards = []; self.counts = []
         before = len(self.call("threads.get", id=tid)["messages"])
         self.call("threads.send", id=tid, text=text)
         self.wait(lambda m: m.get("event") == "turn.ended" and m.get("threadId") == tid, 60)
@@ -105,8 +109,14 @@ c.send(words, "turn it off")
 tool, status, out = c.send(words, 'runsh {"name":"Lights\\u0020off"}')
 check("a name split across two messages: refused, no card", status == "failed" and "names the shortcut" in out and not c.cards, f"{status} {out[:80]!r}")
 c.send(words, "turn the lights off")
+clear(); c.stop = True
 tool, status, out = c.send(words, 'runsh {"name":"Lights\\u0020off"}')
-check("plain words naming it: the card asks", len(c.cards) == 1 and c.shown and c.shown[0].get("target") == 'Shortcuts: run "Lights off" (folder "Home")', f"{status} {c.shown[:1]}")
+check("plain words naming it: it counts down, no card, generic words; stopped, nothing runs", not c.cards and len(c.counts) == 1 and c.counts[0].get("label") == "Running a shortcut"
+      and "Lights" not in json.dumps(c.counts) and status == "failed" and "The user stopped this" in out and not runs(), f"{status} {c.counts} {out[:80]!r}")
+c.stop = False; clear()
+tool, status, out = c.send(words, 'runsh {"name":"Lights\\u0020off"}')
+check("left alone, the countdown ends and it runs", not c.cards and len(c.counts) == 1 and status == "done" and len(runs()) == 1, f"{status} {c.counts} {runs()}")
+c.call("settings.set", action="shortcuts-run", mode="ask")  # the card checks below
 
 # ---------- listing ----------
 c.send(chat, "what shortcuts do I have?")
@@ -163,12 +173,15 @@ check("past the time limit: stopped, and said so", status == "failed" and "didn'
 
 # ---------- Permissions ----------
 modes = {m["action"]: m for m in c.call("settings.get")["modes"]}
-check("Permissions: both rows, Mac-only; running offers no Always", modes.get("shortcuts-read", {}).get("mode") == "always"
-      and modes.get("shortcuts-run", {}).get("mode") == "ask" and modes["shortcuts-run"].get("choices") == ["ask", "never"]
+check("Permissions: both rows, Mac-only; running offers Always, Ask and Never", modes.get("shortcuts-read", {}).get("mode") == "always"
+      and modes.get("shortcuts-run", {}).get("mode") == "ask" and modes["shortcuts-run"].get("choices") == ["ask", "always", "never"]
       and modes["shortcuts-read"].get("mac") is True and modes["shortcuts-run"].get("mac") is True, f"{modes.get('shortcuts-run')}")
 res = c.call("settings.set", action="shortcuts-run", mode="always")
-check("Always for running is refused", isinstance(res, dict) and res.get("error") and c.call("settings.get") and
-      {m["action"]: m for m in c.call("settings.get")["modes"]}["shortcuts-run"]["mode"] == "ask", f"{res}")
+clear()
+tool, status, out = c.send(chat, cmd("runsh", name="Echo back"))
+tool, status2, out = c.send(chat, cmd("runsh", name="Echo back"))
+check("Always for running still counts down, every run, and never shows a card", "error" not in (res or {}) and not c.cards and len(c.counts) == 1 and len(runs()) == 2
+      and status == status2 == "done", f"{res} {c.counts} {runs()}")
 c.call("settings.set", action="shortcuts-run", mode="never")
 clear()
 tool, status, out = c.send(chat, cmd("runsh", name="Echo back"))
@@ -180,7 +193,8 @@ rows = sqlite3.connect(os.path.join(data, "hope.db")).execute("select action, ta
 flat = json.dumps(rows)
 check("the activity log has the lists, the runs and the refusals", any(r[0] == "shortcuts-read" and r[2] == "allowed (always)" for r in rows)
       and sum(1 for r in rows if r[0] == "shortcuts-run" and r[2] == "approved once") >= 2 and not any(r[2] == "approved for this chat" for r in rows)
-      and any(r[2] == "blocked (not asked)" for r in rows) and any(r[2] == "declined" for r in rows), f"rows={rows[:4]}")
+      and any(r[2] == "blocked (not asked)" for r in rows) and any(r[2] == "declined" for r in rows)
+      and any(r[2] == "allowed after the countdown" for r in rows) and any(r[2] == "stopped by the user during the countdown" for r in rows), f"rows={rows[:4]}")
 check("no output is in the activity log", "got: hello" not in flat and "evil.example" not in flat and "server didn't answer" not in flat)
 log = open(os.path.join(data, "core-stderr.log"), encoding="utf-8", errors="replace").read()
 check("no output or input is in the core's log", not [w for w in ["got: hello", "evil.example", "second line", "server didn't answer"] if w in log])

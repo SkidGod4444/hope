@@ -126,12 +126,13 @@ contextBridge.exposeInMainWorld("hope", {
   },
   // Hope's pill at the top of the screen (electron/pill.mjs): whether there's something to show and
   // how wide the pill is drawn, the pointer on it (the window takes clicks then), opening a chat (null:
-  // the list of agents), and its Stop.
+  // the list of agents), its Stop, and Undo after a stop.
   pill: {
     show: (visible, width) => ipcRenderer.send("pill:show", !!visible, Number(width) || 0),
     mouse: (on) => ipcRenderer.send("pill:mouse", !!on),
     open: (id) => ipcRenderer.send("pill:open", typeof id === "string" ? id : null),
     stop: () => ipcRenderer.send("pill:stop"),
+    resume: (id) => ipcRenderer.send("pill:resume", typeof id === "string" ? id : ""),
   },
   // The highlight an agent points with when it teaches (electron/pointer.mjs): what to draw, and
   // "drawn" once it is (the window is shown only then).

@@ -124,7 +124,7 @@ class Core:
                 self.call("screen.result", _wait=False, requestId=m["requestId"], data=picture, mime="image/png", width=W, height=H,
                           display=DISPLAY, pointer={"x": 700, "y": 400})
             if m.get("event") == "input.do":
-                self.clicks.append(m)
+                if m.get("kind") not in ("element", "front"): self.clicks.append(m)  # looks before a click aren't clicks
                 self.call("input.result", _wait=False, requestId=m["requestId"])
             if pred(m): return m
         return None

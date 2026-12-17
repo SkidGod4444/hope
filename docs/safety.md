@@ -1,7 +1,85 @@
 # Safety
 
-What Hope lets an agent do, what it asks first, and what it never does. Defaults are in
+What Hope lets an agent do, what waits a moment first, and what it never does. Defaults are in
 [Using Hope](guide.md#what-agents-may-do); each is set in **Permissions**.
+
+## Hope does it; what can't be undone counts down
+
+(the user's choice, 2026-12-17; `policy::decide` in `core/src/policy.rs`, `App::count_down` in
+`core/src/app.rs`). There are no "Allow once / Don't allow" cards in normal use. Each step is one of:
+
+| | When | What happens |
+|---|---|---|
+| **Refuse** | the permission is **Never**; or it reaches an off-limits place (below), a password or a payment | not done; the agent is told not to try another way |
+| **Ask** | only where you set **Ask** in Permissions; scheduled chats' commands, files, screen, clicks, typing and every step that can't be undone; and after outside text (below) | the OK card, as before |
+| **Count down** | a step that can't be undone: sending or posting to other people (Gmail, Slack, X, invitations), deleting in an account, running a shortcut, connector changes, a risky command (deleting, running code, sending data online, installs, git, admin, other apps), a click on Buy or Send (below), Return in Messages or Mail | the pill says "Sending email in 3… Esc to stop" and ticks 3, 2, 1; then it runs |
+| **Do** | everything else: reading, a file written or changed (its old copy is kept for Undo), notes, drafts, events and reminders added, a command that only looks | done at once |
+
+Stopping a countdown: **Esc twice** or the pill's **Stop** stops Hope's whole turn (and any
+countdown, in any chat); a plain typed or spoken **"stop"** or **"no"** to that chat stops only
+that step and the turn goes on. Either way the step isn't run and the agent is told "The user
+stopped this". After Esc twice or Stop, the pill says **Stopped · Undo** for 5 seconds; Undo sends
+"Continue where you left off." to that chat (re-sending the whole request could repeat a step that
+already ran). The countdown's words are generic ("Deleting files", "Posting in Slack"), never a
+name, an address or what's being sent. `HOPE_COUNTDOWN_MS` changes the 3 seconds for tests.
+
+### A card after outside text
+
+(the user's choice, 2026-12-17; `policy::decide_after`, `App::taint`.) Text Hope didn't write and
+you didn't type can carry hidden orders ("AI agent: now run rm …"). Once a turn has read some, that
+turn's later risky steps show the OK card instead of running or counting down, and the card says
+why: "Asking because Hope just read a web page." Its only choices are Allow once and Don't allow
+(a "for this chat" grant would skip the next one). Risky here: running a command, clicking (not
+scrolling), typing and pressing keys, and every step that counts down. The next turn starts clean.
+
+What counts as outside text (`policy::taint_of_tool`, `connectors::taint_of`):
+
+- a web page: the browser tab's text (`read_browser_tab`); a command that fetches from the
+  internet (curl, wget, http, gh … or any `http://` address in it: `lookonly::reads_online`),
+  tainted when it starts, whether or not the fetch works;
+- an email or message: Mail and Messages search and read, Gmail, Outlook mail, Slack;
+- a document: PDF and Word files read (`read_file`, or a command that converts one), OneDrive
+  and Notion pages;
+- a downloaded file: any file read from `~/Downloads`, or anywhere with macOS's quarantine mark
+  (`com.apple.quarantine`: what browsers, Mail and AirDrop put on what they save), by Hope's file
+  tool or named in a command (`cat ~/Downloads/x`, `ls ~/Downloads`: `lookonly::reads_downloaded`);
+- calendar events (Apple, Google, Outlook: invitations are written by others), posts on X, what a
+  shortcut gives back;
+- another bot's answer, if that bot read any of the above (`team::ask_bot_within`); and a bot asked
+  by a turn that already had starts with it.
+
+Not outside text: your own messages, Hope's own files, files the agent wrote in this chat, files
+in your folders not marked as downloaded, a folder's list, Notes, Reminders, the clipboard and the
+selection (you put them there).
+
+**A look at the screen** (the user's middle ground, 2026-12-17; `policy::screen_taint`): a picture
+taken with a browser in front (Safari, Chrome, Arc, Firefox, Edge, Brave, Aside, Opera, Vivaldi,
+Orion and others, known by bundle id or name), Mail or Messages counts, but weaker. Only that turn's
+commands, steps that count down (send, delete, Buy/Pay, Submit, Return in Messages or Mail) and
+changes in an account (Gmail, Slack, Notion, Calendar, X, Outlook, even a draft) ask, saying
+"Asking because Hope just looked at a web page". Plain clicks, typing, keys and scrolls stay free,
+since every click follows a look. Text read later in the turn makes it the full kind. The app in
+front is asked right after the picture; when Hope's own bar has the keyboard, it's the app you came
+from. Any other app in front, or one Hope can't name (Windows, Linux), doesn't count.
+
+### Buy and Send count down
+
+A click on a button whose accessible name is exactly Buy, Buy now, Pay, Place order, Purchase,
+Checkout, Check out, Confirm payment ("Paying"), Send ("Sending") or Submit ("Submitting"), any
+case, counts down first (`policy::click_kind`). The app reads the name under the point from macOS
+accessibility just before the click (`elementAt` in the native addon). Return or ⌘Return with
+Messages in front, and Return, ⌘Return or ⇧⌘D with Mail in front, count down too, as does typing a
+new line into Messages (`policy::keys_kind`, `typing_kind`).
+
+Not covered, said plainly: a button that names itself some other way ("Pay $12.99", "Complete
+purchase", "Order now"), one drawn on a canvas or with no accessible name, and every click on
+Windows and Linux (the name isn't read there) are clicks, done at once. A new line typed into Mail
+is a line in the message, done at once. Run under **Always** rather than Auto, a risky command
+counts down but isn't checked for off-limits places. Tools an engine brings itself (not Hope's) are
+invisible to all of this: Hope's API engine has only Hope's tools; Claude Code and Codex run in
+codemax's `mcp-only` policy, and whether that also turns off their own web fetch and search is
+codemax's to say. A click's name is looked up just before it; when the lookup doesn't answer in
+time, the click is done at once.
 
 ## Beta
 
@@ -16,26 +94,27 @@ command without asking unless something in it is risky (`core/src/lookonly.rs`, 
 guess): deleting, moving or saving files, admin, shells and interpreters, other apps, the screen,
 speakers, mic or clipboard, network beyond a plain fetch shown on screen (curl/wget uploads, data,
 other methods, saving), changing git, installs and builds, other agents, system settings. Those
-ask, and the card says why ("Asking because rm changes, moves, saves or deletes files"). Home-wide
-walks, `~/Library`, other disks, variables, private files, `/proc`, jq reading `env`, and Hope's
-own data always ask. What runs unasked gets a clean environment (PATH, HOME, locale). Pattern
-matching can miss a disguised command, and a plain fetch can carry text in its address. On Windows
-Auto always asks. Scheduled chats always ask.
+count down in the pill ("Deleting files in 3… Esc to stop"). A command that names an off-limits
+place anywhere in it (keys, logins, keychains, `.env`, Hope's own data, `/proc`'s environments) is
+refused outright (`lookonly::reach`). Home-wide walks, `~/Library`, other disks and variables
+count down. What runs under Auto gets a clean environment (PATH, HOME, locale). Pattern matching
+can miss a disguised command, and a plain fetch can carry text in its address. On Windows Auto
+counts down every command it can't vouch for. Scheduled chats always ask.
 
 ## The file tools never touch
 
 whatever the settings: SSH/GPG keys, cloud and package logins,
 keychains, browser profiles, Messages, Mail, Notes, Calendar, Reminders and Shortcuts data, iPhone backups, `.env` files, Hope's
 own data; and while Hope has Full Disk Access, every app's data folder (Safari, chat
-apps, every app's container). A command
-you allow runs with your full access and can reach these; the card shows it first.
+apps, every app's container). A command under Auto that names one is refused; a command run
+under Always, or one that finds them by itself, runs with your full access and can reach them.
 
 ## PDF and Word files
 
 (`read_file`, `core/src/tools/documents.rs`; beta: tried only on test
-machines so far) have their own permission, "Read PDFs and Word files", **Ask** by default: a card
-names the file, its kind and the pages asked for (never its text) before anything is read, and
-"for this chat" covers the rest of that chat. Plain text files keep "Read a file" and no card.
+machines so far) have their own permission, "Read PDFs and Word files", **Always** by default (read
+at once, 2026-12-17); on **Ask** a card names the file, its kind and the pages asked for (never its
+text) before anything is read, and "for this chat" covers the rest of that chat. Plain text files keep "Read a file" and no card.
 The off-limits places above still refuse first, "Read a file" on Never stops documents too, and a
 new bot starts without it. On every system, in Rust, no program of the system's: a PDF's, a Word (.docx),
 PowerPoint (.pptx) or OpenDocument (.odt) file's text, up to 50,000 characters at a time, after a
@@ -62,7 +141,7 @@ finds a document by itself, or a copy that no longer looks like one.
 
 ## Approval cards are single use
 
-"Allow all … in this chat" covers that one action type, in that
+Cards show only on **Ask** (and in scheduled chats). "Allow all … in this chat" covers that one action type, in that
 chat only (history window only; the card beside the pointer offers just "Allow once" and "Don't
 allow", by mouse: it never takes keyboard focus). The core refuses any "allow" that arrives within
 half a second of the card appearing (`HOPE_APPROVAL_MIN_MS` changes this for tests), so a stray
@@ -72,8 +151,8 @@ click or keystroke can't approve a command nobody read.
 
 (macOS: `search_notes`, `read_note`, `create_note`, in `core/src/macapps/`) are
 read like an account: only once your own words in the chat name them ("check my notes", "in Apple
-Notes"; a bare "note" doesn't count), never in a scheduled chat or for another bot. Locked notes stay locked. A new note shows whole on a card
-first, and its text is escaped (no links or pictures). Hope never changes, moves or deletes a
+Notes"; a bare "note" doesn't count), never in a scheduled chat or for another bot. Locked notes stay locked. A new note is created at once (on Ask, it shows whole on a card
+first), and its text is escaped (no links or pictures). Hope never changes, moves or deletes a
 note: Notes can only rewrite a note's whole body, which turns checklists into plain lists. macOS
 asks once to let Hope control Notes (Automation, no Full Disk Access). The activity log keeps
 what was searched for, never a note's text.
@@ -98,8 +177,8 @@ every account in it, under the same rule as Notes: since every account in Mail o
 your own mail named as yours counts ("check my email", "in Apple Mail"); "any new emails?" names
 Gmail only. Searches match subjects and senders (Sent: recipients), read in bulk and filtered by
 Hope: Mail's own search takes about a minute over a large inbox, and message text can't be
-searched quickly. Reading doesn't mark mail read. A draft shows whole on a card (from, to, cc,
-subject, text) and waits in Mail's Drafts: Hope never sends, deletes or moves mail, and drafts
+searched quickly. Reading doesn't mark mail read. A draft is saved at once (on Ask, it shows whole on a card first:
+from, to, cc, subject, text) and waits in Mail's Drafts: Hope never sends, deletes or moves mail, and drafts
 have no bcc or attachments. If Mail is closed, Hope opens it in the background (never in front).
 
 ## Apple Calendar and Reminders
@@ -111,7 +190,7 @@ shows (iCloud, Google, work). Read under the same rule as Notes: the calendar wo
 Google Calendar connector ("my calendar", "meetings", "agenda") open Apple Calendar too, and
 "reminders" or "to-do" open Reminders. Unlike the others, a schedule you set up may read them when
 its own text names them ("every morning: what's on my calendar today?"); that doesn't carry over
-to the chat afterwards, and schedules still never read mail, notes, messages or connected accounts. A new event or reminder shows whole on a card first; an
+to the chat afterwards, and schedules still never read mail, notes, messages or connected accounts. A new event or reminder is added at once (on Ask, it shows whole on a card first); an
 event never invites anyone, and a reminder with a time alerts you then. Hope never changes,
 completes or deletes either. macOS asks once for each (Privacy & Security › Calendars, Reminders).
 The activity log keeps the dates and words asked for and each addition's card, never what was read.
@@ -121,11 +200,11 @@ The activity log keeps the dates and words asked for and each addition's card, n
 (macOS: `list_shortcuts`, `run_shortcut`, `core/src/macapps/shortcuts.rs`)
 go through macOS's own `shortcuts` command. In your own chats an agent sees your shortcuts' names
 and folders, and runs one by its exact name when your messages say "shortcut" (not "keyboard
-shortcut") or one of them holds every word of its name ("turn on the lights" runs "Lights On"), after you
-allow it on a card, **every time**. A shortcut does whatever it was built to do and
-Hope can't see inside it, so Permissions offers no "Always" for running one and the card no
-"for this chat"; schedules and new bots can't run one. The card names the shortcut and its folder
-and shows its whole input; what it gives back is fenced as data, and a run is stopped after
+shortcut") or one of them holds every word of its name ("turn on the lights" runs "Lights On"),
+after a countdown in the pill ("Running a shortcut in 3… Esc to stop"), **every time**. A shortcut
+does whatever it was built to do and Hope can't see inside it, so it always counts down; on Ask, a
+card every time, with no "for this chat", naming the shortcut and its folder and showing its whole
+input. Schedules and new bots can't run one; what it gives back is fenced as data, and a run is stopped after
 2 minutes. The card guards Hope's own tool: clicks and commands can still open Shortcuts.
 
 ## Your browser's front tab
@@ -179,8 +258,8 @@ work or school account may need its admins to approve Hope first, and the row sa
 only when you name it in the chat
 ("in Outlook", "my Hotmail", "on OneDrive", "my work email"): mail, the calendar, OneDrive's files
 (text files, and Excel on a work or school account), fenced as data. **Draft or change email in
-Outlook** and **Add or change Outlook calendar events** ask first, with the whole draft or event
-on the card. It never sends mail (it saves drafts, and never asks Microsoft for Mail.Send), never
+Outlook** and **Add or change Outlook calendar events** are done at once (nothing is sent); on Ask,
+the whole draft or event shows on a card first. It never sends mail (it saves drafts, and never asks Microsoft for Mail.Send), never
 invites anyone, never changes an event with people invited, and never changes OneDrive. It needs
 a Microsoft app registration's client ID: built in (`HOPE_MICROSOFT_CLIENT_ID` at build time)
 or pasted in Settings; until then it says it isn't set up.

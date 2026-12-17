@@ -27,7 +27,10 @@ const PROTECTED = [
 export function Permissions() {
   const modes = useStore((s) => s.modes);
   return (
-    <PageShell title="Permissions" intro="What agents can do on this computer and in your accounts. Applies to every chat.">
+    <PageShell
+      title="Permissions"
+      intro="What agents can do on this computer and in your accounts. Applies to every chat. Hope just does it; a step that can't be undone (sending, posting, deleting) waits 3 seconds in the pill at the top of the screen first, so you can stop it. Ask brings back the OK card."
+    >
       <div data-permission-rows className="mt-6 divide-y divide-line rounded-2xl border border-line">
         {modes.filter((r) => !isConnectorAction(r.action) && (!r.mac || window.hope.platform === "darwin")).map((r) => (
           <div key={r.action} className="px-4 py-3.5">
@@ -46,15 +49,17 @@ export function Permissions() {
           {r.beta && <p className="mt-1 text-[12px] text-muted">{BETA_NOTE}</p>}
           {r.mode === "auto" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              Risky commands ask first: deleting or saving files, running code, admin, other apps, sending data online, git changes, installs. Scheduled chats always ask.
+              Commands that only look run at once. Risky ones (deleting or saving files, running code, admin, other apps, sending data online, git changes, installs) wait 3 seconds in the pill first; ones that reach the off-limits places below are refused. Scheduled chats always ask.
             </p>
           )}
-          {r.mode === "always" && (r.action === "run-command" || r.action === "write-file") && (
+          {r.mode === "always" && r.action === "run-command" && (
             <p data-always-warning className="mt-1.5 text-[13px] text-ink">
-              {r.action === "run-command"
-                ? "Every command runs without asking, including risky ones (deleting, installing, sending data online)."
-                : "Files are created and changed without asking (never the off-limits ones below)."}{" "}
-              Scheduled chats still ask.
+              Every command runs without asking, including risky ones (deleting, installing, sending data online), after 3 seconds in the pill. Scheduled chats still ask.
+            </p>
+          )}
+          {r.mode === "always" && r.action === "write-file" && (
+            <p className="mt-1.5 text-[13px] text-muted">
+              Files are created and changed at once, never the off-limits ones below. A changed file's old copy is kept, so Undo in the chat puts it back. Scheduled chats still ask.
             </p>
           )}
           {r.action === "click" && r.mode !== "never" && (
@@ -73,7 +78,7 @@ export function Permissions() {
             </p>
           )}
           {r.action === "notes-write" && r.mode !== "never" && (
-            <p className="mt-1.5 text-[13px] text-muted">New notes only, shown in full before they're created. Never changes, moves or deletes a note.</p>
+            <p className="mt-1.5 text-[13px] text-muted">New notes only (on Ask, shown in full first). Never changes, moves or deletes a note.</p>
           )}
           {r.action === "mail-read" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
@@ -94,7 +99,7 @@ export function Permissions() {
             </p>
           )}
           {r.action === "apple-calendar-write" && r.mode !== "never" && (
-            <p className="mt-1.5 text-[13px] text-muted">New events only, shown in full first. Never invites anyone, and never changes or deletes an event.</p>
+            <p className="mt-1.5 text-[13px] text-muted">New events only (on Ask, shown in full first). Never invites anyone, and never changes or deletes an event.</p>
           )}
           {r.action === "reminders-read" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
@@ -102,7 +107,7 @@ export function Permissions() {
             </p>
           )}
           {r.action === "reminders-write" && r.mode !== "never" && (
-            <p className="mt-1.5 text-[13px] text-muted">New reminders only, shown first. Never changes, completes or deletes a reminder.</p>
+            <p className="mt-1.5 text-[13px] text-muted">New reminders only (on Ask, shown first). Never changes, completes or deletes a reminder.</p>
           )}
           {r.action === "shortcuts-read" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
@@ -111,7 +116,7 @@ export function Permissions() {
           )}
           {r.action === "shortcuts-run" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              One shortcut at a time, when your message says "shortcut" or its full name. Asks every time, because Hope can't see what a shortcut does. Schedules can't run one. Clicks and commands can still open Shortcuts.
+              One shortcut at a time, when your message says "shortcut" or its full name. Waits 3 seconds in the pill every time (on Ask, a card every time), because Hope can't see what a shortcut does. Schedules can't run one. Clicks and commands can still open Shortcuts.
             </p>
           )}
           {r.action === "browser-read" && r.mode !== "never" && (
@@ -136,11 +141,11 @@ export function Permissions() {
           )}
           {r.action === "documents-read" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              Text from PDF, Word, PowerPoint and OpenDocument files, sent to the agent. Scanned PDFs have no text to read. Commands that read a document ask the same way. Never the off-limits places below, and never while "Read a file" is off.
+              Text from PDF, Word, PowerPoint and OpenDocument files, sent to the agent. Scanned PDFs have no text to read. On Ask, a card names the file first, and commands that read a document ask the same way. Never the off-limits places below, and never while "Read a file" is off.
             </p>
           )}
           {r.action === "mail-draft" && r.mode !== "never" && (
-            <p className="mt-1.5 text-[13px] text-muted">Drafts only, shown in full first, then left in Mail's Drafts. Never sends, deletes or moves mail.</p>
+            <p className="mt-1.5 text-[13px] text-muted">Drafts only (on Ask, shown in full first), left in Mail's Drafts. Never sends, deletes or moves mail.</p>
           )}
           {r.action === "look-screen" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">

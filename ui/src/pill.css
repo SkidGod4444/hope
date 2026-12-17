@@ -78,6 +78,13 @@ html.pill[data-material="glass"] .dm-pill { background: none; box-shadow: none; 
   background: var(--pill-ink); color: var(--pill-wash); transition: transform 0.12s ease, opacity 0.12s ease;
 }
 .dm-pill-stop:hover { opacity: 0.86; }
+/* Undo after a stop ("Stopped · Undo"): a word in the pill's own ink, after a hairline as a count is. */
+.dm-pill-undo {
+  flex: none; height: 28px; margin-right: 4px; padding: 0 10px 0 10px; border: 0; border-left: 1px solid color-mix(in srgb, var(--pill-ink) 24%, transparent);
+  border-radius: 0 9999px 9999px 0; background: none; color: inherit; font: inherit; font-weight: 600; letter-spacing: inherit;
+}
+.dm-pill-undo:hover { text-decoration: underline; text-underline-offset: 2px; }
+.dm-pill-undo:focus-visible { outline: 2px solid var(--pill-ink); outline-offset: -2px; }
 .dm-pill-stop:active { transform: scale(0.94); }
 .dm-pill-main:focus-visible, .dm-pill-stop:focus-visible { outline: 2px solid var(--pill-ink); outline-offset: -2px; }
 

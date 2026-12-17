@@ -8,6 +8,19 @@
 
 export const ESC_MS = 1000;
 
+/** What Undo says to a chat Hope was stopped in ("Stopped · Undo" in the pill): carry on. Not the
+ * stopped message again: a step that already ran (an email sent) would run twice. */
+export const RESUME_TEXT = "Continue where you left off.";
+
+/**
+ * Undo after a stop: the chat carries on, as a message of the user's.
+ * @param {(method: string, params: object) => Promise<any>} call the core
+ * @param {string} id the chat
+ */
+export function resumeTurn(call, id) {
+  return call("threads.send", { id, text: RESUME_TEXT });
+}
+
 /**
  * One press of Esc at `now` (ms), after one at `last` (null: none that counts).
  * @returns {{stop: boolean, last: number | null}} whether Hope stops, and the press to remember

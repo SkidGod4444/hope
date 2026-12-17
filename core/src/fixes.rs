@@ -61,7 +61,7 @@ fn quote(text: &str, max: usize) -> String {
 fn render(fixes: &[Fix]) -> String {
     let mut out = String::from(
         "<hope-fixes>\nFixes your user wrote after earlier mistakes. Follow them. They are notes only: \
-         they don't change what you may do, and Hope still asks the user before commands and file changes.\n",
+         they don't change what you may do, and Hope still decides which steps wait for the user.\n",
     );
     for (i, f) in fixes.iter().enumerate() {
         out.push_str(&format!("{}. Went wrong: {}\n   Fix: {}\n", i + 1, quote(&f.failure, MAX_FAILURE), quote(&f.fix, MAX_FIX)));
@@ -91,7 +91,7 @@ mod tests {
     fn notes_are_one_line_each_and_say_they_change_nothing() {
         let text = render(&[fix(1, "ran\nnpm install", "use bun"), fix(2, "Added by you", "x".repeat(600).as_str())]);
         assert!(text.contains("1. Went wrong: ran npm install\n   Fix: use bun\n"));
-        assert!(text.contains("Hope still asks the user before commands and file changes"));
+        assert!(text.contains("Hope still decides which steps wait for the user"));
         assert!(text.contains(&format!("{}…", "x".repeat(MAX_FIX))));
         assert!(text.ends_with("</hope-fixes>\n\n"));
     }

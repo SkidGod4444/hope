@@ -3,6 +3,7 @@
 // asks every time). Nothing is allowed: the card is only drawn.
 (async () => {
   const dm = window.__dm;
+  await window.hope.call("settings.set", { action: "shortcuts-run", mode: "ask" }); // a run counts down instead unless it is on Ask (2026-12-17)
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const waitFor = async (pred, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (pred()) return true; await sleep(100); } return false; };
   // (Not "run …": the test agent runs that as a command.)

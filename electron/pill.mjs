@@ -37,6 +37,7 @@ import { placePill, pillAt } from "./pill-place.mjs";
  * @param {(...a: any[]) => void} o.log
  * @param {(id: string | null) => void} o.open opens a chat in Agents (null: the list)
  * @param {() => void} o.stop the pill's Stop: Hope stops (his turn, listening, reading aloud)
+ * @param {(id: string) => void} [o.resume] the pill's Undo after a stop: that chat carries on
  * @param {(material: string) => object} o.look what the page is told of its look: "glass" under it, or
  *   "" (then a small card over other apps: drawn as glass on a Mac, plain elsewhere)
  * @param {(w: Electron.BrowserWindow) => string} [o.glass] puts Apple's Liquid Glass under the page
@@ -45,9 +46,10 @@ import { placePill, pillAt } from "./pill-place.mjs";
  * @param {number} [o.hideMs] after hiding for a picture, a moment for the screen to lose it
  * @param {number} [o.pollMs] Linux (X11): how often the pointer is looked for over the pill
  */
-export function createPill({ BrowserWindow, screen, ipcMain, pageUrl, webPreferences, harden, passClicks, platform, wayland, snapshot, log, open, stop, look, glass, shadow = false, hideMs = 90, pollMs = 120 }) {
+export function createPill({ BrowserWindow, screen, ipcMain, pageUrl, webPreferences, harden, passClicks, platform, wayland, snapshot, log, open, stop, resume, look, glass, shadow = false, hideMs = 90, pollMs = 120 }) {
   let win = null;
   let on = false; // Settings › Look
+  let counts = 0; // steps counting down: shown for them even when Settings › Look says off
   let has = false; // the page has something to show
   let width = 0; // the pill as drawn (the window is wider, or on glass exactly this)
   let material = ""; // "glass": Apple's glass is under the page, and the window is the pill
@@ -118,7 +120,7 @@ export function createPill({ BrowserWindow, screen, ipcMain, pageUrl, webPrefere
   /** Shown while it's on, the page has something to show and no picture is being taken. */
   function sync() {
     if (!win || win.isDestroyed()) return;
-    const wanted = on && has;
+    const wanted = (on || counts > 0) && has;
     // Where it appears is where it stays: it never hops to another screen while it's shown.
     if (!wanted) area = null;
     else if (!area) area = pointerArea();
@@ -170,8 +172,12 @@ export function createPill({ BrowserWindow, screen, ipcMain, pageUrl, webPrefere
   });
 
   ipcMain.on("pill:stop", (e) => {
-    if (!mine(e) || !on || !has) return;
+    if (!mine(e) || !(on || counts > 0) || !has) return;
     stop();
+  });
+  ipcMain.on("pill:resume", (e, id) => {
+    if (!mine(e) || !on || !has || typeof id !== "string" || !id) return;
+    resume?.(id);
   });
 
   return {
@@ -182,6 +188,14 @@ export function createPill({ BrowserWindow, screen, ipcMain, pageUrl, webPrefere
       on = next;
       log(`pill: ${on ? "on" : "off"}`);
       if (on) ensure();
+      sync();
+    },
+    /** A step that can't be undone started (true) or ended (false) counting down: the pill shows for
+     * it even when Settings › Look has it off (never on Wayland), so nothing runs unseen. */
+    counting(started) {
+      if (wayland) return;
+      counts = Math.max(0, counts + (started ? 1 : -1));
+      if (counts > 0) ensure();
       sync();
     },
     /** Hope is using the mouse for an agent (`using`), or done: click-through meanwhile. */

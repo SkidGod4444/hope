@@ -1,3 +1,4 @@
+import type { Countdown, Stopped } from "./pill-state";
 import { useSyncExternalStore } from "react";
 import { botOf, loadBots } from "./bots";
 import { keptLooks } from "./mascot/saved";
@@ -92,6 +93,10 @@ type State = {
   messages: Record<string, Message[]>;
   busy: Record<string, boolean>;
   waiting: Record<string, number>;
+  /** Steps counting down before they run, by chat (the pill shows them; core: App::count_down). */
+  countdowns: Record<string, Countdown>;
+  /** The last turn the user stopped (Esc twice, Stop): the pill's "Stopped · Undo". */
+  stopped: Stopped | null;
   activeId: string | null;
   view: View;
   agents: Agent[] | null;
@@ -116,6 +121,8 @@ let state: State = {
   messages: {},
   busy: {},
   waiting: {},
+  countdowns: {},
+  stopped: null,
   activeId: null,
   view: "new",
   agents: null,
@@ -258,10 +265,32 @@ function onEvent(m: any) {
     case "turn.started":
       // The caption keeps every turn from its start (so a fast reply can't arrive before it looks), if
       // its question didn't already start the list.
-      set((s) => ({ busy: { ...s.busy, [m.threadId]: true }, ...(trackTurns && !s.messages[m.threadId] ? { messages: { ...s.messages, [m.threadId]: [] } } : {}) }));
+      set((s) => ({
+        busy: { ...s.busy, [m.threadId]: true },
+        stopped: s.stopped?.threadId === m.threadId ? null : s.stopped,
+        ...(trackTurns && !s.messages[m.threadId] ? { messages: { ...s.messages, [m.threadId]: [] } } : {}),
+      }));
       break;
     case "turn.ended":
-      set((s) => ({ busy: { ...s.busy, [m.threadId]: false } }));
+      set((s) => {
+        const { [m.threadId]: _gone, ...countdowns } = s.countdowns;
+        return {
+          busy: { ...s.busy, [m.threadId]: false },
+          countdowns,
+          // Stopped by the user (Esc twice, Stop, the chat's Stop): "Stopped · Undo" in the pill.
+          stopped: m.status === "cancelled" ? { threadId: m.threadId, at: Date.now() } : s.stopped?.threadId === m.threadId ? null : s.stopped,
+        };
+      });
+      break;
+    case "countdown.started":
+      set((s) => ({ countdowns: { ...s.countdowns, [m.threadId]: { id: m.id, threadId: m.threadId, label: m.label, ms: m.ms ?? m.seconds * 1000, at: Date.now() } } }));
+      break;
+    case "countdown.ended":
+      set((s) => {
+        if (s.countdowns[m.threadId]?.id !== m.id) return {};
+        const { [m.threadId]: _gone, ...countdowns } = s.countdowns;
+        return { countdowns };
+      });
       break;
     case "voice.state":
       set((s) => ({ voice: { ...s.voice, ...m, level: m.state === "listening" ? s.voice.level : 0 } }));

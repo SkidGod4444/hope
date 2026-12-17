@@ -27,7 +27,7 @@ import { appMenuTemplate } from "./app-menu.mjs";
 import { passClicks, watchScales } from "./click-through.mjs";
 import { createPointer } from "./pointer.mjs";
 import { createPill } from "./pill.mjs";
-import { createEscStop } from "./esc-stop.mjs";
+import { createEscStop, resumeTurn } from "./esc-stop.mjs";
 import { forCore as clipboardForCoreAnswer, waylandKind } from "./clipboard.mjs";
 import { OLD_APP_MESSAGE, oldAppRunning, refuseOldSettings } from "./old-app.mjs";
 import { barWindowOptions, keepOpen, reopen } from "./bar-window.mjs";
@@ -2107,6 +2107,11 @@ const pill = createPill({
   BrowserWindow, screen, ipcMain, pageUrl, webPreferences, harden, passClicks, platform: process.platform, wayland, snapshot: !!snapshot, log,
   open: (id) => openMain(id ? `thread:${id}` : "chat"),
   stop: () => stopHope("the pill's Stop"),
+  // Undo after a stop ("Stopped · Undo"): the chat carries on where it was stopped.
+  resume: (id) => {
+    log("stop: undone (the chat carries on)");
+    resumeTurn(call, id).catch((e) => log(`stop: couldn't carry on (${e.message})`));
+  },
   // Real Liquid Glass under it, as the bar has, a capsule (40 px tall); left clear, not tinted toward
   // the page's colour as the bar's is: the page washes it in Hope's blue instead (ui/src/pill.css).
   glass: (w) => applyGlass(w, { name: "pill", style: GLASS_STYLE, radius: 20, tint: false }),
@@ -2273,13 +2278,15 @@ function stopAgents(why, { keepSession = false } = {}) {
   return call("agents.stopAll").catch(() => {});
 }
 
-/** Hope stops (the pill's Stop, Esc twice): the main agent's turn, listening, and reading aloud.
- * Your other agents carry on (the tray's Stop all stops everyone). A card that was waiting on that
- * turn is refused with it, never allowed. */
+/** Hope stops (the pill's Stop, Esc twice): the main agent's turn, listening, and reading aloud, and
+ * any step counting down in the pill, in any chat (it says "Esc to stop"): that step isn't run and
+ * its agent is told. Your other agents' turns carry on (the tray's Stop all stops everyone). A card
+ * that was waiting on that turn is refused with it, never allowed. */
 function stopHope(why) {
   log(`stop: ${why}`);
   if (voiceNow === "listening" || voiceNow === "transcribing") call("voice.cancel").catch(() => {});
   hushCaption();
+  if (counting.size) call("countdowns.stop", {}).catch(() => {});
   if (!busy.size) return;
   call("threads.main")
     .then((t) => (t?.id && busy.has(t.id) ? call("threads.cancel", { id: t.id }) : null))
@@ -2289,6 +2296,8 @@ function stopHope(why) {
  * in front: the core only looks at whether it's down (macOS), and only while Hope works, listens or
  * reads aloud. A global shortcut would swallow every Esc meanwhile, so there is none. */
 let voiceNow = "idle";
+/** Steps counting down in the pill, by id: their chats. */
+const counting = new Map();
 const escStop = createEscStop({
   arm: (on) => {
     log(`esc: ${on ? "looked for (twice in a second stops Hope)" : "not looked for"}`);
@@ -2319,13 +2328,28 @@ const input = createInput({
   needAccess,
   cancelled: (id) => inputCancelled.has(id),
   stub: () => process.env.HOPE_INPUT_STUB,
+  // The program a process runs (macOS), for the app in front by name: Return there may send.
+  appOfPid: (pid) =>
+    new Promise((resolve) =>
+      execFile("/bin/ps", ["-o", "comm=", "-p", String(Math.trunc(pid))], { timeout: 1000 }, (err, out) => resolve(err ? "" : String(out).trim())),
+    ),
+  // Its bundle id (a look at a browser, Mail or Messages: policy::screen_taint).
+  bundleOf: (dir) =>
+    new Promise((resolve) =>
+      execFile("/usr/bin/plutil", ["-extract", "CFBundleIdentifier", "raw", "-o", "-", path.join(dir, "Contents", "Info.plist")], { timeout: 1000 }, (err, out) =>
+        resolve(err ? "" : String(out).trim()),
+      ),
+    ),
+  hopePid: process.pid,
+  cameFrom: () => barCameFrom,
 });
 const nativePoint = (x, y) => input.nativePoint(x, y);
-const INPUTS = { click: input.clickAt, scroll: input.scrollAt, drag: input.dragFrom, type: input.typeText, keys: input.pressKeys };
+// "element" and "front" only look (before a click, before Return): the core counts down Buy, Send…
+const INPUTS = { click: input.clickAt, scroll: input.scrollAt, drag: input.dragFrom, type: input.typeText, keys: input.pressKeys, element: input.elementOf, front: input.frontApp };
 
 async function inputForCore(m) {
   try {
-    wl?.begin();
+    if (m.kind !== "element" && m.kind !== "front") wl?.begin(); // looking needs no remote-desktop session
     const run = INPUTS[m.kind];
     if (!run) throw new Error(`Hope can't do "${m.kind}".`);
     const nums = ["x", "y", "x1", "y1", "x2", "y2"].filter((k) => k in m);
@@ -2793,6 +2817,17 @@ function onCoreEvent(m) {
     case "key.esc": // Esc went down while it's looked for (never logged per press)
       escStop.pressed();
       return;
+    case "countdown.started": // a step that can't be undone waits in the pill (shown even if it's off)
+      if (typeof m.id === "string" && !counting.has(m.id)) {
+        counting.set(m.id, m.threadId);
+        pill.counting(true);
+      }
+      log("countdown: started");
+      break;
+    case "countdown.ended":
+      if (counting.delete(m.id)) pill.counting(false);
+      log(`countdown: ${m.status === "ran" ? "ran" : "stopped"}`);
+      break;
     case "turn.started":
       busy.add(m.threadId);
       escLook();
@@ -2808,6 +2843,7 @@ function onCoreEvent(m) {
       break;
     case "turn.ended":
       busy.delete(m.threadId);
+      for (const [id, t] of counting) if (t === m.threadId) counting.delete(id) && pill.counting(false);
       escLook();
       firstWords.delete(m.threadId);
       log(`turn ended (${m.status ?? "done"})`);

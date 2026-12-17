@@ -51,16 +51,17 @@ function rig({ wayland = false, platform = "darwin", snapshot = false, glass = "
   const passes = [];
   const opened = [];
   const stopped = [];
+  const resumed = [];
   const logged = [];
   const pill = createPill({
     BrowserWindow, screen, ipcMain, pageUrl: (h) => `page#${h}`, webPreferences: {}, harden() {},
     passClicks: (w, pass) => passes.push(pass), platform, wayland, snapshot, log: (l) => logged.push(l),
-    open: (id) => opened.push(id), stop: () => stopped.push("stop"), look: (material) => ({ material: material || "none", frost: "clear" }), glass: () => glass, shadow: platform === "darwin" && !snapshot, hideMs: 1, pollMs: 60_000,
+    open: (id) => opened.push(id), stop: () => stopped.push("stop"), resume: (id) => resumed.push(id), look: (material) => ({ material: material || "none", frost: "clear" }), glass: () => glass, shadow: platform === "darwin" && !snapshot, hideMs: 1, pollMs: 60_000,
   });
   const win = () => made.at(-1);
   const fromPage = (ch, ...a) => handlers.get(ch)({ sender: win().webContents }, ...a);
   const fromElsewhere = (ch, ...a) => handlers.get(ch)({ sender: {} }, ...a);
-  return { pill, win, made, passes, opened, stopped, logged, fromPage, fromElsewhere, wa, wa2, pointer, screenOn };
+  return { pill, win, made, passes, opened, stopped, resumed, logged, fromPage, fromElsewhere, wa, wa2, pointer, screenOn };
 }
 
 {
@@ -96,6 +97,16 @@ function rig({ wayland = false, platform = "darwin", snapshot = false, glass = "
   r.fromPage("pill:show", false, 0);
   r.fromPage("pill:stop");
   check("Stop from a pill that isn't showing: nothing (a late click)", r.stopped, ["stop"]);
+  r.fromPage("pill:show", true, 200);
+
+  // Undo after a stop (the pill's "Stopped · Undo"): that chat carries on; only its own page may ask.
+  r.fromElsewhere("pill:resume", "main");
+  r.fromPage("pill:resume", 42);
+  r.fromPage("pill:resume", "main");
+  check("Undo resumes that chat; only its own page's, with a chat's id", r.resumed, ["main"]);
+  r.fromPage("pill:show", false, 0);
+  r.fromPage("pill:resume", "main");
+  check("Undo from a pill that isn't showing: nothing (a late click)", r.resumed, ["main"]);
   r.fromPage("pill:show", true, 200);
 
   let during = null;
@@ -214,6 +225,30 @@ function rig({ wayland = false, platform = "darwin", snapshot = false, glass = "
   const w = r.pill.window();
   r.fromPage("pill:show", true, 200);
   check("a snapshot: the window is made and placed, never shown", [w === r.win(), w.isVisible(), w.bounds], [true, false, placePill(r.wa)]);
+}
+
+// Settings › Look off: a countdown still shows (a step that can't be undone must never run unseen).
+{
+  const r = rig();
+  r.pill.setOn(false);
+  check("off: no window", r.made.length, 0);
+  r.pill.counting(true);
+  check("a countdown while off: the window is made", r.made.length, 1);
+  r.win().loaded();
+  r.fromPage("pill:show", true, 240);
+  check("…and shown", r.win().isVisible(), true);
+  r.pill.counting(false);
+  check("the countdown over, still off: hidden", r.win().isVisible(), false);
+  r.pill.counting(true);
+  r.fromPage("pill:show", true, 240);
+  r.pill.counting(true);
+  r.pill.counting(false);
+  check("two countdowns at once: shown until both are over", r.win().isVisible(), true);
+  r.pill.counting(false);
+  check("…then hidden", r.win().isVisible(), false);
+  const w = rig({ wayland: true });
+  w.pill.counting(true);
+  check("Wayland: still no pill (a window can't place itself there)", w.made.length, 0);
 }
 
 console.log(failed ? `${failed} FAILED` : "ALL PASS");

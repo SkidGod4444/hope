@@ -624,6 +624,10 @@ async fn ask_bot_within(app: &Arc<App>, thread: &Thread, args: &Value, limit: Du
         },
     };
     let _ = app.db(|d| d.ledger_add(Some(&thread.id), "ask-bot", name, decision, &child.id));
+    // The teammate read outside text: its answer can carry it (policy::Taint).
+    if r.is_ok() && app.tainted(&child.id).is_some() {
+        app.taint(&thread.id, crate::policy::Taint::BotAnswer);
+    }
     r
 }
 

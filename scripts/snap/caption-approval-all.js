@@ -2,11 +2,12 @@
 // Show all line is gone. (Nothing is allowed here: the card is only drawn.)
 (async () => {
   const dm = window.__dm;
+  await window.hope.call("settings.set", { action: "run-command", mode: "ask" }); // cards show only on Ask (2026-12-17); Auto counts rm down
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const t = await window.hope.call("threads.create", { agent: "echo", cwd: "~" });
   dm.caption({ threadId: t.id, side: "below", align: "left", speak: false });
   const files = Array.from({ length: 40 }, (_, i) => `~/Documents/old-notes/draft-${2001 + i}-final-final.txt`).join(" ");
-  await dm.send(t.id, `run rm ${files}`, true); // Auto asks: rm is risky
+  await dm.send(t.id, `run rm ${files}`, true); // on Ask: a card
   const end = Date.now() + 10000;
   while (Date.now() < end && !(dm.get().waiting[t.id] > 0)) await sleep(100);
   await dm.typed(); // the cloud types its words out (ui/src/cloud.ts)

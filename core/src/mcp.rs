@@ -112,7 +112,7 @@ async fn one(app: &Arc<App>, thread_id: &str, m: Value) -> Option<Value> {
             "protocolVersion": params.get("protocolVersion").and_then(Value::as_str).unwrap_or("2025-06-18"),
             "capabilities": { "tools": {} },
             "serverInfo": { "name": "hope", "version": env!("CARGO_PKG_VERSION") },
-            "instructions": "Hope's tools act on the user's own computer. Some ask the user first; a declined action must not be retried.",
+            "instructions": "Hope's tools act on the user's own computer. A step that can't be undone waits a few seconds so the user can stop it, and some ask first; a stopped or declined action must not be retried.",
         }),
         "ping" => json!({}),
         "tools/list" => json!({ "tools": tools::list_for(app) }),

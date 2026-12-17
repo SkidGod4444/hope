@@ -12,10 +12,11 @@ import { Level } from "./ui";
  * something, and nothing when he isn't (electron/pill.mjs keeps the window, out of every picture of
  * the screen an agent takes). Blue Hope's face (the only colour), what he's doing ("Listening…", the
  * step he's on, "Needs your OK"), what your other agents have for you ("2 need you", "1 done"), and a
- * round Stop while he works or listens.
+ * round Stop while he works or listens. A step that can't be undone counts down here first
+ * ("Sending email in 3… Esc to stop"); after Esc twice or Stop it says "Stopped · Undo" for 5 s.
  *
- * It only reports. A card is answered on the card (in the cloud by the pointer, or in its chat):
- * nothing here can answer one. It shows states and counts, never a chat's name or anyone's words. A
+ * It only reports and stops. A card is answered on the card (in the cloud by the pointer, or in its
+ * chat): nothing here can answer one. It shows states and counts, never a chat's name or anyone's words. A
  * click opens the chat it's about, or the list of agents.
  */
 const bridge = window.hope.pill;
@@ -27,6 +28,8 @@ export function Pill() {
   const threads = useStore((s) => s.threads);
   const busy = useStore((s) => s.busy);
   const waiting = useStore((s) => s.waiting);
+  const countdowns = useStore((s) => s.countdowns);
+  const stopped = useStore((s) => s.stopped);
   const voice = useStore((s) => s.voice.state);
   const level = useStore((s) => s.voice.level);
   const mainId = useMemo(() => threads.find((t) => t.main)?.id ?? null, [threads]);
@@ -34,7 +37,7 @@ export function Pill() {
   const step = useMemo(() => stepOf(turn, window.hope.platform), [turn]);
   // The time is read each time something changes; `tick` is for when only the time does (a "done" going).
   const [tick, setTick] = useState(0);
-  const now = useMemo(() => pillOf(threads, busy, waiting, voice, Date.now(), step), [threads, busy, waiting, voice, step, tick]);
+  const now = useMemo(() => pillOf(threads, busy, waiting, voice, Date.now(), step, { countdowns, stopped }), [threads, busy, waiting, voice, step, countdowns, stopped, tick]);
   useEffect(() => {
     if (now.until === null) return;
     const t = window.setTimeout(() => setTick((n) => n + 1), Math.max(0, now.until - Date.now()) + 20);
@@ -93,6 +96,11 @@ export function Pill() {
             </span>
           ))}
         </button>
+        {p.undo && p.resume && (
+          <button className="dm-pill-undo" title="Undo: carry on where Hope stopped" aria-label="Undo the stop: Hope carries on" onClick={() => bridge?.resume?.(p.resume!)}>
+            Undo
+          </button>
+        )}
         {p.canStop && (
           <button className="dm-pill-stop" title="Stop" aria-label="Stop Hope" onClick={() => bridge?.stop()}>
             <Square size={10} fill="currentColor" strokeWidth={0} />

@@ -3,6 +3,7 @@
 // not cut to one line. The first card is declined; nothing is allowed.
 (async () => {
   const dm = window.__dm;
+  await window.hope.call("settings.set", { action: "notes-write", mode: "ask" }); // a new note is created at once unless it is on Ask (2026-12-17)
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const waitFor = async (pred, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (pred()) return true; await sleep(100); } return false; };
   const pending = (id) => (dm.get().messages[id] ?? []).find((m) => m.role === "approval" && m.meta.status === "pending");

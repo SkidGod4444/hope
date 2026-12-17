@@ -63,6 +63,8 @@ const SHOTS = [
   ["caption-approval-all", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-approval-all.js") }],
   ["caption-approval", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-approval.js") }],
   ["caption-approval-still", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-approval-still.js") }],
+  // After outside text (a fetched page), a risky step asks and says why (2026-12-17).
+  ["caption-approval-outside", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-approval-outside.js") }],
   // The answer card following a scripted pointer, then holding still while a card waits for an OK.
   ["caption-follow", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-follow.js"), HOPE_SNAPSHOT_FOLLOW: "1" }],
   ["caption-grab", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-grab.js"), HOPE_SNAPSHOT_FOLLOW: "grab" }],
@@ -119,7 +121,7 @@ const SHOTS = [
   // Hope's pill at the top of the screen: listening, at work on a step (Stop), waiting for your OK,
   // other agents' news ("2 need you", "1 done"), all of it at once, and nothing when idle. The last
   // two are the Mac's glass over a busy backdrop, bright and dark.
-  ...["pill-listening", "pill-working", "pill-needs-ok", "pill-others", "pill-mixed", "pill-idle"].map((n) => [n, "pill", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", `${n}.js`) }]),
+  ...["pill-listening", "pill-working", "pill-needs-ok", "pill-countdown", "pill-stopped", "pill-others", "pill-mixed", "pill-idle"].map((n) => [n, "pill", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", `${n}.js`) }]),
   ["pill-glass", "pill", { HOPE_SNAPSHOT_MATERIAL: "glass", HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "pill-mixed.js") }],
   ["pill-glass-dark", "pill", { HOPE_SNAPSHOT_MATERIAL: "glass", HOPE_SNAPSHOT_STANDIN: "dark", HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "pill-others.js") }],
   ["setup", "setup", {}],
@@ -523,6 +525,15 @@ for (const theme of ["light", "dark"])
       if (!ok) problems.push(`${name} ${theme}: the card should show the whole input in its box and offer no "for this chat" (${JSON.stringify(res)})`);
       else note += " the input whole in the box; Allow once and Don't allow only";
     }
+    if (name === "caption-approval-outside") {
+      let res = null;
+      try {
+        res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
+      } catch {}
+      const ok = res?.why === "Asking because Hope just read a web page." && !res.counted && res.waiting > 0 && !res.buttons.some((b) => /chat/i.test(b));
+      if (!ok) problems.push(`${name} ${theme}: after a fetched page, rm should show a card saying "Asking because Hope just read a web page.", not count down, with no "for this chat" (${JSON.stringify(res)})`);
+      else note += ` "${res.why}", no countdown, ${res.buttons.join(" · ")}`;
+    }
     if (name === "permissions") {
       // The Mac's own apps' rows on a Mac only (a Mac drawing Windows' page has none).
       let res = null;
@@ -623,6 +634,10 @@ for (const theme of ["light", "dark"])
         "pill-listening": { text: "Listening…", news: [], stop: "Stop Hope", state: "working", level: true },
         "pill-working": { text: "Clicking the address bar", news: [], stop: "Stop Hope", state: "working", level: false },
         "pill-needs-ok": { text: "Needs your OK", news: [], stop: "Stop Hope", state: "needs-you", level: false },
+        // A step that can't be undone, counting down (2026-12-17): the whole line, never cut short.
+        "pill-countdown": { text: "Sending email in 3… Esc to stop", news: [], stop: "Stop Hope", state: "working", level: false, whole: true },
+        // After Esc twice or Stop: "Stopped · Undo", no Stop (nothing runs), the pill and Undo as buttons.
+        "pill-stopped": { text: "Stopped", news: [], stop: null, state: "idle", level: false, undo: "Undo", buttons: 2 },
         "pill-others": { text: "", news: ["2 need you", "1 done"], stop: null, state: "needs-you", level: false },
         "pill-mixed": { text: "Typing into the search field", news: ["2 need you", "1 done", "1 didn't finish"], stop: "Stop Hope", state: "working", level: false },
       };
@@ -645,13 +660,15 @@ for (const theme of ["light", "dark"])
         res.box.off > 1 ||
         !res.inside ||
         res.private ||
-        res.buttons.length !== (want.stop ? 2 : 1) ||
+        res.buttons.length !== (want.buttons ?? (want.stop ? 2 : 1)) ||
+        (want.undo !== undefined && res.undo !== want.undo) ||
+        (want.whole && !res.whole) ||
         res.buttons.some((b) => /allow|approve|deny/i.test(b ?? "")) ||
         res.window.width !== 560 ||
         res.window.height !== 72
       )
         problems.push(`${name} ${theme}: ${JSON.stringify(res)}`);
-      else note += ` "${[res.text, ...res.news].filter(Boolean).join(" · ")}"${res.stop ? ", Stop" : ", no Stop"}, ${res.box.width} px wide, centred, no names or words`;
+      else note += ` "${[res.text, ...res.news, res.undo].filter(Boolean).join(" · ")}"${res.stop ? ", Stop" : ", no Stop"}, ${res.box.width} px wide, centred, no names or words`;
     }
     if (name === "caption-approval-still") {
       // The card holds still under the pointer: hovering it, or a refused click's hint, never moves Allow once.

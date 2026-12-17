@@ -137,8 +137,30 @@ pub fn write_action(source: Source, tool: &str) -> Action {
     }
 }
 
+/// What a change with one of an account's tools (by the vendor's name) does: Microsoft 365's own
+/// tools only save drafts and events with nobody invited (microsoft.rs), which can be undone; every
+/// other account's change reaches other people or can't be taken back, so it counts down.
+pub fn change_kind(source: Source, tool: &str) -> crate::policy::Kind {
+    use crate::policy::Kind;
+    let t = tool.to_lowercase();
+    let has = |w: &[&str]| w.iter().any(|w| t.contains(w));
+    match source {
+        Source::Microsoft => Kind::Undoable,
+        Source::Gmail if has(&["send", "reply", "forward"]) => Kind::last("Sending email"),
+        Source::Calendar if has(&["invite", "attendee", "rsvp", "respond"]) => Kind::last("Sending an invitation"),
+        s if has(&["delete", "remove", "trash", "archive"]) => Kind::last(match s {
+            Source::Gmail => "Deleting email",
+            Source::Slack => "Deleting in Slack",
+            Source::Notion => "Deleting in Notion",
+            Source::Calendar => "Deleting from your calendar",
+            _ => "Deleting a post",
+        }),
+        s => Kind::of(write_action(s, tool)),
+    }
+}
+
 /// Vendor tools that only read, by the vendor's own name. Everything else (including a tool a
-/// vendor adds later) is treated as a change and asks the user first.
+/// vendor adds later) is treated as a change and counts down first.
 pub fn reads(source: Source) -> &'static [&'static str] {
     match source {
         // Slack's docs describe the tools without naming them all; these names are from Slack's
@@ -362,7 +384,11 @@ mod tests {
             for t in tools {
                 let a = write_action(s, t);
                 seen.insert(a);
-                assert_eq!(a.default_mode(), crate::policy::Mode::Ask);
+                // No card by default (2026-12-17): a change in another person's sight counts down
+                // instead; Outlook's drafts and events with nobody invited are done at once.
+                assert_eq!(a.default_mode(), crate::policy::Mode::Always);
+                let counts_down = matches!(change_kind(s, t), crate::policy::Kind::Final(_));
+                assert_eq!(counts_down, s != Source::Microsoft, "{s:?} {t}");
                 assert!(a.is_account_change() && a.new_bots_lack() && !a.mac_only());
                 for other in Source::ALL.into_iter().filter(|o| *o != s) {
                     assert_ne!(write_action(other, "any"), a, "{s:?} shares a write permission with {other:?}");
