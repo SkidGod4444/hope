@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Maximize2, Volume2, VolumeX, X } from "lucide-react";
 import { agentName, get, keysLabel, openThread, savePref, set, useStore, type Message } from "./store";
-import { ApprovalCard } from "./parts";
+import { ApprovalCard, Mascot, MascotAvatar } from "./parts";
+import { furOf } from "./jobs";
 import { Reply, Typing, TypingLine } from "./reply";
 import { stepLine } from "./steps";
 import { useTyped } from "./typed";
@@ -15,7 +16,7 @@ import { Level } from "./ui";
 
 /**
  * The text cloud beside the pointer: no chat, just what Hope is doing now and its answer, typed out
- * in a cloud of glass that trails back to the pointer (cloud.ts; the user, 2026-12-16: "a text
+ * in a cloud of glass with Hope's face at the corner by the pointer (cloud.ts; the user, 2026-12-16: "a text
  * cloud floating on screen and hope can type on it what it wants to say instead of always
  * speaking"). It's silent unless reading aloud was turned on (the speaker button under the words).
  * The window is see-through, click-through and a fixed size; the card sits in the
@@ -319,13 +320,21 @@ export function Caption() {
   // Short states (listening, working, a step) hug their words; an answer or a card takes the full
   // width at once, so its lines don't reflow as it grows.
   const wide = !!approval || !!note || !!(reply && reply.text);
+  // Hope's face at the cloud's corner: asking, at work, stuck, or at rest.
+  const face = approval ? "needs-you" : busy || asked ? "working" : reply?.meta.status === "error" ? "failed" : "idle";
 
   return (
     <div className={`relative flex h-full p-4 ${show.side === "above" ? "items-end" : "items-start"} ${show.align === "right" ? "justify-end" : "justify-start"}`}>
-      {/* The cloud's trail: two beads of the same glass, from the card's corner back toward the
-          pointer (styles.css). Outside the card, which clips what's in it; never takes the mouse. */}
-      <span aria-hidden data-side={show.side} data-align={show.align} className={`dm-cloud-trail ${fading ? "opacity-0" : "opacity-100"}`} />
+      {/* Whose words these are: Hope's face on the cloud's corner by the pointer, which is squarer
+          than the other three, so the cloud reads as said from there (styles.css). Its face shows
+          what Hope is doing. It replaced two beads of glass that read as specks. Outside the card,
+          which clips what's in it; never takes the mouse. */}
+      <span aria-hidden data-side={show.side} data-align={show.align} className={`dm-cloud-face ${fading ? "opacity-0" : "opacity-100"}`}>
+        {thread ? <MascotAvatar id={thread.id} fur={furOf(thread)} main={thread.main} state={face} size={24} /> : <Mascot size={24} />}
+      </span>
       <div
+        data-side={show.side}
+        data-align={show.align}
         className={`dm-caption group relative flex max-h-full flex-col overflow-hidden ${wide ? "w-[360px]" : "w-fit max-w-[360px]"} ${fading ? "opacity-0" : "opacity-100"}`}
         onMouseEnter={() => !moving.current && setHover(true)}
         onMouseLeave={() => setHover(false)}
@@ -334,7 +343,7 @@ export function Caption() {
           ref={scroller}
           data-scrolled={scrolled || undefined}
           onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 1)}
-          className="dm-caption-scroll flex min-h-0 flex-col gap-2.5 overflow-y-auto px-4 py-3"
+          className="dm-caption-scroll flex min-h-0 flex-col gap-3 overflow-y-auto px-4 py-3"
         >
           {listening ? (
             <div className="flex h-[22.5px] items-center gap-2.5 text-[15px]">
@@ -392,14 +401,14 @@ export function Caption() {
             pointer arrives or a refused click says why (both moved Allow once, 2026-12-16): it
             says how to answer by voice, or what the click answered. */}
         {(speaking || (approval && !listening && !transcribing) || (hover && !listening && !transcribing)) && (
-          <div data-caption-row className="flex min-h-8 items-center gap-2 border-t border-line py-1 pr-1.5 pl-4 text-[11.5px] text-muted">
+          <div data-caption-row className="dm-caption-row flex h-9 shrink-0 items-center gap-1.5 pr-2 pl-4 text-[12px] text-muted">
             {approval && (toastText || !hover) && !speaking ? (
               <span role="status" className={`min-w-0 flex-1 truncate ${toastText ? "font-medium text-ink" : ""}`} title={toastText || undefined}>
-                {toastText || voiceAnswerHint()}
+                {toastText || <VoiceAnswerHint />}
               </span>
             ) : speaking ? (
-              <button title="Stop reading this answer" aria-label="Stop reading this answer" onClick={() => (speaker.current?.stop(), setSpeaking(false))} className="flex items-center gap-1.5 hover:text-ink">
-                <Volume2 size={12} className="shrink-0 text-brand" /> Speaking · stop
+              <button title="Stop reading this answer" aria-label="Stop reading this answer" onClick={() => (speaker.current?.stop(), setSpeaking(false))} className="dm-caption-chip">
+                <Volume2 size={13} className="shrink-0 text-brand" /> Speaking · stop
               </button>
             ) : thread ? (
               <button
@@ -407,20 +416,20 @@ export function Caption() {
                 aria-label="Read answers aloud"
                 aria-pressed={speakPref}
                 onClick={() => savePref("voice.speak", speakPref ? "0" : "1")}
-                className="flex items-center gap-1.5 hover:text-ink"
+                className="dm-caption-chip"
               >
-                {speakPref ? <Volume2 size={12} className="shrink-0" /> : <VolumeX size={12} className="shrink-0" />}
+                {speakPref ? <Volume2 size={13} className="shrink-0" /> : <VolumeX size={13} className="shrink-0" />}
                 {speakPref ? "Read aloud" : "Silent"}
               </button>
             ) : null}
-            <span className="ml-auto min-w-0 truncate">{thread ? agentName(thread.agent) : ""}</span>
+            <span className="ml-auto min-w-0 truncate pr-1">{thread ? agentName(thread.agent) : ""}</span>
             {id && (
               <button title="Open in Agents" aria-label="Open in Agents" onClick={() => window.hope.openMain(`thread:${id}`)} className="grid size-6 shrink-0 place-items-center rounded-full text-muted hover:bg-bubble hover:text-ink">
-                <Maximize2 size={12} />
+                <Maximize2 size={12.5} />
               </button>
             )}
             <button title="Close" aria-label="Close" onClick={close} className="grid size-6 shrink-0 place-items-center rounded-full text-muted hover:bg-bubble hover:text-ink">
-              <X size={13} />
+              <X size={14} />
             </button>
           </div>
         )}
@@ -429,9 +438,15 @@ export function Caption() {
   );
 }
 
-/** Under a waiting card: how to answer it without a click (core/src/yes_no.rs). */
-function voiceAnswerHint() {
-  return window.hope.platform === "darwin" ? `Or hold ${keysLabel(get().prefs)} and say yes or no.` : "Or hold the mic button and say yes or no.";
+/** Under a waiting card: how to answer it without a click (core/src/yes_no.rs). The keys are drawn
+ * as a key, so they stand out of the sentence; it reads the same. */
+function VoiceAnswerHint() {
+  if (window.hope.platform !== "darwin") return <>Or hold the mic button and say yes or no.</>;
+  return (
+    <>
+      Or hold <kbd className="dm-key">{keysLabel(get().prefs)}</kbd> and say yes or no.
+    </>
+  );
 }
 
 /** What to say when a hold heard nothing. Off the Mac the bar talks only through its mic button
