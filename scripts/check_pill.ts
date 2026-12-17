@@ -150,12 +150,13 @@ check("on glass: never narrower than a circle, never past the screen", [placePil
 // is counted as perfectly clear.
 {
   const { contrast, over } = await import("../electron/glass-look.mjs");
-  const css = (await import("node:fs")).readFileSync(new URL("../ui/src/pill.css", import.meta.url), "utf8");
-  const block = (name: string) => css.split(`/* pill:${name} */`)[1]?.split("/* pill:end */")[0] ?? "";
+  // (The numbers are the wash's, ui/src/wash.css: the cloud and the notes share them; check_wash.ts.)
+  const css = (await import("node:fs")).readFileSync(new URL("../ui/src/wash.css", import.meta.url), "utf8");
+  const block = (name: string) => css.split(`/* wash:${name} */`)[1]?.split("/* wash:end */")[0] ?? "";
   const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
   const read = (name: string) => {
     const b = block(name);
-    const v = (k: string) => b.match(new RegExp(`--pill-${k}:\\s*([^;]+);`))?.[1].trim() ?? "";
+    const v = (k: string) => b.match(new RegExp(`--wash${k === "wash" ? "" : `-${k}`}:\\s*([^;]+);`))?.[1].trim() ?? "";
     return { wash: hex(v("wash")), ink: hex(v("ink")), frost: Number(v("frost")), quiet: Number(v("quiet")) };
   };
   const hue = ([r, g, bl]: number[]) => bl > r + 20 && bl > g;

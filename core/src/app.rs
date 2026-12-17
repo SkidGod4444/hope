@@ -57,7 +57,7 @@ fn min_read_time() -> Duration {
 /// `updates.latest`: the newer version GitHub last named ("0.2.0"), "" when there's none.
 /// `crew`: Hope's pill at the top of the screen: "off" is off, anything else on. ("right" and "left"
 /// are from when your agents stood on the screen's edge; the app saves "right" for on.)
-pub const PREFS: [&str; 17] = [
+pub const PREFS: [&str; 19] = [
     "agent",
     "agent.anthropicModel",
     "agent.openaiModel",
@@ -75,6 +75,9 @@ pub const PREFS: [&str; 17] = [
     "updates.check",
     "updates.latest",
     "crew",
+    // How Hope's words look on the screen (tools/notes.rs cloud_style).
+    crate::tools::notes::SIZE_PREF,
+    crate::tools::notes::THEME_PREF,
 ];
 
 /// "0.2.0": three numbers and two dots, nothing else.
@@ -794,6 +797,12 @@ impl App {
         }
         if key == "agent.anthropicModel" || key == "agent.openaiModel" {
             crate::api_agent::check_model(value)?;
+        }
+        if key == crate::tools::notes::SIZE_PREF {
+            crate::tools::notes::check_size(value)?;
+        }
+        if key == crate::tools::notes::THEME_PREF {
+            crate::tools::notes::check_theme(value)?;
         }
         if key == "crew" && !matches!(value, "right" | "left" | "off") {
             bail!("crew is \"right\", \"left\" or \"off\"");

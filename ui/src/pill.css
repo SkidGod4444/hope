@@ -7,16 +7,17 @@
    the pill in the middle of a wider see-through window (electron/pill-place.mjs: 560 x 72, the pill
    8 px down and 40 px tall).
 
-   The numbers: the wash's colour and how much of it is painted (--pill-frost: the rest is what's
-   behind, through the glass), the words' colour, and how strong the quieter counts are.
-   scripts/check_pill.ts reads them and holds the words to 4.5:1 over the worst that can be behind
+   The numbers are the wash's (ui/src/wash.css, shared with the text cloud and the notes, so the
+   three are one colour): the wash and how much of it is painted (the rest is what's behind, through
+   the glass), the words' colour, and how strong the quieter counts are.
+   scripts/check_pill.ts reads them there and holds the words to 4.5:1 over the worst that can be behind
    (white in the dark theme, black in the light one), counting Apple's glass as perfectly clear. */
 /* pill:light */
-html.pill { --pill-wash: #c9d7f8; --pill-ink: #121212; --pill-frost: 0.7; --pill-quiet: 0.86; }
+html.pill { --pill-wash: var(--wash); --pill-ink: var(--wash-ink); --pill-frost: var(--wash-frost); --pill-quiet: var(--wash-quiet); }
 /* pill:end */
 @media (prefers-color-scheme: dark) {
   /* pill:dark */
-  html.pill { --pill-wash: #0f2a66; --pill-ink: #ffffff; --pill-frost: 0.72; --pill-quiet: 0.86; }
+  html.pill { --pill-wash: var(--wash); --pill-ink: var(--wash-ink); --pill-frost: var(--wash-frost); --pill-quiet: var(--wash-quiet); }
   /* pill:end */
 }
 html.pill {

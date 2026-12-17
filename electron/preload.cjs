@@ -112,6 +112,8 @@ contextBridge.exposeInMainWorld("hope", {
   caption: {
     hide: (n) => ipcRenderer.send("caption:hide", typeof n === "number" ? n : null), // the number of the card closing
     mouse: (on) => ipcRenderer.send("caption:mouse", !!on),
+    // The card as drawn (on Apple's glass the window is cut to it: main.mjs, caption:size).
+    size: (width, height) => ipcRenderer.send("caption:size", Number(width), Number(height)),
     onShow: latest("caption:show"),
     onHush: listen("caption:hush"),
     onNext: latest("caption:next"),
@@ -137,6 +139,16 @@ contextBridge.exposeInMainWorld("hope", {
     onShow: listen("pointer:show"),
     onHide: listen("pointer:hide"),
     drawn: (gen) => ipcRenderer.send("pointer:drawn", Number(gen)),
+  },
+  // Hope's notes beside things on the screen (electron/notes.mjs): what to draw; a note's size once
+  // it's measured (it's placed by that) and "drawn" once it's in place (its window is shown only
+  // then); the pointer on its close button (the window takes a click then), and that button's click.
+  notes: {
+    onSet: latest("notes:set"),
+    size: (id, width, height) => ipcRenderer.send("notes:size", String(id), Number(width), Number(height)),
+    drawn: (id) => ipcRenderer.send("notes:drawn", String(id)),
+    close: (id) => ipcRenderer.send("notes:close", String(id)),
+    mouse: (id, on) => ipcRenderer.send("notes:mouse", String(id), !!on),
   },
 });
 

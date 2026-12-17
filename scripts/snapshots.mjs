@@ -28,6 +28,29 @@ const electron = path.join(root, "node_modules", "electron", "cli.js");
 if (!packaged && !fs.existsSync(core)) throw new Error(`build the core first (bun run core): ${core}`);
 fs.mkdirSync(out, { recursive: true });
 
+const snapFile = (n) => path.join(root, "scripts", "snap", `${n}.js`);
+/** One script made of several, run one after the other in the page (the last one's result is kept):
+ * a scene and what's set up before it. */
+function scriptsJoined(name, ...files) {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "hope-snap-script-")), `${name}.js`);
+  fs.writeFileSync(file, files.map((f) => fs.readFileSync(snapFile(f), "utf8")).join("\n;\n"));
+  return file;
+}
+// Hope's notes beside things on the screen: the stand-in picture the test agent looks at, and the
+// app's own stage for them (electron/main.mjs NOTES_STAGE: one hidden window for a 1000 x 640 screen).
+const NOTES = { HOPE_SCREEN_STUB: path.join(root, "electron", "assets", "icon.png") };
+
+/** Hope's wash in a theme, as a page computes it ("rgb(201, 215, 248)"): read from ui/src/wash.css,
+ * the one place the pill, the cloud and the notes take it from. */
+function washOf(theme) {
+  const css = fs.readFileSync(path.join(root, "ui", "src", "wash.css"), "utf8");
+  const block = css.split(`/* wash:${theme} */`)[1]?.split("/* wash:end */")[0] ?? "";
+  const rgb = (k) => {
+    const h = block.match(new RegExp(`--wash${k}:\\s*(#[0-9a-fA-F]{6});`))?.[1] ?? "#000000";
+    return `rgb(${[1, 3, 5].map((n) => parseInt(h.slice(n, n + 2), 16)).join(", ")})`;
+  };
+  return { wash: rgb(""), ink: rgb("-ink") };
+}
 const SHOTS = [
   ["bar", "bar", { HOPE_SNAPSHOT_PLACE: "1" }],
   ["caption", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption.js") }],
@@ -69,6 +92,20 @@ const SHOTS = [
     HOPE_INPUT_STUB: "1",
     HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "pointer.js"),
   }],
+  // Hope's notes (electron/notes.mjs): five notes, each beside its own stand-in thing; the same with
+  // the largest named text, one note too many and one cleared; and the dark look put on while they're up.
+  ["notes", "notes", { ...NOTES, HOPE_SNAPSHOT_SCRIPT: snapFile("notes") }],
+  ["notes-large", "notes", { ...NOTES, HOPE_SNAPSHOT_SCRIPT: scriptsJoined("notes-large", "notes-large", "notes") }],
+  ["notes-dark", "notes", { ...NOTES, HOPE_SNAPSHOT_SCRIPT: scriptsJoined("notes-dark", "notes-dark", "notes") }],
+  // The cloud beside the pointer with large words, and on the dark look (the agent's cloud_style).
+  ["cloud-style-large", "caption", { HOPE_SNAPSHOT_SCRIPT: snapFile("cloud-style-large") }],
+  // The cloud as it is on Apple's glass (macOS 26+): the window is the card itself, as the pill's is,
+  // so the picture is the card and nothing round it; Hope's face sits inside its corner. Over a
+  // stand-in backdrop (a snapshot has no real glass): a card waiting for an OK, and an answer.
+  ["cloud-glass", "caption", { HOPE_SNAPSHOT_CLOUD: "glass", HOPE_SNAPSHOT_MATERIAL: "glass", HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-approval.js") }],
+  ["cloud-glass-large", "caption", { HOPE_SNAPSHOT_CLOUD: "glass", HOPE_SNAPSHOT_MATERIAL: "glass", HOPE_SNAPSHOT_SCRIPT: snapFile("cloud-style-large") }],
+  ["cloud-glass-answer", "caption", { HOPE_SNAPSHOT_CLOUD: "glass", HOPE_SNAPSHOT_MATERIAL: "glass", HOPE_SNAPSHOT_STANDIN: "dark", HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-markdown.js") }],
+  ["cloud-style-dark", "caption", { HOPE_SNAPSHOT_SCRIPT: scriptsJoined("cloud-style-dark", "cloud-style-dark", "cloud-style-large") }],
   // Dictation: words as if just said (no microphone) typed through the app's stand-in keyboard; then
   // with Hope's own window holding the keyboard, nothing typed and the card says why.
   ["caption-dictation", "caption", { HOPE_INPUT_STUB: "1", HOPE_DICTATION_TEST: "1", HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-dictation.js") }],
@@ -252,6 +289,86 @@ for (const theme of ["light", "dark"])
       } catch {}
       if (missing.length) problems.push(`${name} ${theme}: the app didn't take ${missing.map(String).join(", ")}; steps ${JSON.stringify(res)}\n${log.split("\n").filter((l) => /input|screen|turn/.test(l)).slice(-10).join("\n")}`);
       else note += " clicked, scrolled, dragged, typed and pressed keys (stand-ins)";
+    }
+    if (name.startsWith("notes")) {
+      let res = null;
+      try {
+        res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
+      } catch {}
+      const lines = `\n${log.split("\n").filter((l) => /notes|input|screen|turn/.test(l)).slice(-12).join("\n")}`;
+      if (!res) problems.push(`${name} ${theme}: the script returned nothing${lines}`);
+      else {
+        const why = [];
+        const failed = (res.steps ?? []).filter((st) => st.status !== "done" || st.result !== "done");
+        if (failed.length) why.push(`steps failed: ${JSON.stringify(failed)}`);
+        // notes-large puts up one more than fit (the oldest comes down) and clears one by its id.
+        const want = name === "notes-large" ? { n: 4, ids: ["n3", "n4", "n5", "n6"] } : { n: 5, ids: ["n1", "n2", "n3", "n4", "n5"] };
+        const ids = (res.notes ?? []).map((n) => n.id);
+        if (JSON.stringify(ids) !== JSON.stringify(want.ids)) why.push(`the notes up are ${JSON.stringify(ids)}, want ${JSON.stringify(want.ids)}`);
+        if (res.stage?.width !== 1000 || res.stage?.height !== 640) why.push(`the stage is ${JSON.stringify(res.stage)}, want 1000x640`);
+        if (!res.onStage) why.push(`a note is hidden or off the stage: ${JSON.stringify(res.notes)}`);
+        if (res.onEachOther) why.push(`${res.onEachOther} notes are on another note: ${JSON.stringify(res.notes)}`);
+        if (res.onThings) why.push(`${res.onThings} notes are on one of the things: ${JSON.stringify(res.notes)}`);
+        // Each of the first three is beside its own email: to the list's right, in the list's order.
+        const mail = (res.notes ?? []).filter((n) => ["n1", "n2", "n3"].includes(n.id));
+        if (!mail.every((n) => n.side === "right" && n.x === 470) || !mail.every((n, i) => i === 0 || n.y > mail[i - 1].y)) why.push(`the emails' notes aren't a column to the list's right: ${JSON.stringify(mail)}`);
+        if (res.tails !== want.n || res.faces !== want.n || res.closes?.length !== want.n || res.closes.some((c) => c !== "Close this note")) why.push(`each note has a tail, Hope's face and a close button: ${res.tails} tails, ${res.faces} faces, ${JSON.stringify(res.closes)}`);
+        // The look: 13 px on the cloud's paper; x-large is 18 px; the dark look is dark in either theme.
+        // (Hope's wash, the pill's: read from the one place it's written, ui/src/wash.css.)
+        const paper = { light: washOf("light").wash, dark: washOf("dark").wash };
+        const look = name === "notes-large" ? { font: "18px", paper: paper[theme] } : name === "notes-dark" ? { font: "13px", paper: "rgb(28, 28, 30)" } : { font: "13px", paper: paper[theme] };
+        if (res.font !== look.font || res.paper !== look.paper) why.push(`its words are ${res.font} on ${res.paper}, want ${look.font} on ${look.paper}`);
+        if (!/notes: hidden while a picture of the screen is taken/.test(log)) why.push("the notes weren't hidden while the second picture was taken");
+        if (name === "notes-large" && !/notes: n1 down \(one more than fit\)/.test(log)) why.push("the sixth note didn't take the oldest down");
+        if (name === "notes-large" && !/notes: n2 down \(the agent took it down\)/.test(log)) why.push("note n2 wasn't cleared by its id");
+        if (/approval\.request|Needs your OK/.test(JSON.stringify(res.steps))) why.push("a note asked for an OK");
+        if (why.length) problems.push(`${name} ${theme}: ${why.join("; ")}${lines}`);
+        else note += ` ${want.n} notes, each beside its own thing, ${res.font} words`;
+      }
+    }
+    if (name.startsWith("cloud-glass")) {
+      // The picture is the window: on glass that's the card (360 wide, as tall as its words), not the
+      // wider window (392 x 352) the card is drawn in elsewhere.
+      const png = fs.readFileSync(file);
+      const [w, h] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+      // (With x-large words the card is 1.2 times the size: 432 wide, up to 384 tall.)
+      const [cw, ch] = name === "cloud-glass-large" ? [432, 384] : [360, 320];
+      const k = Math.round(w / cw);
+      if (w !== cw * k || !(h >= 40 * k && h <= ch * k)) problems.push(`${name} ${theme}: the picture is ${w}x${h}, want the card alone (${cw} wide, 40 to ${ch} tall, times the screen's scale)`);
+      else note += ` the window is the card, ${w / k}x${h / k}`;
+    }
+    if (name.startsWith("cloud-style")) {
+      let res = null;
+      try {
+        res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
+      } catch {}
+      if (!res?.found) problems.push(`${name} ${theme}: no cloud (${JSON.stringify(res)})`);
+      else {
+        const why = [];
+        const large = name === "cloud-style-large";
+        // Large: 18 px words in a card and a window 1.2 times the size; dark: the usual size, dark paper.
+        const want = large ? { window: { width: 464, height: 416 }, width: 432, words: 18 } : { window: { width: 392, height: 352 }, width: 360, words: 15 };
+        if (JSON.stringify(res.before) !== JSON.stringify({ width: 392, height: 352 })) why.push(`the window began ${JSON.stringify(res.before)}, want 392x352`);
+        if (JSON.stringify(res.window) !== JSON.stringify(want.window)) why.push(`the window is ${JSON.stringify(res.window)}, want ${JSON.stringify(want.window)}`);
+        if (res.card?.width !== want.width) why.push(`the card is ${res.card?.width} wide, want ${want.width}`);
+        if (!res.inside) why.push(`the card isn't inside its window, shadow's room and all: ${JSON.stringify(res.card)} in ${JSON.stringify(res.window)}`);
+        if (Math.abs(res.words - want.words) > 0.05) why.push(`the words are ${res.words} px, want ${want.words}`);
+        const dark = large ? theme === "dark" : true;
+        if (!large && (res.paper !== "rgb(28, 28, 30)" || res.ink !== "rgb(242, 242, 242)" || res.look !== "dark")) why.push(`the dark look is ${res.ink} on ${res.paper} (${res.look})`);
+        if (large && res.look !== null) why.push(`large words alone put a look on: ${res.look}`);
+        // With no look chosen the cloud is in Hope's wash, the pill's (ui/src/wash.css), drawn solid here.
+        if (large && (res.paper !== washOf(theme).wash || res.ink !== washOf(theme).ink)) why.push(`the cloud is ${res.ink} on ${res.paper}, want the pill's wash: ${washOf(theme).ink} on ${washOf(theme).wash}`);
+        // Code is coloured for the paper it's on: light colours on dark paper, dark ones on light.
+        // ("rgb(36, 41, 46)", or "color(srgb 0.9 0.9 0.9 / 0.6)" for a mixed one.)
+        const bright = (c) => {
+          const lum = (c.replace(/^color\(srgb/, "").match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map((v) => Number(v) * (c.startsWith("color(") ? 255 : 1));
+          return lum.length === 3 && (lum[0] * 299 + lum[1] * 587 + lum[2] * 114) / 1000 > 128;
+        };
+        const wrong = (res.code ?? []).filter((c) => bright(c) !== dark);
+        if (!res.code?.length || wrong.length) why.push(`code is ${JSON.stringify(res.code)} on ${dark ? "dark" : "light"} paper`);
+        if (why.length) problems.push(`${name} ${theme}: ${why.join("; ")}`);
+        else note += ` ${res.words} px words, card ${res.card.width}x${res.card.height} in a ${res.window.width}x${res.window.height} window`;
+      }
     }
     if (name === "pointer") {
       const run = pointerRun(log);

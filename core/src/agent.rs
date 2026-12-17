@@ -263,7 +263,7 @@ fn chat_instructions(app: &App, thread: &Thread) -> String {
 }
 
 /// What every chat is told, the same text for each, so it can be cached across chats.
-fn shared_instructions() -> String {
+pub(crate) fn shared_instructions() -> String {
     format!(
         "You are Hope, an assistant that works on the user's own computer ({os}). \
          The \"hope\" tools act directly on this computer: run_command, read_file, write_file and list_folder. \
@@ -299,7 +299,13 @@ fn shared_instructions() -> String {
              they say done or next, or ask again, look again and point at the next step; if the screen isn't what you \
              expected, point again and say what to look for. While teaching, never click, type or press keys for \
              them unless they ask you to. Call clear_pointer when the lesson is over or they move on to something \
-             else. If point_at isn't available, say where the control is in words."
+             else. If point_at isn't available, say where the control is in words. \
+             When you tell the user about several things on their screen (the emails in a list, the parts of a \
+             page, the rows of a table), look_at_screen, then put a short note beside each with note_show (the \
+             thing's middle and size in that picture's pixels) and keep your reply to one short line: the \
+             notes carry the detail. note_clear takes them down when the user says so (\"get rid of that\"). \
+             When they ask for bigger or smaller text, or a different background, for your words on screen, \
+             call cloud_style."
         } else {
             ""
         }
@@ -731,6 +737,8 @@ pub const ENGLISH_NOTE: &str = "<hope-language>The user asked in Hindi or Hingli
 /// `look`, `where`, `click <x> <y> [what]` (a point in the latest picture), `scroll <x> <y> <direction>`,
 /// `drag <x1> <y1> <x2> <y2>`, `type <text>`, `keys <shortcut> [times]`, `search [words]`, `pause <words>`,
 /// `point <x> <y> [<width> <height>] <label>` and `unpoint` (tools/teach.rs).
+/// `sticky <x> <y> [<width> <height>] [pin] <text>`, `unsticky [id]` and `restyle <size or -> [theme]`
+/// (tools/notes.rs).
 /// `ask <bot> <task>` (hands the task to one of the user's bots) and `team` (what a real agent is told
 /// about its role and teammates).
 async fn echo_turn(app: &Arc<App>, thread: &Thread, text: &str, turn: &mut Turn) -> (&'static str, Option<String>) {
@@ -857,6 +865,33 @@ async fn echo_turn(app: &Arc<App>, thread: &Thread, text: &str, turn: &mut Turn)
             }
         }
         "unpoint" => Some(("clear_pointer", json!({}))),
+        // Notes and the look (tools/notes.rs): `sticky <x> <y> [<width> <height>] [pin] <text>`,
+        // `unsticky [id]`, and `restyle <size or -> [theme]`.
+        "sticky" => {
+            let w: Vec<&str> = rest.split_whitespace().collect();
+            let n: Vec<f64> = w.iter().take(4).map_while(|v| v.parse().ok()).collect();
+            let from = if n.len() >= 4 { 4 } else { n.len().min(2) };
+            let pin = w.get(from) == Some(&"pin");
+            let text = w.get(from + usize::from(pin)..).unwrap_or_default().join(" ");
+            match n.len() {
+                4 => Some(("note_show", json!({ "x": n[0], "y": n[1], "width": n[2], "height": n[3], "text": text, "pin": pin }))),
+                2 | 3 => Some(("note_show", json!({ "x": n[0], "y": n[1], "text": text, "pin": pin }))),
+                _ => None,
+            }
+        }
+        "unsticky" => Some(("note_clear", if rest.is_empty() { json!({}) } else { json!({ "id": rest }) })),
+        "restyle" => {
+            let mut w = rest.split_whitespace();
+            let mut args = json!({});
+            match w.next() {
+                Some("-") | None => {}
+                Some(size) => args["size"] = json!(size),
+            }
+            if let Some(theme) = w.next() {
+                args["theme"] = json!(theme);
+            }
+            Some(("cloud_style", args))
+        }
         "ask" => crate::team::echo_ask(rest).map(|args| ("ask_bot", args)),
         "team" => {
             say(turn, &format!("```\n{}\n```", crate::team::instructions(app, thread).trim())).await;

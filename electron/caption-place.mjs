@@ -7,6 +7,8 @@
 
 export const CARD_W = 360;
 export const MAX_H = 320;
+const WIDTH = CARD_W;
+const HEIGHT = MAX_H;
 export const PAD = 16; // the window is bigger than the card by this much on each side (its shadow)
 export const WIN_W = CARD_W + 2 * PAD;
 export const WIN_H = MAX_H + 2 * PAD;
@@ -22,10 +24,14 @@ const BACK = 48;
  * @param {{x:number,y:number}} p pointer
  * @param {{x:number,y:number,width:number,height:number}} wa the work area of the pointer's screen
  * @param {{side:"below"|"above", align:"left"|"right"} | null} prev where it was (null: first time)
+ * @param {{w:number,h:number}} [size] the card at its largest (bigger words make a bigger card:
+ *   electron/cloud-style.mjs); left out, the card as it always was
  * @returns {{x:number, y:number, side:"below"|"above", align:"left"|"right", card:{x:number,y:number,w:number,h:number}}}
  *   x, y: the window's top left; card: the card's largest possible box on screen.
  */
-export function place(p, wa, prev) {
+export function place(p, wa, prev, size) {
+  const CARD_W = size?.w ?? WIDTH;
+  const MAX_H = size?.h ?? HEIGHT;
   const right = wa.x + wa.width;
   const bottom = wa.y + wa.height;
   const roomRight = right - (p.x + RIGHT_GAP + CARD_W); // spare room with the card right of the pointer
@@ -56,7 +62,9 @@ export function place(p, wa, prev) {
 }
 
 /** The screen's top right corner (a card waiting in a chat you didn't ask from the bar). */
-export function corner(wa) {
+export function corner(wa, size) {
+  const CARD_W = size?.w ?? WIDTH;
+  const MAX_H = size?.h ?? HEIGHT;
   const cx = wa.x + wa.width - 12 - CARD_W;
   const cy = wa.y + 12;
   return { x: cx - PAD, y: cy - PAD, side: "below", align: "right", card: { x: cx, y: cy, w: CARD_W, h: MAX_H } };
@@ -103,3 +111,29 @@ export function heading(from, to, card) {
   return true;
 }
 
+
+/** The smallest the card is drawn (a line like "Listening…" hugs its words). */
+export const CARD_MIN = { w: 64, h: 40 };
+
+/**
+ * On Apple's glass the cloud's window is its card: the glass fills a whole window (as under the
+ * pill), so the window is cut to the card as the page drew it. The card's corner by the pointer
+ * stays exactly where it is in the wider window (`PAD` in from that window's corner), so nothing on
+ * the card moves when the window is cut to it or when its words grow.
+ * @param {{x:number,y:number,width:number,height:number}} win the wider window, as `place` and `corner` put it
+ * @param {{side:"below"|"above", align:"left"|"right"} | null} where the card's side of the pointer
+ * @param {{width:number,height:number} | null} [card] the card as drawn (the page says); unknown: the smallest
+ * @returns {{x:number,y:number,width:number,height:number}} the window: the card, in whole pixels
+ */
+export function cardWindow(win, where, card) {
+  const most = { w: win.width - 2 * PAD, h: win.height - 2 * PAD };
+  const known = card && card.width > 0 && card.height > 0;
+  const width = Math.min(most.w, Math.max(known ? Math.ceil(card.width) : CARD_MIN.w, 1));
+  const height = Math.min(most.h, Math.max(known ? Math.ceil(card.height) : CARD_MIN.h, 1));
+  return {
+    x: where?.align === "right" ? win.x + win.width - PAD - width : win.x + PAD,
+    y: where?.side === "above" ? win.y + win.height - PAD - height : win.y + PAD,
+    width,
+    height,
+  };
+}

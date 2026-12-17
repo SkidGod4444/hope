@@ -42,7 +42,9 @@ import { setupAccount } from "./account.mjs";
 import { hopeServer, serverUrlOf } from "./hope-server.mjs";
 import { ACCOUNT_PAGE, accountConfig, isAccountLink } from "./account-config.mjs";
 import { RELEASES, isNewer, newerRelease, parseVersion } from "./updates.mjs";
-import { place as placeCaption, corner as captionCorner, covers, inside, heading, WIN_W as CAPTION_W, WIN_H as CAPTION_H } from "./caption-place.mjs";
+import { place as placeCaption, corner as captionCorner, covers, inside, heading, cardWindow, PAD as CAPTION_PAD } from "./caption-place.mjs";
+import { cloudStyle, fitCard } from "./cloud-style.mjs";
+import { createNotes } from "./notes.mjs";
 
 // A setting under the old name (DUNEBOT_…) would be skipped without a word: stop instead (old-app.mjs).
 refuseOldSettings();
@@ -366,6 +368,7 @@ function lockHope() {
   paymentWatch = null;
   try {
     pill.setOn(false);
+    notes.clear("signed out");
   } catch {}
   tray?.destroy();
   tray = null;
@@ -633,6 +636,7 @@ ipcMain.handle("core:call", (e, method, params) => {
       if (r?.prefs) {
         prefs = r.prefs;
         if (params?.key === "look.theme") applyTheme();
+        if (String(params?.key).startsWith("cloud.")) cloudLookChanged();
         if (params?.key === "crew" || params?.key === "setup.done") applyPill();
         if (params?.key === "updates.check") scheduleUpdateChecks(5_000);
         if (params?.key === "bar.place" && bar && !bar.isDestroyed() && bar.isVisible() && barOpenedByUser) placeBar(barPlace());
@@ -878,7 +882,7 @@ function refreshGlass() {
     if (reduced !== reducedWas && lookOf.has(w)) sendLook(w, lookOf.get(w));
   }
   if (reduced !== reducedWas) {
-    if (caption && !caption.isDestroyed()) caption.webContents.send("look", overlay());
+    if (caption && !caption.isDestroyed()) caption.webContents.send("look", cloudLook());
     pill.relook();
     if (reducedWas !== null) log(`reduce transparency now ${reduced ? "on" : "off"}`);
     reducedWas = reduced;
@@ -1129,6 +1133,55 @@ const followTest = snapshot && process.env.HOPE_SNAPSHOT_FOLLOW
 const TEST_SCREEN = { x: 0, y: 25, width: 1440, height: 875 };
 const workAreaAt = (p) => (followTest ? TEST_SCREEN : screen.getDisplayNearestPoint(p).workArea);
 
+/** The cloud's card at its largest on a screen, and its window (the card and its shadow's room):
+ * 360 x 320 as it always was, bigger with bigger words (cloud_style; electron/cloud-style.mjs),
+ * never too tall to go under or over the pointer on that screen. */
+function captionSize(wa) {
+  const card = fitCard(cloudStyle(prefs).card, wa);
+  return { card, width: card.w + 2 * CAPTION_PAD, height: card.h + 2 * CAPTION_PAD };
+}
+
+// On macOS 26+ the cloud sits on Apple's own Liquid Glass, as the pill does. That glass fills a
+// whole window, so there the window is the card itself: the page says how big it drew the card
+// ("caption:size") and the window is cut to it, the card's corner by the pointer staying where it is
+// in the wider window (caption-place.mjs cardWindow). Everywhere else the window is the wider one
+// and the page draws the card in it, shadow and all.
+let captionGlass = false; // Apple's glass is under the cloud's page
+let captionWide = null; // the wider window: where the cloud's window is, or would be without glass
+let captionCard = null; // the card as the page drew it ({ width, height }); null: not said yet
+let captionAwaits = null; // on glass: the timer after which a card is shown even if its size wasn't said
+// A snapshot can draw the cloud as it is on glass (the window cut to the card), over a stand-in backdrop.
+const SNAP_CLOUD_GLASS = !!snapshot && process.env.HOPE_SNAPSHOT_CLOUD === "glass";
+/** The glass's corner radius: the card's (22 px, styles.css .dm-caption), enlarged with its words. */
+const cloudRadius = () => Math.round(22 * cloudStyle(prefs).scale);
+/** What the cloud's page is told of its look: glass under it, or a card it draws itself. */
+function cloudLook() {
+  if (!captionGlass) return overlay();
+  const msg = lookMessage({ material: "glass", reducedTransparency: reducedTransparency(), snapshot: !!snapshot });
+  if (msg.standin && process.env.HOPE_SNAPSHOT_STANDIN === "dark") msg.standin = "dark";
+  return msg;
+}
+/** Puts the cloud's window where `wide` (the wider window) says: there, or on glass cut to the card. */
+function setCaptionBounds(wide, where = captionPlace) {
+  captionWide = { x: Math.round(wide.x), y: Math.round(wide.y), width: wide.width, height: wide.height };
+  caption.setBounds(captionGlass ? cardWindow(captionWide, where, captionCard) : captionWide);
+}
+ipcMain.on("caption:size", (e, width, height) => {
+  if (!caption || caption.isDestroyed() || e.sender !== caption.webContents) return;
+  const size = { width: Number(width), height: Number(height) };
+  if (!(size.width > 0 && size.height > 0 && size.width <= 4000 && size.height <= 4000)) return;
+  captionCard = size;
+  if (!captionGlass || !captionWide) return;
+  caption.setBounds(cardWindow(captionWide, captionPlace, captionCard));
+  if (captionAwaits) showCaptionNow();
+});
+/** On glass a card is shown once its size is known (else a bare piece of glass the wrong size would show first). */
+function showCaptionNow() {
+  clearTimeout(captionAwaits);
+  captionAwaits = null;
+  if (captionOpen && caption && !caption.isDestroyed() && !snapshot && !caption.isVisible()) caption.showInactive();
+}
+
 function pointer() {
   if (!followTest) return screen.getCursorScreenPoint();
   // A path that crosses the screen, runs along its right and bottom edges and jiggles there.
@@ -1213,7 +1266,8 @@ function followStep() {
     return;
   }
   const wa = workAreaAt(p);
-  const r = placeCaption(p, wa, captionPlace);
+  const size = captionSize(wa);
+  const r = placeCaption(p, wa, captionPlace, size.card);
   trail.push({ at: now, p, card: r.card });
   if (followTest) {
     followTest.moves++;
@@ -1221,7 +1275,7 @@ function followStep() {
     if (!inside(r.card, wa)) followTest.outside++;
   }
   // setBounds with the fixed size: repeated setPosition can creep the size on scaled Windows displays.
-  caption.setBounds({ x: r.x, y: r.y, width: CAPTION_W, height: CAPTION_H });
+  setCaptionBounds({ x: r.x, y: r.y, width: size.width, height: size.height }, r);
   if (!captionPlace || r.side !== captionPlace.side || r.align !== captionPlace.align) {
     if (captionPlace && followTest) followTest.sides++;
     captionPlace = { side: r.side, align: r.align };
@@ -1230,9 +1284,10 @@ function followStep() {
 }
 
 function createCaption() {
+  const first = captionSize(workAreaAt(pointer()));
   caption = new BrowserWindow({
-    width: CAPTION_W,
-    height: CAPTION_H,
+    width: first.width,
+    height: first.height,
     show: false,
     frame: false,
     transparent: true,
@@ -1256,9 +1311,19 @@ function createCaption() {
   }
   passClicks(caption, true, { forward: true }, { wayland });
   harden(caption);
-  // On a Mac its card is drawn as glass (no glass under the window: it's bigger than the card).
+  captionWide = caption.getBounds();
+  captionCard = null;
+  // Once its page is there (the glass package wants it first): real glass under it if there is any
+  // (macOS 26+; then the window is the card, and macOS draws its shadow from the glass's shape), and
+  // the page told which. Without it the card is drawn by the page in the wider window.
   const w = caption;
-  w.webContents.on("did-finish-load", () => w.webContents.send("look", overlay()));
+  w.webContents.on("did-finish-load", () => {
+    if (w.isDestroyed()) return;
+    captionGlass = SNAP_CLOUD_GLASS || applyGlass(w, { name: "cloud", style: GLASS_STYLE, radius: cloudRadius(), tint: false }) === "glass";
+    if (captionGlass && isMac && !snapshot) w.setHasShadow(true);
+    w.webContents.send("look", cloudLook());
+    if (captionGlass && captionWide) setCaptionBounds(captionWide);
+  });
   caption.loadURL(pageUrl("caption"));
   return caption;
 }
@@ -1272,7 +1337,8 @@ function showCaption(threadId, { speak = true, corner = false, held = false } = 
   if (!caption || caption.isDestroyed()) createCaption();
   const p = pointer();
   const wa = workAreaAt(p);
-  const { x, y, side, align } = corner ? captionCorner(wa) : placeCaption(p, wa, null);
+  const size = captionSize(wa);
+  const { x, y, side, align } = corner ? captionCorner(wa, size.card) : placeCaption(p, wa, null, size.card);
   captionThread = threadId;
   captionOpen = true;
   captionCornered = corner;
@@ -1285,12 +1351,38 @@ function showCaption(threadId, { speak = true, corner = false, held = false } = 
   const tell = () => caption.webContents.send("caption:show", msg);
   if (caption.webContents.isLoading()) caption.webContents.once("did-finish-load", tell);
   else tell();
-  caption.setBounds({ x: Math.round(x), y: Math.round(y), width: CAPTION_W, height: CAPTION_H });
+  // (On glass: a new card's size isn't known yet. It is shown when the page says it, or in a moment.)
+  if (captionGlass && !caption.isVisible()) captionCard = null;
+  setCaptionBounds({ x, y, width: size.width, height: size.height });
   passClicks(caption, true, { forward: true }, { wayland });
-  if (!snapshot) caption.showInactive();
+  if (captionGlass && !captionCard) {
+    clearTimeout(captionAwaits);
+    captionAwaits = setTimeout(showCaptionNow, 160);
+  } else if (!snapshot) caption.showInactive();
   captionMoving = null; // tell the page again
   updateFollow();
   log(`caption shown ${corner ? "in the corner" : `${side} the pointer, ${align}${canFollow && !held ? ", following it" : ""}`}${threadId ? "" : " (listening)"}`);
+}
+
+/** The look of Hope's words changed (cloud_style, or a window saved the preference): the cloud's
+ * window takes its new size where it is, still beside the pointer on the side it was, and the notes
+ * are told (each is a new size, so they're placed again). */
+function cloudLookChanged() {
+  notes.restyle();
+  if (!caption || caption.isDestroyed()) return;
+  const p = lastPointer ?? pointer();
+  const wa = workAreaAt(p);
+  const size = captionSize(wa);
+  const b = captionWide ?? caption.getBounds();
+  if (b.width === size.width && b.height === size.height) return;
+  const at = captionOpen ? (captionCornered ? captionCorner(wa, size.card) : placeCaption(p, wa, captionPlace, size.card)) : b;
+  setCaptionBounds({ x: at.x, y: at.y, width: size.width, height: size.height }, captionOpen && !captionCornered ? at : captionPlace);
+  if (captionGlass && !snapshot) addon?.setGlassRadius(caption.getNativeWindowHandle(), cloudRadius());
+  if (captionOpen && !captionCornered && (at.side !== captionPlace?.side || at.align !== captionPlace?.align)) {
+    captionPlace = { side: at.side, align: at.align };
+    caption.webContents.send("caption:place", captionPlace);
+  }
+  log(`caption: its card is now up to ${size.card.w}x${size.card.h}`);
 }
 
 const captionShows = (threadId) => !!caption && !caption.isDestroyed() && caption.isVisible() && captionThread === threadId;
@@ -1299,6 +1391,8 @@ function hushCaption() {
 }
 function hideCaption() {
   if (caption && !caption.isDestroyed()) caption.hide();
+  clearTimeout(captionAwaits);
+  captionAwaits = null;
   captionOpen = false;
   escLook(); // nothing is read aloud from a hidden cloud
   updateFollow();
@@ -2023,6 +2117,19 @@ const pill = createPill({
     return msg;
   },
 });
+// Hope's notes beside things on the screen (electron/notes.mjs): each a small card in its own
+// window, click-through but on its close button, out of every picture an agent takes, off on Wayland.
+// A hidden-window run of the "notes" view draws them all in one window, as if it were a 1000 x 640
+// screen (the snapshot suite).
+const NOTES_STAGE = snapshot && snapView === "notes" ? { x: 0, y: 0, width: 1000, height: 640 } : null;
+const notes = createNotes({
+  BrowserWindow, screen, ipcMain, pageUrl, webPreferences, harden, passClicks, platform: process.platform, wayland, snapshot: !!snapshot, stage: NOTES_STAGE, log, call,
+  prefs: () => prefs,
+  // Real Liquid Glass under each note, as the pill and the cloud have, washed in Hope's blue by the
+  // page (ui/src/wash.css); there the window is the note itself. Its corners are the note's (14 px).
+  glass: (w) => applyGlass(w, { name: "note", style: GLASS_STYLE, radius: 14, tint: false }),
+  look: (material) => (material === "glass" ? lookMessage({ material, reducedTransparency: reducedTransparency(), snapshot: !!snapshot }) : overlay()),
+});
 /** Settings › Look's choice, once the first-run setup is done (setup comes first on a first launch).
  * The pref is still "crew": "off" is off, anything else on ("right" and "left" are from the edge).
  * Never in a test run: a scene that draws it asks for it (pill.window()). */
@@ -2031,11 +2138,12 @@ const applyPill = () => !snapshot && !selfcheck && pill.setOn(prefs["setup.done"
 /** Which of Hope's own windows a click at this point would reach, if one would. A window of
  * Hope's behind another app's doesn't count; the card while it follows the pointer, or while
  * Hope itself uses the mouse, doesn't either (it lets clicks through then, to what's under it),
- * and the highlight never does (it lets every click through). The highlight counts as shown while
+ * and the highlight never does (it lets every click through), nor does a note (it lets Hope's own
+ * clicks through, its close button too: notes.pointerBusy). The highlight counts as shown while
  * it's up, even hidden for a picture or in a hidden-window test, so the test checks this rule. */
 function ownWindowAt(x, y) {
   const shown = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && (w.isVisible() || highlight.up(w)));
-  const passes = (w) => highlight.is(w) || ((w === caption || pill.is(w)) && (pointerBusy > 0 || (w === caption && captionMoving)));
+  const passes = (w) => highlight.is(w) || notes.is(w) || ((w === caption || pill.is(w)) && (pointerBusy > 0 || (w === caption && captionMoving)));
   const hit = (w) => {
     const b = w.getBounds();
     return !passes(w) && x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height;
@@ -2240,6 +2348,7 @@ async function inputForCore(m) {
         busy = true;
         applyCaptionMouse();
         pill.pointerBusy(true);
+        notes.pointerBusy(true);
         const deaf = guard ? await guard.raise() : [];
         if (deaf.length)
           throw new Error(`Hope's own ${deaf[0]} didn't answer in time, so Hope can't be sure the ${m.kind} wouldn't land on it, and didn't do it. Try again.`);
@@ -2250,6 +2359,7 @@ async function inputForCore(m) {
         pointerBusy--;
         applyCaptionMouse();
         pill.pointerBusy(false);
+        notes.pointerBusy(false);
         if (guard && !pointerBusy) guard.lower();
       }
     }
@@ -2285,7 +2395,8 @@ async function takeScreenshot() {
     const img = nativeImage.createFromPath(stub);
     if (img.isEmpty()) throw new Error("Hope couldn't take a picture of the screen.");
     const size = img.getSize();
-    return { data: img.toPNG().toString("base64"), mime: "image/png", ...size, display: d.bounds, pointer };
+    // The notes' hidden-window run: the stand-in picture is of the stage the notes are drawn on.
+    return { data: img.toPNG().toString("base64"), mime: "image/png", ...size, display: NOTES_STAGE ?? d.bounds, pointer };
   }
   if (snapshot || selfcheck) throw new Error("Pictures of the screen are off in this test run.");
   // Wayland: from GNOME's screen share (the screen Hope last pointed at, else the main one).
@@ -2330,7 +2441,7 @@ function askScreen() {
 async function captureForCore(requestId) {
   try {
     wl?.begin();
-    const shot = await highlight.whileHidden(() => pill.whileHidden(takeScreenshot)); // never with the highlight or the pill in it
+    const shot = await highlight.whileHidden(() => pill.whileHidden(() => notes.whileHidden(takeScreenshot))); // never with the highlight, the pill or Hope's notes in it
     log(`screen: picture ${shot.width}x${shot.height}, ${Math.round((shot.data.length * 0.75) / 1024)} KB`);
     await call("screen.result", { requestId, ...shot });
   } catch (err) {
@@ -2663,7 +2774,16 @@ function someWindowFocused() {
 const firstWords = new Set(); // chats whose answer hasn't started yet (for the log's timings)
 function onCoreEvent(m) {
   if (highlight.onCoreEvent(m)) return; // the highlight's own requests (and it goes when a chat moves on)
+  if (notes.onCoreEvent(m)) return; // the notes' own requests (a note up or down, its time up)
   switch (m.event) {
+    case "prefs.updated": // the core saved one itself (an agent's cloud_style; windows already heard)
+      if (m.prefs && typeof m.prefs === "object") {
+        const was = cloudStyle(prefs);
+        prefs = m.prefs;
+        const now = cloudStyle(prefs);
+        if (was.size !== now.size || was.theme !== now.theme) cloudLookChanged();
+      }
+      break;
     case "thread.updated":
       titles.set(m.thread.id, m.thread.title);
       break;
@@ -3188,7 +3308,7 @@ app.whenReady().then(async () => {
     if (process.env.HOPE_SNAPSHOT_THEME) nativeTheme.themeSource = process.env.HOPE_SNAPSHOT_THEME;
     if (snapView === "bar" && process.env.HOPE_SNAPSHOT_HELD) createCaption(); // made at startup, as in the app
     const win =
-      snapView === "bar" ? createBar() : snapView === "caption" ? createCaption() : snapView === "setup" ? openSetup() : snapView === "pointer" ? highlight.window() : snapView === "pill" ? pill.window() : openMain(process.env.HOPE_SNAPSHOT_MAIN_VIEW ?? "chat");
+      snapView === "bar" ? createBar() : snapView === "caption" ? createCaption() : snapView === "setup" ? openSetup() : snapView === "pointer" ? highlight.window() : snapView === "pill" ? pill.window() : snapView === "notes" ? notes.window() : openMain(process.env.HOPE_SNAPSHOT_MAIN_VIEW ?? "chat");
     takeSnapshot(win);
     return;
   }

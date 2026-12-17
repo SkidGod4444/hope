@@ -320,6 +320,46 @@ html.caption:is([data-frost="clear"], [data-frost="solid"]) .dm-caption {
   background: var(--dm-fill-overlay); border-color: transparent;
   box-shadow: var(--glass-rim), var(--cloud-shadow);
 }
+/* The cloud is in Hope's blue wash, as the pill at the top of the screen is: one colour, written
+   once (wash.css; scripts/check_wash.ts holds the two to it and the words here to 4.5:1). Over
+   Apple's glass where there is some (the wash is see-through there), else solid. Everything in the
+   cloud takes its colours from these: its words and quiet lines, a command's box, its buttons
+   (the words' colour, written in the wash), its lines. */
+/* cloud:wash */
+html.caption:not([data-cloud]) {
+  --dm-paper: var(--wash); --dm-ink: var(--wash-ink); --dm-strong: var(--wash-ink);
+  --dm-glass: var(--wash-fill); --dm-fill-overlay: var(--wash-fill);
+  --dm-muted: var(--wash-muted); --dm-line: var(--wash-line);
+  --dm-surface: var(--wash-panel); --dm-bubble: var(--wash-panel); --dm-side: var(--wash-panel);
+  --dm-ask-card: var(--wash-panel); --dm-ask-line: color-mix(in srgb, var(--wash-ink) 36%, transparent);
+}
+/* cloud:end */
+html.caption:not([data-cloud]) .dm-caption { border-color: transparent; box-shadow: var(--wash-rim), 0 0 0 0.5px rgba(0, 0, 0, 0.12), var(--cloud-shadow); }
+html.caption:not([data-cloud]) .dm-caption-row { background: var(--wash-row); }
+html.caption:not([data-cloud]) :is(.bg-white, .bg-side) { background-color: var(--wash-panel); }
+/* On Apple's glass (macOS 26+; main.mjs gives the cloud's window real Liquid Glass, as the pill has)
+   the window is the card itself, because that glass fills a whole window: no room round it, one
+   radius on every corner (the glass has only one), and macOS draws the shadow. So Hope's face can't
+   hang off the corner there: it sits just inside the corner by the pointer, in a margin the words
+   keep clear of. */
+html.caption[data-material="glass"] .dm-caption, html.caption[data-material="glass"] .dm-caption[data-side][data-align] { border-radius: 22px; }
+html.caption[data-material="glass"] .dm-caption { box-shadow: var(--wash-rim); }
+html.caption[data-material="glass"] .dm-cloud-face[data-side="below"] { top: 11px; }
+html.caption[data-material="glass"] .dm-cloud-face[data-side="above"] { bottom: 11px; }
+html.caption[data-material="glass"] .dm-cloud-face[data-side][data-align="left"] { left: 10px; }
+html.caption[data-material="glass"] .dm-cloud-face[data-side][data-align="right"] { right: 10px; }
+html.caption[data-material="glass"] .dm-caption[data-align="left"] :is(.dm-caption-scroll, .dm-caption-row) { padding-left: 42px; }
+html.caption[data-material="glass"] .dm-caption[data-align="right"] :is(.dm-caption-scroll, .dm-caption-row) { padding-right: 42px; }
+/* A named look (cloud_style: light, dark, warm; Caption.tsx sets the colours on the page and
+   says whether the paper is dark): the card is that solid paper, on a Mac too, with a lit edge. Code
+   takes the colours made for that paper, whatever the system's theme is (Streamdown switches them
+   with the system's). */
+html.caption[data-cloud] .dm-caption { background: var(--dm-paper); border-color: var(--dm-line); }
+html.caption[data-cloud]:is([data-frost="clear"], [data-frost="solid"]) .dm-caption { background: var(--dm-paper); border-color: transparent; }
+html.caption[data-cloud="dark"] .md [data-streamdown="code-block"] span { color: var(--shiki-dark, var(--sdm-c, inherit)) !important; }
+html.caption[data-cloud="light"] .md [data-streamdown="code-block"] span { color: var(--sdm-c, inherit) !important; }
+html.caption[data-cloud="dark"] .dm-caption { --cloud-shadow: 0 5px 14px rgba(0, 0, 0, 0.34), 0 1px 3px rgba(0, 0, 0, 0.24); }
+html.caption[data-cloud="light"] .dm-caption { --cloud-shadow: 0 5px 14px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.1); }
 /* A long answer scrolls (it stays on its newest line) without a scrollbar: Windows and Linux bars
    would take 10 px of its width, macOS's float, so it would wrap differently on each. */
 .dm-caption-scroll { scrollbar-width: none; }

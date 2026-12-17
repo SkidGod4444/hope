@@ -157,6 +157,9 @@ fn action_of(tool: &str) -> Option<Action> {
         "type_text" | "press_keys" => Action::Type,
         // Taking the ring away (clear_pointer) is always allowed.
         "point_at" => Action::Point,
+        // Notes and the look of Hope's words only draw on the screen, as pointing does
+        // (tools/notes.rs); taking notes down (note_clear) is always allowed.
+        "note_show" | "cloud_style" => Action::Point,
         "search_notes" | "read_note" => Action::NotesRead,
         "create_note" => Action::NotesWrite,
         "search_mail" | "read_mail" => Action::MailRead,
@@ -1302,7 +1305,7 @@ mod tests {
         let r = Rig::new();
         let list = crate::tools::list_for(&r.app);
         let names: Vec<&str> = list.as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
-        for want in ["point_at", "clear_pointer", "ask_bot", "connected_accounts", "look_at_screen", "click", "type_text"] {
+        for want in ["point_at", "clear_pointer", "note_show", "note_clear", "cloud_style", "ask_bot", "connected_accounts", "look_at_screen", "click", "type_text"] {
             assert!(names.contains(&want), "{want} missing from {names:?}");
         }
         let mut sorted = names.clone();
@@ -1321,6 +1324,25 @@ mod tests {
         assert!(may_use(&r.app, &chat, "x_search").is_ok(), "a read follows asked.rs, not the bot's list");
         let p = r.call("bots.save", json!({ "name": "Poster", "role": "Posts", "engine": "echo", "may": ["x-post"] })).await.unwrap();
         assert!(may_use(&r.app, &r.chat(p["id"].as_str().unwrap()), "x_post").is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_bot_draws_on_the_screen_only_if_it_may_point() {
+        // Notes and the look of Hope's words are pointing's action (tools/notes.rs).
+        let mut r = Rig::new();
+        let w = r.call("bots.save", json!({ "name": "Writer", "role": "Writes", "engine": "echo", "may": ["read-file"] })).await.unwrap();
+        let chat = r.chat(w["id"].as_str().unwrap());
+        for tool in ["point_at", "note_show", "cloud_style"] {
+            let no = may_use(&r.app, &chat, tool).unwrap_err();
+            assert!(no.starts_with("Writer may not point at things on the screen"), "{tool}: {no}");
+        }
+        // Taking them down is always allowed, as taking the ring away is.
+        assert!(may_use(&r.app, &chat, "note_clear").is_ok() && may_use(&r.app, &chat, "clear_pointer").is_ok());
+        let g = r.call("bots.save", json!({ "name": "Guide", "role": "Shows", "engine": "echo", "may": ["point"] })).await.unwrap();
+        let guide = r.chat(g["id"].as_str().unwrap());
+        for tool in ["point_at", "note_show", "cloud_style", "note_clear"] {
+            assert!(may_use(&r.app, &guide, tool).is_ok(), "{tool}");
+        }
     }
 
     #[tokio::test]

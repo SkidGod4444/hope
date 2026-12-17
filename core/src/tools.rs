@@ -194,6 +194,7 @@ pub fn list() -> Value {
         }));
     }
     tools.as_array_mut().expect("a list").extend(teach::list());
+    tools.as_array_mut().expect("a list").extend(notes::list());
     tools.as_array_mut().expect("a list").extend(clipboard::list());
     tools.as_array_mut().expect("a list").extend(selection::list());
     tools
@@ -201,6 +202,9 @@ pub fn list() -> Value {
 
 /// Teaching: point_at and clear_pointer (tools/teach.rs).
 mod teach;
+/// Notes beside things on the screen, and how Hope's words look there: note_show, note_clear and
+/// cloud_style (tools/notes.rs).
+pub mod notes;
 /// The clipboard, on every system: read_clipboard and write_clipboard (tools/clipboard.rs).
 pub mod clipboard;
 /// The text the user has selected in the app they're in (tools/selection.rs).
@@ -217,6 +221,9 @@ pub async fn call(app: &Arc<App>, thread: &Thread, name: &str, args: &Value) -> 
         return (text, true, None);
     }
     if let Some(r) = teach::call(app, thread, name, args).await {
+        return r;
+    }
+    if let Some(r) = notes::call(app, thread, name, args).await {
         return r;
     }
     if name == "ask_bot" {

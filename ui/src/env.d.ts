@@ -91,6 +91,8 @@ interface Window {
     caption: {
       hide: (n?: number) => void;
       mouse: (on: boolean) => void;
+      /** The card as drawn (on Apple's glass its window is cut to it). */
+      size: (width: number, height: number) => void;
       onShow: (fn: (s: import("./Caption").CaptionShow) => void) => () => void;
       onHush: (fn: () => void) => () => void;
       onNext: (fn: (text: string | null) => void) => () => void;

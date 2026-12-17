@@ -71,18 +71,20 @@ pub async fn call(app: &App, thread: &Thread, name: &str, args: &Value) -> Optio
 /// What the agent asked to point at: the middle of the control and its size in the picture's
 /// pixels, and the label.
 #[derive(Debug, PartialEq)]
-struct Aim {
-    x: f64,
-    y: f64,
-    width: Option<f64>,
-    height: Option<f64>,
-    label: String,
+pub(super) struct Aim {
+    pub(super) x: f64,
+    pub(super) y: f64,
+    pub(super) width: Option<f64>,
+    pub(super) height: Option<f64>,
+    pub(super) label: String,
 }
 
-fn aim(args: &Value) -> Result<Aim, String> {
+/// The place an agent gives in a picture: a middle (`what` says of what, for the message) and,
+/// if it likes, a size. A note is placed by the same four (notes.rs).
+pub(super) fn place(args: &Value, what: &str) -> Result<(f64, f64, Option<f64>, Option<f64>), String> {
     let num = |k: &str| args.get(k).and_then(Value::as_f64).filter(|v| v.is_finite());
     let (Some(x), Some(y)) = (num("x"), num("y")) else {
-        return Err("\"x\" and \"y\" are required: the middle of the control in the latest look_at_screen picture, in its pixels.".into());
+        return Err(format!("\"x\" and \"y\" are required: {what} in the latest look_at_screen picture, in its pixels."));
     };
     let size = |k: &str| -> Result<Option<f64>, String> {
         match args.get(k) {
@@ -93,7 +95,11 @@ fn aim(args: &Value) -> Result<Aim, String> {
             },
         }
     };
-    let (width, height) = (size("width")?, size("height")?);
+    Ok((x, y, size("width")?, size("height")?))
+}
+
+fn aim(args: &Value) -> Result<Aim, String> {
+    let (x, y, width, height) = place(args, "the middle of the control")?;
     let label = tidy_label(args.get("label").and_then(Value::as_str).unwrap_or(""));
     if label.is_empty() {
         return Err("\"label\" is required: a few words shown beside the ring (\"Share\", \"the Filters button\").".into());
@@ -115,16 +121,16 @@ fn tidy_label(raw: &str) -> String {
 /// Where the ring goes on the screen, in the app's screen points (the same ones a click uses): its
 /// top left corner and size, and whether it's a plain ring round a point (no size given).
 #[derive(Debug, PartialEq)]
-struct Area {
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-    round: bool,
+pub(super) struct Area {
+    pub(super) x: f64,
+    pub(super) y: f64,
+    pub(super) width: f64,
+    pub(super) height: f64,
+    pub(super) round: bool,
 }
 
 /// The aim turned into screen points by the picture it was given in, kept inside that picture.
-fn area(shot: &Shot, a: &Aim) -> Result<Area, String> {
+pub(super) fn area(shot: &Shot, a: &Aim) -> Result<Area, String> {
     let (cx, cy) = shot.point(a.x, a.y)?;
     let (pw, ph) = (shot.width * shot.scale, shot.height * shot.scale);
     let side = |v: Option<f64>, most: f64| v.map_or(RING, |v| (v * shot.scale).max(MIN_SIDE)).min(most);
@@ -137,7 +143,7 @@ fn area(shot: &Shot, a: &Aim) -> Result<Area, String> {
 }
 
 /// The chat's latest picture. Pointing doesn't use it up: nothing on the screen changes.
-fn latest_shot(app: &App, thread: &Thread) -> Result<Shot, String> {
+pub(super) fn latest_shot(app: &App, thread: &Thread) -> Result<Shot, String> {
     let shot = app.shots.lock().unwrap().get(&thread.id).copied();
     let Some(shot) = shot else {
         return Err("Look at the screen first (look_at_screen), then point by that picture's pixels.".into());

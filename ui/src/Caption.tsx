@@ -7,6 +7,7 @@ import { Reply, Typing, TypingLine } from "./reply";
 import { stepLine } from "./steps";
 import { useTyped } from "./typed";
 import { chimeFor, speaksAloud } from "./cloud";
+import { cloudStyle, colours, fitCard, solidWash } from "../../electron/cloud-style.mjs";
 import { playChime } from "./chime";
 import { useStickToBottom } from "./stick";
 import { Speaker } from "./speak";
@@ -72,6 +73,17 @@ export function Caption() {
   useEffect(() => {
     Speaker.sarvam = engine !== "local";
   }, [engine]);
+  // How big the words are and what they're written on, when you've asked Hope to change it
+  // (cloud_style; electron/cloud-style.mjs says what each choice means). Nothing chosen: nothing set.
+  const sizePref = useStore((s) => s.prefs["cloud.size"]);
+  const themePref = useStore((s) => s.prefs["cloud.theme"]);
+  const look = cloudStyle({ "cloud.size": sizePref, "cloud.theme": themePref });
+  // On Apple's glass (macOS 26+) the window is the card itself, as the pill's is: the glass fills a
+  // window. The card is laid out as ever, in a box the size of the wider window's, held by its
+  // corner by the pointer; main is told how big it's drawn and cuts the window to it.
+  const glass = useStore((s) => s.material) === "glass";
+  const cardEl = useRef<HTMLDivElement>(null);
+  useCloudLook(look.theme);
   const id = show?.threadId ?? null;
   const thread = useStore((s) => s.threads.find((t) => t.id === id));
   const list = useStore((s) => (id ? s.messages[id] : undefined)) ?? [];
@@ -300,9 +312,24 @@ export function Caption() {
       setHover(false);
       setShow(null);
       window.hope.caption.hide(cardN.current);
-    }, 320);
+      // (On glass it goes at once: the glass is the window's, and a fading page would leave it bare.)
+    }, glass ? 0 : 320);
     return () => window.clearTimeout(t);
   }, [fading]);
+
+  // The card as drawn, said whenever it changes and for each card shown (main: caption:size).
+  useEffect(() => {
+    const el = cardEl.current;
+    if (!el) return;
+    const say = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) window.hope.caption.size(r.width, r.height);
+    };
+    say();
+    const seen = new ResizeObserver(say);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [show, glass, look.scale]);
 
   // The card takes the mouse only while the pointer is on it (Linux can't tell: while a card waits for you).
   const interactive = hover || (linux && !!approval);
@@ -320,11 +347,16 @@ export function Caption() {
   // Short states (listening, working, a step) hug their words; an answer or a card takes the full
   // width at once, so its lines don't reflow as it grows.
   const wide = !!approval || !!note || !!(reply && reply.text);
+  // On glass: the card at its largest on this screen (as main's wider window has it: cloud-style.mjs).
+  const most = fitCard(look.card, { x: 0, y: 0, width: window.screen.availWidth, height: window.screen.availHeight });
   // Hope's face at the cloud's corner: asking, at work, stuck, or at rest.
   const face = approval ? "needs-you" : busy || asked ? "working" : reply?.meta.status === "error" ? "failed" : "idle";
 
   return (
-    <div className={`relative flex h-full p-4 ${show.side === "above" ? "items-end" : "items-start"} ${show.align === "right" ? "justify-end" : "justify-start"}`}>
+    <div
+      className={`flex ${glass ? "fixed" : "relative h-full p-4"} ${show.side === "above" ? "items-end" : "items-start"} ${show.align === "right" ? "justify-end" : "justify-start"}`}
+      style={glass ? { width: most.w, height: most.h, [show.side === "above" ? "bottom" : "top"]: 0, [show.align === "right" ? "right" : "left"]: 0 } : undefined}
+    >
       {/* Whose words these are: Hope's face on the cloud's corner by the pointer, which is squarer
           than the other three, so the cloud reads as said from there (styles.css). Its face shows
           what Hope is doing. It replaced two beads of glass that read as specks. Outside the card,
@@ -333,9 +365,13 @@ export function Caption() {
         {thread ? <MascotAvatar id={thread.id} fur={furOf(thread)} main={thread.main} state={face} size={24} /> : <Mascot size={24} />}
       </span>
       <div
+        ref={cardEl}
         data-side={show.side}
         data-align={show.align}
         className={`dm-caption group relative flex max-h-full flex-col overflow-hidden ${wide ? "w-[360px]" : "w-fit max-w-[360px]"} ${fading ? "opacity-0" : "opacity-100"}`}
+        // Bigger words: the whole card is enlarged (its words, its buttons, the room round them), and
+        // main makes the window bigger by as much. Its height is the window's, less the shadow's room.
+        style={look.scale === 1 ? undefined : { zoom: look.scale, maxHeight: glass ? most.h / look.scale : `calc((100vh - 32px) / ${look.scale})` }}
         onMouseEnter={() => !moving.current && setHover(true)}
         onMouseLeave={() => setHover(false)}
       >
@@ -436,6 +472,48 @@ export function Caption() {
       </div>
     </div>
   );
+}
+
+/** A named look (light, dark, blue, warm) is worn by the whole page: the cloud's paper, its words and
+ * everything drawn from them (its buttons, a card's box, code). "auto" sets nothing: the cloud in
+ * Hope's wash, as the pill is (wash.css), on glass on a Mac. A named paper is solid, so the look's contrast holds over any app. */
+function useCloudLook(theme: ReturnType<typeof cloudStyle>["theme"]) {
+  useEffect(() => {
+    const root = document.documentElement;
+    const query = window.matchMedia("(prefers-color-scheme: dark)");
+    const VARS = ["--dm-ink", "--dm-strong", "--dm-paper", "--dm-glass", "--dm-fill-overlay", "--dm-muted", "--dm-line", "--dm-bubble", "--dm-surface", "--dm-side", "--dm-ask-card", "--dm-ask-line"];
+    const clear = () => {
+      for (const v of VARS) root.style.removeProperty(v);
+      root.style.removeProperty("color-scheme");
+      delete root.dataset.cloud;
+      delete root.dataset.wash;
+    };
+    // Hope's wash (wash.css; styles.css gives the cloud its colours from it): "blue" is it drawn solid.
+    if (!colours(theme, false)) {
+      clear();
+      if (solidWash(theme)) root.dataset.wash = "solid";
+      return clear;
+    }
+    const apply = () => {
+      const c = colours(theme, query.matches)!;
+      const mix = (pct: number) => `color-mix(in srgb, ${c.ink} ${pct}%, transparent)`;
+      const set: Record<string, string> = {
+        "--dm-ink": c.ink, "--dm-strong": c.ink, "--dm-paper": c.paper, "--dm-glass": c.paper, "--dm-fill-overlay": c.paper, "--dm-muted": c.muted,
+        "--dm-line": mix(14), "--dm-bubble": mix(9), "--dm-surface": mix(6), "--dm-side": mix(6), "--dm-ask-card": mix(7), "--dm-ask-line": mix(36),
+      };
+      for (const v of VARS) root.style.setProperty(v, set[v]);
+      // Whether the paper is dark, whatever the system's theme: code is coloured for it (styles.css).
+      const dark = parseInt(c.paper.slice(1, 3), 16) < 128;
+      root.style.setProperty("color-scheme", dark ? "dark" : "light");
+      root.dataset.cloud = dark ? "dark" : "light";
+    };
+    apply();
+    query.addEventListener("change", apply);
+    return () => {
+      query.removeEventListener("change", apply);
+      clear();
+    };
+  }, [theme]);
 }
 
 /** Under a waiting card: how to answer it without a click (core/src/yes_no.rs). The keys are drawn

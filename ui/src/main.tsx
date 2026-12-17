@@ -1,4 +1,5 @@
 import "./styles.css";
+import "./wash.css";
 import { chimes } from "./chime";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
@@ -7,6 +8,7 @@ import { Setup } from "./Setup";
 import { Caption, showCaption, showNext } from "./Caption";
 import { Pointer } from "./Pointer";
 import { Pill } from "./Pill";
+import { Notes } from "./Notes";
 import { Speaker } from "./speak";
 import { boot, bootBar, bootCaption, bootPill, get, openThread, send, sendFromBar, set, startChat } from "./store";
 
@@ -41,8 +43,14 @@ window.hope.onLook((look) => {
 });
 // The highlight an agent points with when it teaches: drawn from what the app sends, no store.
 const isPointer = location.hash === "#pointer";
-createRoot(document.getElementById("root")!).render(isPointer ? <Pointer /> : isPill ? <Pill /> : isBar ? <Bar /> : isSetup ? <Setup /> : isCaption ? <Caption /> : <App />);
-if (!isSetup && !isPointer) (isPill ? bootPill() : isBar ? bootBar() : isCaption ? bootCaption() : boot()).catch(() => set({ coreDown: true }));
+// Hope's notes beside things on the screen: the same, a card each in a see-through window.
+const isNotes = location.hash === "#notes";
+if (isNotes) {
+  document.documentElement.classList.add("floating");
+  document.documentElement.dataset.material = "none";
+}
+createRoot(document.getElementById("root")!).render(isPointer ? <Pointer /> : isNotes ? <Notes /> : isPill ? <Pill /> : isBar ? <Bar /> : isSetup ? <Setup /> : isCaption ? <Caption /> : <App />);
+if (!isSetup && !isPointer && !isNotes) (isPill ? bootPill() : isBar ? bootBar() : isCaption ? bootCaption() : boot()).catch(() => set({ coreDown: true }));
 else if (isSetup) window.hope.onEvent((m) => m.event === "core.exit" && set({ coreDown: true }));
 
 // for snapshot scripts
