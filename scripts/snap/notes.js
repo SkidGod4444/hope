@@ -60,6 +60,8 @@
   const c = dark ? { bg: "#111113", pane: "#1b1b1f", line: "#2c2c31", ink: "#d8d8dc", dim: "#77777f", blue: "#3b6fe0" } : { bg: "#e7e8ec", pane: "#ffffff", line: "#e2e2e6", ink: "#2a2a2e", dim: "#9a9aa2", blue: "#2d6cdf" };
   document.body.style.background = c.bg;
   const under = document.createElement("div");
+  // Another app's window in real use, not Hope's: the audit judges the notes, not this.
+  under.setAttribute("aria-hidden", "true");
   under.style.cssText = "position:fixed;inset:0;z-index:0;font:500 12px/16px Geist,system-ui,sans-serif;";
   const box = (b, css, html = "") => {
     const el = document.createElement("div");

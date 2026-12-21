@@ -3126,7 +3126,8 @@ const AUDIT = `(async () => {
   // Text: each element with its own words, against what's painted behind it.
   for (const el of document.querySelectorAll("body *")) {
     const own = [...el.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim()).map((n) => n.textContent.trim()).join(" ");
-    if (!own || !vis(el) || el.closest("[aria-hidden=true]")) continue;
+    // Words only screen readers get (sr-only: a clipped 1 px box) are never seen, so they have no contrast or clipping to check.
+    if (!own || !vis(el) || el.closest("[aria-hidden=true], .sr-only")) continue;
     if (el.closest("button:disabled, [aria-disabled=true]")) continue;
     let bg = [0, 0, 0, 0], opacity = 1;
     const chain = [];

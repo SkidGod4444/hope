@@ -336,6 +336,11 @@ html.caption:not([data-cloud]) {
 /* cloud:end */
 html.caption:not([data-cloud]) .dm-caption { border-color: transparent; box-shadow: var(--wash-rim), 0 0 0 0.5px rgba(0, 0, 0, 0.12), var(--cloud-shadow); }
 html.caption:not([data-cloud]) .dm-caption-row { background: var(--wash-row); }
+/* Code's light colours are made for white paper: on the light wash they fall under 4.5:1 (the
+   audit), so code sits on paper that is mostly white, still a little blue. */
+@media (prefers-color-scheme: light) {
+  html.caption:not([data-cloud]) .md [data-streamdown="code-block"] { background: color-mix(in srgb, var(--wash) 25%, white); }
+}
 html.caption:not([data-cloud]) :is(.bg-white, .bg-side) { background-color: var(--wash-panel); }
 /* On Apple's glass (macOS 26+; main.mjs gives the cloud's window real Liquid Glass, as the pill has)
    the window is the card itself, because that glass fills a whole window: no room round it, one

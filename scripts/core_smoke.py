@@ -552,9 +552,11 @@ cards, counted, did = look_then("click 100 50 the Send button", "Mail|com.apple.
 ok(len(cards) == 1 and cards[0].get("why") == "Hope just looked at an email" and not did, f"Send after a look at Mail: a card, not a countdown ({cards})")
 cards, counted, did = look_then(f"run rm {gone}", "Messages|com.apple.MobileSMS")
 ok(len(cards) == 1 and cards[0].get("why") == "Hope just looked at messages", f"after a look at Messages: a card ({cards})")
+# On Windows every command counts down as "Running a command" (lookonly::check reads no cmd quoting).
+rm_words = "Running a command" if ready["platform"] == "windows" else "Deleting files"
 for front in ["Finder|com.apple.finder", "Notes|com.apple.Notes", ""]:
     cards, counted, did = look_then(f"run rm {gone}", front)
-    ok(not cards and [c["label"] for c in counted] == ["Deleting files"], f"after a look at {front.split('|')[0] or 'an unknown app'}: it counts down as before ({cards})")
+    ok(not cards and [c["label"] for c in counted] == [rm_words], f"after a look at {front.split('|')[0] or 'an unknown app'}: it counts down as before ({cards})")
 send("settings.set", action="run-command", mode=modes["run-command"])
 
 send("settings.set", action="type", mode="ask")

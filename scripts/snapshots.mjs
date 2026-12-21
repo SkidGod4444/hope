@@ -122,8 +122,13 @@ const SHOTS = [
   // other agents' news ("2 need you", "1 done"), all of it at once, and nothing when idle. The last
   // two are the Mac's glass over a busy backdrop, bright and dark.
   ...["pill-listening", "pill-working", "pill-needs-ok", "pill-countdown", "pill-stopped", "pill-others", "pill-mixed", "pill-idle"].map((n) => [n, "pill", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", `${n}.js`) }]),
-  ["pill-glass", "pill", { HOPE_SNAPSHOT_MATERIAL: "glass", HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "pill-mixed.js") }],
-  ["pill-glass-dark", "pill", { HOPE_SNAPSHOT_MATERIAL: "glass", HOPE_SNAPSHOT_STANDIN: "dark", HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "pill-others.js") }],
+  // Liquid glass is macOS's (electron-liquid-glass); elsewhere the pill has no glass to draw.
+  ...(process.platform === "darwin"
+    ? [
+        ["pill-glass", "pill", { HOPE_SNAPSHOT_MATERIAL: "glass", HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "pill-mixed.js") }],
+        ["pill-glass-dark", "pill", { HOPE_SNAPSHOT_MATERIAL: "glass", HOPE_SNAPSHOT_STANDIN: "dark", HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "pill-others.js") }],
+      ]
+    : []),
   ["setup", "setup", {}],
   ["main", "main", {}],
   ["chat", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "chat.js") }],
