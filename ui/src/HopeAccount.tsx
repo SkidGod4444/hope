@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { errorText } from "./errors";
 import { set, useStore } from "./store";
+import { topUpPick } from "./top-up";
 
 /** An amount from Hope's server (cents) in the user's own way of writing money. */
 function money(cents: number, currency: string) {
@@ -9,6 +10,68 @@ function money(cents: number, currency: string) {
   } catch {
     return `${(cents / 100).toFixed(2)} ${currency}`;
   }
+}
+
+/** The user's own top-up: whole dollars within the server's limits, saved on Hope's server. */
+function TopUpAmount({ dollars, limits, onSaved }: { dollars: number; limits: { min: number; max: number }; onSaved: (d: number) => void }) {
+  const [text, setText] = useState(String(dollars));
+  const [saving, setSaving] = useState(false);
+  const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
+  useEffect(() => setText(String(dollars)), [dollars]);
+  const changed = text.trim().replace(/^\$\s*/, "") !== String(dollars);
+  const save = async () => {
+    const pick = topUpPick(text, limits);
+    if ("error" in pick) return setNote({ text: pick.error, error: true });
+    setSaving(true);
+    setNote(null);
+    try {
+      const r = await window.hope.server!.setTopUp(pick.dollars);
+      if (r.error || r.topUpDollars === undefined) return setNote({ text: r.error ?? "Couldn't save that. Try again in a minute.", error: true });
+      onSaved(r.topUpDollars);
+      setNote({ text: "Saved.", error: false });
+    } catch (e) {
+      setNote({ text: errorText(e), error: true });
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="mt-2.5">
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <label htmlFor="top-up-dollars" className="text-[13px] text-muted">
+          Top-up amount
+        </label>
+        <div className="flex h-8 items-center rounded-full border border-line px-3 focus-within:border-ink">
+          <span className="text-[13.5px] text-muted">$</span>
+          <input
+            id="top-up-dollars"
+            inputMode="numeric"
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              setNote(null);
+            }}
+            aria-describedby="top-up-note"
+            className="w-12 bg-transparent pl-0.5 text-[13.5px] outline-none"
+          />
+        </div>
+        {changed && (
+          <button disabled={saving} className="h-8 rounded-full bg-ink px-3.5 text-[13px] font-semibold text-white hover:bg-black disabled:opacity-50">
+            {saving ? "Saving…" : "Save"}
+          </button>
+        )}
+      </form>
+      <p id="top-up-note" className={`mt-1 text-[12.5px] ${note?.error ? "font-medium text-ink" : "text-muted"}`}>
+        {note?.text ?? `$${limits.min} to $${limits.max}, charged to your card each time credits run low.`}
+      </p>
+    </div>
+  );
 }
 
 /** A start the Hope account refused (core/src/hope_gate.rs): why, and the way to fix it. Stays
@@ -94,6 +157,9 @@ export function HopePlans() {
 
   const { access, prices } = acct;
   const tax = prices.taxOnTop ? " plus tax" : "";
+  // The user's own top-up, at the plan's rate (a credit a dollar); the plan's own until they pick.
+  const topUpDollars = acct.topUpDollars ?? prices.topUp.cents / 100;
+  const topUp = { cents: topUpDollars * 100, credits: (topUpDollars * 100 * prices.topUp.credits) / prices.topUp.cents };
   const credits = acct.credits?.available ?? 0;
   const startedHopeAi = access.hopeAI || credits > 0 || access.topUp !== "none" || access.selected === "hope_ai";
   const own = acct.ownAgent;
@@ -106,9 +172,12 @@ export function HopePlans() {
             <span className="text-[15px] font-medium">Hope Plus</span>
             <p className="mt-0.5 text-[13px] text-muted">
               {startedHopeAi
-                ? `${credits.toLocaleString(undefined, { maximumFractionDigits: 2 })} credits left. When they run low, ${prices.topUp.credits} more are added for ${money(prices.topUp.cents, prices.currency)}${tax} from your card. Includes voice and your own agents.`
-                : `Claude, voice and your own agents. ${money(prices.start.cents, prices.currency)}${tax} for ${prices.start.credits} credits, then ${prices.topUp.credits} more for ${money(prices.topUp.cents, prices.currency)}${tax} each time they run low.`}
+                ? `${credits.toLocaleString(undefined, { maximumFractionDigits: 2 })} credits left. When they run low, ${topUp.credits} more are added for ${money(topUp.cents, prices.currency)}${tax} from your card. Includes voice and your own agents.`
+                : `Claude, voice and your own agents. ${money(prices.start.cents, prices.currency)}${tax} for ${prices.start.credits} credits, then ${topUp.credits} more for ${money(topUp.cents, prices.currency)}${tax} each time they run low.`}
             </p>
+            {startedHopeAi && prices.topUpDollars && (
+              <TopUpAmount dollars={topUpDollars} limits={prices.topUpDollars} onSaved={(d) => setAcct({ ...acct, topUpDollars: d })} />
+            )}
             {access.topUp === "pending" && <p className="mt-1 text-[13px] text-muted">Adding credits from your card…</p>}
             {access.topUp === "card_failed" && <p className="mt-1 text-[13px] font-medium text-ink">Your card was declined. Update it to add credits.</p>}
           </div>

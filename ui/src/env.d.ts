@@ -10,6 +10,8 @@ type HopePrices = {
   taxOnTop: boolean;
   start: { cents: number; credits: number };
   topUp: { cents: number; credits: number };
+  /** What a user may pick for their own top-up, in whole dollars (absent from older servers). */
+  topUpDollars?: { min: number; max: number };
   ownAgent: { cents: number; every: string };
 };
 /** Settings › Account: everything about the plans, read together. */
@@ -18,6 +20,8 @@ type HopeAccount = {
   unreachable?: boolean;
   access?: HopeAccess;
   credits?: { available: number } | null;
+  /** The user's own top-up in dollars; null until the server says. */
+  topUpDollars?: number | null;
   prices?: HopePrices;
   ownAgent?: { status: string | null; access: boolean; paidThrough: string | null; renews: boolean } | null;
 };
@@ -35,6 +39,7 @@ interface Window {
       known: () => Promise<HopeKnown | null>;
       account: () => Promise<HopeAccount | null>;
       open: (kind: HopePage) => Promise<{ ok?: true; error?: string }>;
+      setTopUp: (dollars: number) => Promise<{ topUpDollars?: number; error?: string }>;
     };
     appleDictation: () => Promise<boolean>;
     openFullDiskAccess: () => void;

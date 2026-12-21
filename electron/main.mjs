@@ -679,6 +679,13 @@ ipcMain.handle("hope:open", async (e, kind) => {
   watchForPayment();
   return { ok: true };
 });
+// The user's own top-up, in whole dollars; Hope's server checks it and has the last word.
+ipcMain.handle("hope:top-up", async (e, dollars) => {
+  if (fromOurPage(e) && snapshotAccount) return { topUpDollars: Number(dollars) };
+  if (!fromOurPage(e) || !hopeAccount) return { error: "This build has no Hope account." };
+  if (!Number.isInteger(dollars)) return { error: "Choose a top-up in whole dollars." };
+  return hopeAccount.setTopUp(dollars);
+});
 ipcMain.on("account:open", (e) => {
   if (fromOurPage(e)) account?.open?.();
 });

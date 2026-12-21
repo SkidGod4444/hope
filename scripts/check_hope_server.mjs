@@ -130,8 +130,10 @@ check("signed out at Clerk: not signed in", await tokens.signedIn(), false);
 
 // ---------------------------------------------------------------- Hope's server: the gate and the account page
 const hs = { requests: [], replies: {}, down: false };
-const stand = http.createServer((req, res) => {
-  hs.requests.push({ method: req.method, path: req.url, auth: req.headers.authorization });
+const stand = http.createServer(async (req, res) => {
+  let text = "";
+  for await (const chunk of req) text += chunk;
+  hs.requests.push({ method: req.method, path: req.url, auth: req.headers.authorization, body: text });
   const key = `${req.method} ${req.url}`;
   const queue = hs.replies[key];
   const [status, body] = Array.isArray(queue) && Array.isArray(queue[0]) ? (queue.length > 1 ? queue.shift() : queue[0]) : (queue ?? [404, { error: "no such route" }]);
@@ -208,8 +210,11 @@ check("the server down: unreachable", await gone.access(false), { reason: "unrea
 hs.requests = [];
 hs.replies = {
   "GET /billing/access": [200, allows()],
-  "GET /billing/balance": [200, { plan: { active: true }, credits: { available: 12.5, balance: 12.5 }, topUp: "none" }],
-  "GET /billing/prices": [200, { currency: "USD", taxOnTop: true, start: { cents: 2000, credits: 25 }, topUp: { cents: 1000, credits: 10 }, ownAgent: { cents: 599 } }],
+  "GET /billing/balance": [200, { plan: { active: true }, credits: { available: 12.5, balance: 12.5 }, topUp: "none", topUpDollars: 25 }],
+  "GET /billing/prices": [
+    200,
+    { currency: "USD", taxOnTop: true, start: { cents: 2000, credits: 25 }, topUp: { cents: 1000, credits: 10 }, topUpDollars: { min: 5, max: 100 }, ownAgent: { cents: 599 } },
+  ],
   "GET /billing/own-agent": [200, { status: null, access: false }],
 };
 const acct = await hope.account();
@@ -220,6 +225,21 @@ check("the account page: plan, credits and prices, all looked up", [acct.signedI
   2000,
   0,
 ]);
+check("the account page: the user's top-up and what they may pick", [acct.topUpDollars, acct.prices.topUpDollars], [25, { min: 5, max: 100 }]);
+
+// The user's own top-up: whole dollars, saved on the server, which has the last word.
+hs.requests = [];
+hs.replies = { "PUT /billing/top-up": [200, { topUpDollars: 40 }] };
+check("a new top-up: PUT /billing/top-up with the dollars", [await hope.setTopUp(40), sent(), JSON.parse(hs.requests[0].body)], [
+  { topUpDollars: 40 },
+  ["PUT /billing/top-up"],
+  { dollars: 40 },
+]);
+hs.replies = { "PUT /billing/top-up": [400, { error: "Choose a top-up of $5 to $100, in whole dollars." }] };
+check("a top-up the server refuses: its own words", await hope.setTopUp(400), { error: "Choose a top-up of $5 to $100, in whole dollars." });
+hs.replies = { "PUT /billing/top-up": [401, { error: "Sign in first." }] };
+check("a top-up while signed out", await hope.setTopUp(40), { error: "Sign in to Hope first." });
+check("a top-up with the server down", await gone.setTopUp(40), { error: "Hope can't reach its server. Check your connection and try again." });
 hs.replies["GET /billing/prices"] = [401, { error: "Sign in first." }];
 check("the account page signed out", await hope.account(), { signedIn: false });
 

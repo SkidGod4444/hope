@@ -164,13 +164,14 @@ function saidIn(b) {
  */
 export function hopeServer({ url, token, fetch = globalThis.fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
   /** {status, body}, or {signedOut: true}. Throws when the server or the sign-in can't be reached. */
-  async function request(method, path) {
+  async function request(method, path, body = {}) {
     const t = await token();
     if (!t) return { signedOut: true };
+    const sends = method !== "GET";
     const res = await fetch(`${url}${path}`, {
       method,
-      headers: { authorization: `Bearer ${t}`, ...(method === "POST" ? { "content-type": "application/json" } : {}) },
-      ...(method === "POST" ? { body: "{}" } : {}),
+      headers: { authorization: `Bearer ${t}`, ...(sends ? { "content-type": "application/json" } : {}) },
+      ...(sends ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(SERVER_WAIT_MS),
     });
     return { status: res.status, body: await res.json().catch(() => null) };
@@ -229,11 +230,27 @@ export function hopeServer({ url, token, fetch = globalThis.fetch, sleep = (ms) 
           signedIn: true,
           access: a,
           credits: credits && typeof credits.available === "number" ? { available: credits.available } : null,
+          // The user's own top-up in dollars; what they may pick is in prices.topUpDollars.
+          topUpDollars: balance.status === 200 && Number.isInteger(balance.body?.topUpDollars) ? balance.body.topUpDollars : null,
           prices: prices.body,
           ownAgent: ownAgent.status === 200 ? ownAgent.body : null,
         };
       } catch {
         return { unreachable: true };
+      }
+    },
+
+    /** Save the user's own top-up, in whole dollars: {topUpDollars} as the server saved it, or {error}. */
+    async setTopUp(dollars) {
+      try {
+        const r = await request("PUT", "/billing/top-up", { dollars });
+        if (r.signedOut || r.status === 401) return { error: "Sign in to Hope first." };
+        if (r.status !== 200 || !Number.isInteger(r.body?.topUpDollars)) {
+          return { error: saidIn(r.body) ?? "Hope's server couldn't save that. Try again in a minute." };
+        }
+        return { topUpDollars: r.body.topUpDollars };
+      } catch {
+        return { error: "Hope can't reach its server. Check your connection and try again." };
       }
     },
 

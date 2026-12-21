@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld("hope", {
     known: () => ipcRenderer.invoke("hope:known"),
     account: () => ipcRenderer.invoke("hope:account"),
     open: (kind) => ipcRenderer.invoke("hope:open", kind),
+    setTopUp: (dollars) => ipcRenderer.invoke("hope:top-up", dollars),
   },
   // macOS: Apple's own Dictation is on (its shortcut may be Control twice, as "⌃ twice" is).
   appleDictation: () => ipcRenderer.invoke("dictation:apple"),
