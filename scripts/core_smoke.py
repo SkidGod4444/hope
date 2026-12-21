@@ -501,8 +501,10 @@ ok(not counted and len(pressed) == 1, "any other click is done at once")
 counted, pressed, looked, out = counted_step("keys return", front="Messages")
 ok(looked == ["front"] and [c["label"] for c in counted] == ["Sending a message"] and len(pressed) == 1 and pressed[0]["key"] in ("return", "enter"),
    f"Return with Messages in front counts down, then presses it ({[c.get('label') for c in counted]}, {pressed})")
-counted, pressed, looked, out = counted_step("keys cmd+return", front="Mail")
-ok([c["label"] for c in counted] == ["Sending email"] and len(pressed) == 1, "\u2318Return with Mail in front counts down")
+if mac:
+    # Mail is Apple's; elsewhere "cmd" means ctrl (tools.rs), and no Mail is in front to send.
+    counted, pressed, looked, out = counted_step("keys cmd+return", front="Mail")
+    ok([c["label"] for c in counted] == ["Sending email"] and len(pressed) == 1, "\u2318Return with Mail in front counts down")
 counted, pressed, looked, out = counted_step("keys return", front="Safari")
 ok(looked == ["front"] and not counted and len(pressed) == 1, "Return in another app: at once")
 counted, pressed, looked, out = counted_step("keys cmd+t", front="Messages")

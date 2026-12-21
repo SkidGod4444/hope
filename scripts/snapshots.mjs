@@ -350,8 +350,12 @@ for (const theme of ["light", "dark"])
         const large = name === "cloud-style-large";
         // Large: 18 px words in a card and a window 1.2 times the size; dark: the usual size, dark paper.
         const want = large ? { window: { width: 464, height: 416 }, width: 432, words: 18 } : { window: { width: 392, height: 352 }, width: 360, words: 15 };
-        if (JSON.stringify(res.before) !== JSON.stringify({ width: 392, height: 352 })) why.push(`the window began ${JSON.stringify(res.before)}, want 392x352`);
-        if (JSON.stringify(res.window) !== JSON.stringify(want.window)) why.push(`the window is ${JSON.stringify(res.window)}, want ${JSON.stringify(want.window)}`);
+        // A short screen (GitHub's macOS runner) keeps the window shorter than 352 from the start; then
+        // only its width is exact, and its height mustn't shrink (the card fitting is checked below).
+        const cut = res.before?.height < 352;
+        if (res.before?.width !== 392 || res.before?.height > 352) why.push(`the window began ${JSON.stringify(res.before)}, want 392x352`);
+        if (cut ? res.window?.width !== want.window.width || res.window?.height < res.before.height : JSON.stringify(res.window) !== JSON.stringify(want.window))
+          why.push(`the window is ${JSON.stringify(res.window)}, want ${JSON.stringify(want.window)}${cut ? ` (the screen cut it to ${res.before.height} tall)` : ""}`);
         if (res.card?.width !== want.width) why.push(`the card is ${res.card?.width} wide, want ${want.width}`);
         if (!res.inside) why.push(`the card isn't inside its window, shadow's room and all: ${JSON.stringify(res.card)} in ${JSON.stringify(res.window)}`);
         if (Math.abs(res.words - want.words) > 0.05) why.push(`the words are ${res.words} px, want ${want.words}`);
@@ -418,9 +422,10 @@ for (const theme of ["light", "dark"])
         res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
       } catch {}
       const has = (what, decided) => res?.rows?.some(([w, d]) => w === what && d === decided);
-      const good = has("File change", "You allowed it") && has("Schedule", "Added") && has("Bot", "Added") && !res.rows.some(([w]) => /^[a-z]+(-[a-z]+)+$/.test(w ?? ""));
+      // A new file in the chat's own folder needs no yes since the cards went (b3a8f95).
+      const good = has("File change", "Allowed (a new file in the chat's own folder)") && has("Schedule", "Added") && has("Bot", "Added") && !res.rows.some(([w]) => /^[a-z]+(-[a-z]+)+$/.test(w ?? ""));
       if (!good) problems.push(`${name} ${theme}: ${JSON.stringify(res)}`);
-      else note += " plain words: File change · You allowed it, Schedule · Added, Bot · Added";
+      else note += " plain words: File change · Allowed (a new file in the chat's own folder), Schedule · Added, Bot · Added";
     }
     if (name === "bots-new" || name === "schedules-delete" || name === "chat-draft") {
       let res = null;

@@ -1214,7 +1214,14 @@ mod tests {
         ended(&r.app, &chat.id).await;
         assert!(t0.elapsed() < Duration::from_secs(5), "stopped in {:?}", t0.elapsed());
         assert_eq!(r.last_said(&o).1, "cancelled");
-        assert_eq!(r.tool_out(&o).1, "The user stopped this command.");
+        // On Windows every command counts down first (lookonly::check), even on "always", so Stop
+        // lands in the 3 s countdown and the command never starts; elsewhere it stops a running one.
+        let words = if cfg!(windows) {
+            "The user stopped this, so it was not done. Don't try it again unless they ask; say what you'd do instead."
+        } else {
+            "The user stopped this command."
+        };
+        assert_eq!(r.tool_out(&o).1, words);
         assert_eq!(r.last_said(&chat).1, "cancelled");
         let ledger = r.app.db(|d| d.ledger_list(50)).unwrap();
         assert!(ledger.iter().any(|l| l.action == "ask-bot" && l.decision == "stopped"));
