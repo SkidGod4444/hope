@@ -358,9 +358,12 @@ for (const theme of ["light", "dark"])
         // A short screen (GitHub's macOS runner) keeps the window shorter than 352 from the start; then
         // only its width is exact, and its height mustn't shrink (the card fitting is checked below).
         const cut = res.before?.height < 352;
+        // A card is never taller than half the screen's room less 56 px (cloud-style.mjs fitCard): on
+        // a screen too short for the large card (GitHub's Windows runner) the window is that tall.
+        if (res.screen?.height) want.window.height = Math.min(want.window.height - 32, Math.floor((res.screen.height - 56) / 2)) + 32;
         if (res.before?.width !== 392 || res.before?.height > 352) why.push(`the window began ${JSON.stringify(res.before)}, want 392x352`);
         if (cut ? res.window?.width !== want.window.width || res.window?.height < res.before.height : JSON.stringify(res.window) !== JSON.stringify(want.window))
-          why.push(`the window is ${JSON.stringify(res.window)}, want ${JSON.stringify(want.window)}${cut ? ` (the screen cut it to ${res.before.height} tall)` : ""}`);
+          why.push(`the window is ${JSON.stringify(res.window)}, want ${JSON.stringify(want.window)}${cut ? ` (the screen cut it to ${res.before.height} tall)` : ""}${res.screen ? ` on a ${res.screen.width}x${res.screen.height} screen` : ""}`);
         if (res.card?.width !== want.width) why.push(`the card is ${res.card?.width} wide, want ${want.width}`);
         if (!res.inside) why.push(`the card isn't inside its window, shadow's room and all: ${JSON.stringify(res.card)} in ${JSON.stringify(res.window)}`);
         if (Math.abs(res.words - want.words) > 0.05) why.push(`the words are ${res.words} px, want ${want.words}`);

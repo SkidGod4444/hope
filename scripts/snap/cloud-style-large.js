@@ -29,6 +29,8 @@
     found: !!card,
     before,
     window: { width: innerWidth, height: innerHeight },
+    // The screen's room (its work area): a card is never taller than half of it, less 56 px.
+    screen: { width: screen.availWidth, height: screen.availHeight },
     card: r ? { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) } : null,
     inside: !!r && r.left >= 15 && r.top >= 15 && r.right <= innerWidth - 15 && r.bottom <= innerHeight - 15,
     zoom,
