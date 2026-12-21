@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { errorText } from "./errors";
 import { set, useStore } from "./store";
-import { topUpPick } from "./top-up";
+import { topUpPick, topUpSplit } from "./top-up";
 
 /** An amount from Hope's server (cents) in the user's own way of writing money. */
 function money(cents: number, currency: string) {
@@ -159,7 +159,12 @@ export function HopePlans() {
   const tax = prices.taxOnTop ? " plus tax" : "";
   // The user's own top-up, at the plan's rate (a credit a dollar); the plan's own until they pick.
   const topUpDollars = acct.topUpDollars ?? prices.topUp.cents / 100;
-  const topUp = { cents: topUpDollars * 100, credits: (topUpDollars * 100 * prices.topUp.credits) / prices.topUp.cents };
+  const split = topUpSplit(topUpDollars, prices.topUp);
+  const topUp = { cents: topUpDollars * 100, credits: split.credits };
+  // Above the plan's own top-up, only part comes at once: say when the rest arrives.
+  const whenLow = split.later
+    ? `When they run low, your card is charged ${money(topUp.cents, prices.currency)}${tax} for ${split.credits} credits: ${split.now} right away, the other ${split.later} once the payment clears (up to 2 days).`
+    : `When they run low, ${topUp.credits} more are added for ${money(topUp.cents, prices.currency)}${tax} from your card.`;
   const credits = acct.credits?.available ?? 0;
   const startedHopeAi = access.hopeAI || credits > 0 || access.topUp !== "none" || access.selected === "hope_ai";
   const own = acct.ownAgent;
@@ -172,7 +177,7 @@ export function HopePlans() {
             <span className="text-[15px] font-medium">Hope Plus</span>
             <p className="mt-0.5 text-[13px] text-muted">
               {startedHopeAi
-                ? `${credits.toLocaleString(undefined, { maximumFractionDigits: 2 })} credits left. When they run low, ${topUp.credits} more are added for ${money(topUp.cents, prices.currency)}${tax} from your card. Includes voice and your own agents.`
+                ? `${credits.toLocaleString(undefined, { maximumFractionDigits: 2 })} credits left. ${whenLow} Includes voice and your own agents.`
                 : `Claude, voice and your own agents. ${money(prices.start.cents, prices.currency)}${tax} for ${prices.start.credits} credits, then ${topUp.credits} more for ${money(topUp.cents, prices.currency)}${tax} each time they run low.`}
             </p>
             {startedHopeAi && prices.topUpDollars && (

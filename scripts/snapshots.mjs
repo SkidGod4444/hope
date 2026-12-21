@@ -576,7 +576,7 @@ for (const theme of ["light", "dark"])
       } catch {}
       const want = {
         "account-start": { buttons: ["Sign in or out", "Start", "Start"], says: ["$20 plus tax for 25 credits", "$5.99 a month plus tax"] },
-        "account-credits": { buttons: ["Sign in or out", "Billing"], says: ["12.5 credits left", "25 more are added for $25 plus tax", "Top-up amount", "$5 to $100"] },
+        "account-credits": { buttons: ["Sign in or out", "Billing"], says: ["12.5 credits left", "charged $25 plus tax for 25 credits: 10 right away, the other 15 once the payment clears", "Top-up amount", "$5 to $100"] },
         "account-card": { buttons: ["Sign in or out", "Update card", "Manage"], says: ["Your card was declined", "and renews then"] },
         "account-unreachable": { buttons: ["Sign in or out", "Try again"], says: ["Can't reach Hope's server"] },
         refusal: { buttons: ["Open account", "✕"], says: ["Talking to Hope comes with Hope Plus"] },
