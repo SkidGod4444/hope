@@ -3051,7 +3051,9 @@ const MEASURE = `(() => {
   const area = wco && wco.getTitlebarAreaRect();
   return { os: document.documentElement.dataset.os, material: document.documentElement.dataset.material,
     controls: wco ? { visible: wco.visible, free: [Math.round(area.x), Math.round(area.width), Math.round(area.height)] } : null,
-    dark: matchMedia("(prefers-color-scheme: dark)").matches, body: getComputedStyle(document.body).backgroundColor, parts: out };
+    dark: matchMedia("(prefers-color-scheme: dark)").matches, body: getComputedStyle(document.body).backgroundColor,
+    // The window and the screen's room (work area) it was drawn on: a cloud is fitted to its screen.
+    window: { w: innerWidth, h: innerHeight }, screen: { w: screen.availWidth, h: screen.availHeight }, parts: out };
 })()`;
 // After the picture (HOPE_SNAPSHOT_AUDIT=1, scripts/audit.mjs reads it): what a person on a keyboard
 // or with weak eyes would trip on, per view and theme. Clickables (buttons, links, ARIA roles, form

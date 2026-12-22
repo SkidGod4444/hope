@@ -15,6 +15,13 @@ full = lambda r: r.endswith("px") and "e+" in r
 # depends on how fast that build ran the step before. Their following and holding still are checked
 # from the log's numbers (snapshots.mjs); here everything else about them must still match.
 MOVES = {"caption-follow"}
+# A cloud is never taller than half its screen's room less 56 px (electron/cloud-style.mjs fitCard), so
+# on a short screen (GitHub's macOS runner) its window is shorter. A part filling that window then
+# differs in height for the screen's sake, not the look's: that's noted, not counted, but only when
+# the shorter one is exactly that fitted height on its own screen.
+def fitted(J, p):
+    win, scr = J.get("window"), J.get("screen")
+    return bool(win and scr) and p["x"] == 0 and p["y"] == 0 and p["h"] == win["h"] and p["h"] == (scr["h"] - 56) // 2 + 32
 for name in sorted(os.listdir(a_dir)):
     if not name.startswith(a_os + "-") or not name.endswith(".json") or name.endswith(".script.json"): continue
     # "darwin-caption-markdown-dark.json" is the view "caption-markdown".
@@ -33,6 +40,8 @@ for name in sorted(os.listdir(a_dir)):
         if not q: diffs.append(f"{p['sel']}#{p['i']} '{p['text'][:20]}' only on {a_os}"); continue
         for f in ["x", "y", "w", "h"]:
             if moves and f in ("x", "y"): continue
+            if f == "h" and p["h"] != q["h"] and fitted(*((A, p) if p["h"] < q["h"] else (B, q))):
+                print(f"   {p['sel']}#{p['i']} h {p['h']} vs {q['h']}: the cloud fitted to a short screen ({A.get('screen')} vs {B.get('screen')})"); continue
             if abs(p[f] - q[f]) > tol: diffs.append(f"{p['sel']}#{p['i']} '{p['text'][:20]}' {f} {p[f]} vs {q[f]}")
         for f in ["bg", "color", "font", "size", "radius"]:
             if f == "radius" and (moves or (full(p[f]) and full(q[f]))): continue
