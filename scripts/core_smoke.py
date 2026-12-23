@@ -2,7 +2,7 @@
 import json, os, queue, subprocess, sys, tempfile, threading, time
 
 core, data = sys.argv[1], sys.argv[2]
-env = dict(os.environ, HOPE_DATA_DIR=data, HOPE_SCHEDULE_TICK_MS="300")
+env = dict(os.environ, HOPE_DATA_DIR=data, HOPE_SCHEDULE_TICK_MS="300", HOPE_COUNTDOWN_MS="600")
 p = subprocess.Popen([core], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, text=True, encoding="utf-8", bufsize=1)
 q = queue.Queue()
 threading.Thread(target=lambda: [q.put(json.loads(l)) for l in p.stdout], daemon=True).start()
@@ -106,27 +106,36 @@ ta0 = send("threads.create", agent="echo")["result"]["id"]
 i = len(seen)
 send("threads.send", id=ta0, text="run ls -la")
 if ready["platform"] == "windows":
-    # On Windows every command asks for now (core/src/lookonly.rs), even one that only looks.
-    appr = wait(lambda m: m.get("event") == "approval.request")
-    card = [m for m in send("threads.get", id=ta0)["result"]["messages"] if m["role"] == "approval"][-1]
-    ok("on Windows every command asks" in (card["meta"].get("why") or ""), "Auto on Windows: every command asks, and the card says why")
-    time.sleep(0.6)
-    send("approvals.respond", id=appr["approvalId"], decision="deny")
+    # On Windows every command counts down for now (core/src/lookonly.rs), even one that only looks.
+    cd = wait(lambda m: m.get("event") == "countdown.started")
+    ok(cd.get("label") == "Running a command", "Auto on Windows: every command counts down first")
+    send("countdowns.stop", id=cd["id"])
     wait(lambda m: m.get("event") == "turn.ended" and m["threadId"] == ta0)
 else:
     wait(lambda m: m.get("event") == "turn.ended" and m["threadId"] == ta0)
     ran0 = [m["message"] for m in seen[i:] if m.get("event") == "message.updated" and m["message"]["role"] == "tool"]
     ok(not any(m.get("event") == "approval.request" for m in seen[i:]) and ran0 and ran0[-1]["meta"]["status"] == "done",
        "Auto: a command with nothing risky in it runs without a card")
+    # A risky command counts down in the pill (2026-12-17), no card; stopped, it isn't run.
+    i = len(seen)
     send("threads.send", id=ta0, text="run rm -f hope-smoke-nothing")
-    appr = wait(lambda m: m.get("event") == "approval.request")
-    card = [m for m in send("threads.get", id=ta0)["result"]["messages"] if m["role"] == "approval"][-1]
-    ok("rm changes, moves, saves or deletes files" in (card["meta"].get("why") or ""), "Auto: a risky command asks, and the card says why")
-    time.sleep(0.6)
-    send("approvals.respond", id=appr["approvalId"], decision="deny")
+    cd = wait(lambda m: m.get("event") == "countdown.started")
+    ok(cd.get("label") == "Deleting files" and not any(m.get("event") == "approval.request" for m in seen[i:]), "Auto: a risky command counts down, no card, generic words")
+    send("countdowns.stop", id=cd["id"])
     wait(lambda m: m.get("event") == "turn.ended" and m["threadId"] == ta0)
+    ok(any(m.get("event") == "countdown.ended" and m.get("id") == cd["id"] and m.get("status") == "stopped" for m in seen[i:])
+       and any(r["decision"] == "stopped by the user during the countdown" for r in send("ledger.list")["result"]), "Auto: a countdown stopped isn't run, and the activity log says so")
     ok(any(r["decision"] == "allowed (auto: nothing risky)" for r in send("ledger.list")["result"]), "Auto: what ran unasked is in the activity log")
-send("settings.set", action="run-command", mode="ask")  # the checks below are about asking
+# Creating or changing a file is done at once by default (2026-12-17): the old copy is kept for undo.
+ok(next(r["mode"] for r in send("settings.get")["result"]["modes"] if r["action"] == "write-file") == "always", "files default to Always (no card)")
+at_once = os.path.join(tempfile.mkdtemp(prefix="hope-smoke-"), "at-once.txt")
+i = len(seen)
+end, tool = turn(f"write {at_once}\nnow")
+ok(tool and tool["meta"]["status"] == "done" and open(at_once).read() == "now" and not any(m.get("event") in ("approval.request", "countdown.started") for m in seen[i:]),
+   "a file is written at once: no card, no countdown")
+# The checks below are about asking: both set to Ask, where the card still shows.
+send("settings.set", action="run-command", mode="ask")
+send("settings.set", action="write-file", mode="ask")
 
 end, tool = turn("run echo hi-from-hope", "once")
 ok(tool and tool["meta"]["status"] == "done" and "hi-from-hope" in tool["meta"]["output"], "approved command ran and returned output")
@@ -174,7 +183,7 @@ ok(open(ok_path).read() == "v2" and os.path.isdir(journal) and len(os.listdir(jo
 
 hist = send("threads.get", id=tid)["result"]
 roles = [m["role"] for m in hist["messages"]]
-ok(roles.count("user") == 10 and "approval" in roles and "tool" in roles, f"history saved ({len(roles)} messages)")
+ok(roles.count("user") == 11 and "approval" in roles and "tool" in roles, f"history saved ({len(roles)} messages)")
 ledger = send("ledger.list")["result"]
 ok(any(r["decision"] == "declined" for r in ledger) and any(r["decision"] == "allowed (this chat)" for r in ledger), f"ledger has {len(ledger)} rows")
 
@@ -185,12 +194,12 @@ end, tool = turn(f"write {new_path}\nnew", "once")
 end, tool = turn(f"write {user_path}\nagent", "once")
 open(user_path, "w").write("user edit")
 open_changes = send("threads.changes", id=tid)["result"]
-ok(len(open_changes) == 4 and open_changes[0]["path"].endswith("undo-user.txt"), f"4 file changes recorded, newest first")
+ok(len(open_changes) == 5 and open_changes[0]["path"].endswith("undo-user.txt"), f"5 file changes recorded, newest first ({len(open_changes)})")
 r = send("threads.undo", id=tid)["result"]
-ok(r["restored"] == 1 and r["removed"] == 2 and len(r["skipped"]) == 1 and "changed after" in r["skipped"][0]["why"], f"undo: {r['restored']} restored, {r['removed']} moved away, {len(r['skipped'])} left alone")
-ok(not os.path.exists(ok_path) and not os.path.exists(new_path) and open(user_path).read() == "user edit", "files the agent made are gone, your edit is kept")
+ok(r["restored"] == 1 and r["removed"] == 3 and len(r["skipped"]) == 1 and "changed after" in r["skipped"][0]["why"], f"undo: {r['restored']} restored, {r['removed']} moved away, {len(r['skipped'])} left alone")
+ok(not os.path.exists(ok_path) and not os.path.exists(new_path) and not os.path.exists(at_once) and open(user_path).read() == "user edit", "files the agent made are gone, your edit is kept")
 kept = [f for f in os.listdir(journal) if "-undone-" in f]
-ok(len(kept) == 3, f"what undo replaced is kept in the journal ({len(kept)} files)")
+ok(len(kept) == 4, f"what undo replaced is kept in the journal ({len(kept)} files)")
 r = send("threads.undo", id=tid)["result"]
 ok(r["restored"] == 0 and r["removed"] == 0 and len(r["skipped"]) == 1, "undo again changes nothing")
 ok(any(x["action"] == "undo" for x in send("ledger.list")["result"]), "undo is in the activity log")
@@ -382,9 +391,21 @@ def look():
     send("screen.result", requestId=cap["requestId"], data=PNG, mime="image/png", width=800, height=500,
          display={"x": 1512, "y": 0, "width": 1600, "height": 1000}, pointer={"x": 1600, "y": 100})
     wait(lambda m: m.get("event") == "turn.ended" and m["threadId"] == t4)
+def next_input(label="", front=""):
+    """The next step the app is asked for (or a card). First the core may ask what's under the
+    point or which app is in front (2026-12-17: Buy, Send and Return in Messages count down): the
+    app's answers are `label` and `front`."""
+    while True:
+        req = wait(lambda m: m.get("event") in ("input.do", "approval.request"))
+        if req.get("event") == "input.do" and req.get("kind") == "element":
+            send("input.result", requestId=req["requestId"], note=label)
+        elif req.get("event") == "input.do" and req.get("kind") == "front":
+            send("input.result", requestId=req["requestId"], note=front)
+        else:
+            return req
 def input_turn(text, error=None):
     send("threads.send", id=t4, text=text)
-    req = wait(lambda m: m.get("event") in ("input.do", "approval.request"))
+    req = next_input()
     if req.get("event") == "input.do":
         send("input.result", requestId=req["requestId"], **({"error": error} if error else {}))
     wait(lambda m: m.get("event") == "turn.ended" and m["threadId"] == t4)
@@ -392,7 +413,7 @@ def input_turn(text, error=None):
     return req, last
 look()
 send("threads.send", id=t4, text="click 100 50 the Career tab")
-ask = wait(lambda m: m.get("event") in ("input.do", "approval.request"))
+ask = next_input()
 ok(ask.get("event") == "input.do" and ask["kind"] == "click" and ask["x"] == 1712 and ask["y"] == 100 and ask["count"] == 1 and ask["button"] == "left",
    f"click asks the app at the screen point, without a card ({ask.get('x')},{ask.get('y')})")
 send("input.result", requestId=ask["requestId"])
@@ -409,7 +430,7 @@ wait(lambda m: m.get("event") == "turn.ended" and m["threadId"] == t4)
 # The app says what was under the pointer (macOS accessibility): the agent hears it, as screen content.
 look()
 send("threads.send", id=t4, text="click 100 50 the address bar")
-ask = wait(lambda m: m.get("event") == "input.do")
+ask = next_input()
 send("input.result", requestId=ask["requestId"], note="button \u201cShow site information\u201d\n\u0007")
 wait(lambda m: m.get("event") == "turn.ended" and m["threadId"] == t4)
 under = [m for m in send("threads.get", id=t4)["result"]["messages"] if m["role"] == "tool"][-1]["meta"].get("output", "")
@@ -443,6 +464,101 @@ req, kp = input_turn("keys Shift+CMD+t 2")
 mac = sys.platform == "darwin"
 want_mods, want_shown = (["shift", "cmd"], "⇧⌘T ×2") if mac else (["ctrl", "shift"], "Ctrl+Shift+T ×2")
 ok(req.get("kind") == "keys" and req["key"] == "t" and req["mods"] == want_mods and req["times"] == 2 and want_shown in kp["meta"].get("output", ""), f"press_keys sends the shortcut in order ({req}, {kp['meta'].get('output')})")
+# Buying, paying and sending can't be undone (2026-12-17): a click on Buy now, or Return with Messages
+# or Mail in front, counts down first; stopped, nothing is pressed.
+def counted_step(text, label="", front="", stop=False):
+    i = len(seen)
+    send("threads.send", id=t4, text=text)
+    looked = []
+    while True:
+        req = wait(lambda m: m.get("event") in ("input.do", "approval.request", "countdown.started", "turn.ended") and m.get("threadId", t4) == t4 and (m.get("event") != "turn.ended" or m["threadId"] == t4))
+        if req.get("event") == "countdown.started":
+            if stop: send("countdowns.stop", id=req["id"])
+            continue
+        if req.get("event") == "input.do" and req.get("kind") in ("element", "front"):
+            looked.append(req["kind"])
+            send("input.result", requestId=req["requestId"], note=label if req["kind"] == "element" else front)
+            continue
+        if req.get("event") == "input.do":
+            send("input.result", requestId=req["requestId"])
+            wait(lambda m: m.get("event") == "turn.ended" and m["threadId"] == t4)
+        break
+    events = seen[i:]
+    counted = [m for m in events if m.get("event") == "countdown.started"]
+    pressed = [m for m in events if m.get("event") == "input.do" and m.get("kind") not in ("element", "front")]
+    out = [m for m in send("threads.get", id=t4)["result"]["messages"] if m["role"] == "tool"][-1]["meta"].get("output", "")
+    return counted, pressed, looked, out
+look()
+counted, pressed, looked, out = counted_step("click 100 50 the Buy now button", label="button \u201cBuy now\u201d")
+ok(looked == ["element"] and [c["label"] for c in counted] == ["Paying"] and len(pressed) == 1 and pressed[0]["kind"] == "click",
+   f"a click on Buy now counts down (\"Paying\"), then clicks ({[c.get('label') for c in counted]}, {looked})")
+look()
+counted, pressed, looked, out = counted_step("click 100 50 the Send button", label="button \u201cSend\u201d", stop=True)
+ok([c["label"] for c in counted] == ["Sending"] and not pressed and "The user stopped this" in out, f"stopped during its countdown: nothing is clicked ({out[:80]!r})")
+look()
+counted, pressed, looked, out = counted_step("click 100 50 the Add to cart button", label="button \u201cAdd to cart\u201d")
+ok(not counted and len(pressed) == 1, "any other click is done at once")
+counted, pressed, looked, out = counted_step("keys return", front="Messages")
+ok(looked == ["front"] and [c["label"] for c in counted] == ["Sending a message"] and len(pressed) == 1 and pressed[0]["key"] in ("return", "enter"),
+   f"Return with Messages in front counts down, then presses it ({[c.get('label') for c in counted]}, {pressed})")
+if mac:
+    # Mail is Apple's; elsewhere "cmd" means ctrl (tools.rs), and no Mail is in front to send.
+    counted, pressed, looked, out = counted_step("keys cmd+return", front="Mail")
+    ok([c["label"] for c in counted] == ["Sending email"] and len(pressed) == 1, "\u2318Return with Mail in front counts down")
+counted, pressed, looked, out = counted_step("keys return", front="Safari")
+ok(looked == ["front"] and not counted and len(pressed) == 1, "Return in another app: at once")
+counted, pressed, looked, out = counted_step("keys cmd+t", front="Messages")
+ok(not looked and not counted and len(pressed) == 1, "a shortcut that can't send doesn't even ask which app is in front")
+counted, pressed, looked, out = counted_step("type see you at 6\\n", front="Messages")
+ok([c["label"] for c in counted] == ["Sending a message"] and len(pressed) == 1 and pressed[0]["kind"] == "type", "typing a new line into Messages counts down")
+# A look at a browser, Mail or Messages (2026-12-17, the user's middle ground): that turn's commands
+# and what can't be undone ask, saying why; its plain clicks and typing don't.
+def look_then(step, front, label=""):
+    """`look` then `step` in one turn, the app answering which app is in front. What happened:
+    (card metas, countdowns, steps the app was asked to do)."""
+    i = len(seen)
+    before = len(send("threads.get", id=t4)["result"]["messages"])
+    send("threads.send", id=t4, text=f"steps look ;; {step}")
+    while True:
+        m = wait(lambda m: m.get("event") in ("screen.capture", "input.do", "approval.request", "turn.ended") and m.get("threadId", t4) == t4)
+        e = m.get("event")
+        if e == "screen.capture":
+            send("screen.result", requestId=m["requestId"], data=PNG, mime="image/png", width=800, height=500,
+                 display={"x": 1512, "y": 0, "width": 1600, "height": 1000}, pointer={"x": 1600, "y": 100})
+        elif e == "input.do":
+            note = front if m.get("kind") == "front" else label if m.get("kind") == "element" else None
+            send("input.result", requestId=m["requestId"], **({"note": note} if note is not None else {}))
+        elif e == "approval.request":
+            time.sleep(0.6)
+            send("approvals.respond", id=m["approvalId"], decision="deny")
+        else:
+            break
+    events = seen[i:]
+    cards = [x["meta"] for x in send("threads.get", id=t4)["result"]["messages"][before:] if x["role"] == "approval"]
+    counted = [x for x in events if x.get("event") == "countdown.started"]
+    did = [x for x in events if x.get("event") == "input.do" and x.get("kind") not in ("element", "front")]
+    return cards, counted, did
+modes = {m["action"]: m["mode"] for m in send("settings.get")["result"]["modes"]}
+send("settings.set", action="run-command", mode="auto")  # the default
+gone = f"hope-none-{time.time_ns()}.txt"
+cards, counted, did = look_then(f"run rm {gone}", "Safari|com.apple.Safari")
+ok(len(cards) == 1 and cards[0].get("why") == "Hope just looked at a web page" and cards[0].get("onceOnly") is True and not counted,
+   f"after a look at a browser, a command shows a card saying why ({cards}, {len(counted)} countdowns)")
+cards, counted, did = look_then("click 100 50 the Docs link", "Google Chrome|com.google.Chrome", label="link \u201cDocs\u201d")
+ok(not cards and not counted and [d["kind"] for d in did] == ["click"], f"a plain click after a look at a browser: at once ({cards})")
+cards, counted, did = look_then("type hello", "Mail|com.apple.mail")
+ok(not cards and not counted and [d["kind"] for d in did] == ["type"], f"plain typing after a look at Mail: at once ({cards})")
+cards, counted, did = look_then("click 100 50 the Send button", "Mail|com.apple.mail", label="button \u201cSend\u201d")
+ok(len(cards) == 1 and cards[0].get("why") == "Hope just looked at an email" and not did, f"Send after a look at Mail: a card, not a countdown ({cards})")
+cards, counted, did = look_then(f"run rm {gone}", "Messages|com.apple.MobileSMS")
+ok(len(cards) == 1 and cards[0].get("why") == "Hope just looked at messages", f"after a look at Messages: a card ({cards})")
+# On Windows every command counts down as "Running a command" (lookonly::check reads no cmd quoting).
+rm_words = "Running a command" if ready["platform"] == "windows" else "Deleting files"
+for front in ["Finder|com.apple.finder", "Notes|com.apple.Notes", ""]:
+    cards, counted, did = look_then(f"run rm {gone}", front)
+    ok(not cards and [c["label"] for c in counted] == [rm_words], f"after a look at {front.split('|')[0] or 'an unknown app'}: it counts down as before ({cards})")
+send("settings.set", action="run-command", mode=modes["run-command"])
+
 send("settings.set", action="type", mode="ask")
 send("threads.send", id=t4, text="type hello")
 card = wait(lambda m: m.get("event") in ("approval.request", "input.do"))

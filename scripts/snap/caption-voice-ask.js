@@ -5,6 +5,8 @@
 (async () => {
   const dm = window.__dm;
   const call = window.hope.call;
+  // Reading aloud is off until it's turned on (the text cloud: ui/src/cloud.ts); this checks the voice.
+  dm.set({ prefs: (await call("prefs.set", { key: "voice.speak", value: "1" })).prefs });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const rate = 22050;
   const chunk = () => {

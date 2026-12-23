@@ -21,6 +21,18 @@ html.pointer, html.pointer body { background: transparent; overflow: hidden; }
   animation: dm-label-in 0.2s ease-out both;
 }
 .dm-ring-label[data-side="above"] { transform: translateY(-100%); }
+/* On a Mac the label is a piece of dark glass, whatever the theme: a little of the app under it
+   shows, its edge is lit from above. Its window is larger than the label and the page can't blur
+   another app, so the frost is strong (white on it: 9.4:1 over a white app). macOS's "Reduce
+   transparency" (main says "solid", or the browser does): the solid pill again, with the lit edge. */
+.dm-pointer[data-frost] .dm-ring-label {
+  background: rgba(28, 28, 30, 0.84); border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.4), 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.dm-pointer[data-frost="solid"] .dm-ring-label { background: #1c1c1e; }
+@media (prefers-reduced-transparency: reduce) {
+  .dm-pointer[data-frost] .dm-ring-label { background: #1c1c1e; }
+}
 @keyframes dm-ring-in { from { opacity: 0; transform: scale(1.08); } to { opacity: 1; transform: none; } }
 @keyframes dm-label-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes dm-ring-pulse {

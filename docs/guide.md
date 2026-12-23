@@ -57,7 +57,7 @@ failed, **Teach a fix** under that answer saves what the agent should do next ti
 sits beside the pointer and follows it while Hope listens, works and reads
 the answer, never under the pointer and always on the screen. It holds still while a card waits
 for your OK and as soon as you move toward it, so you can scroll or click it. Point at it to keep
-it, close it or open the chat. **Show last answer** (menu bar, or ↑ in the empty bar) brings the
+it, close it or open the chat. ↑ in the empty bar brings the
 last one back.
 
 ## Ask again mid-answer
@@ -67,8 +67,8 @@ Said while an answer is still coming, a question waits on the card as
 your **main agent**: one conversation that goes on however long it's quiet, until you press
 **Start fresh** (↺ in the bar, or in its header in Agents). Picking another engine in the bar starts
 it fresh on that engine; the menu bar's **Engine for New Agents** leaves it, and what it remembers,
-be. What the main agent does is allowed one step at a time: its cards have
-**Allow once** and **Deny**, never "for this chat", since you talk to it all day.
+be. Where you set **Ask** in Permissions, the main agent's cards have **Allow once** and **Deny**,
+never "for this chat", since you talk to it all day.
 
 ## Where the bar opens
 
@@ -81,7 +81,7 @@ dark by default; **Light**, or **Match the system** (switches with your
 computer), in Settings › Look or menu bar › **Theme**. Every window follows at once: the bar, the
 answer card, setup and Agents.
 
-## Agents & activity…
+## Open Hope…
 
 in the menu bar opens Agents. Each conversation is an agent: its name (click it to rename it), the
 engine it runs on (Claude Code, Codex, your own key…) and where it works. The list says what each is
@@ -93,24 +93,39 @@ news). Search looks through all of them. Deleting an agent deletes what it asked
 When an agent needs your OK in a conversation you didn't ask from the bar, the card appears in the
 screen's top corner and a notification says so.
 
-## Agents on the screen's edge
+## Hope at the top of the screen
 
-Three Hopes wait at the side of your main screen (right by default; Settings › Look: **Left** or
-**Off**):
+While Hope is doing something, a small pill sits at the top centre of your screen, just under the
+menu bar. When nothing is happening, nothing is there. (Settings › Look: **On** or **Off**.)
 
-- **Hope**, in blue headphones, is your main agent. With nothing going on he waits small and faded.
-- **Work**, in a cap, takes the chats that work on your computer: files, apps, code and commands.
-- **Your day**, in a beanie, takes your calendar, reminders, mail, messages and notes.
+- Hope's face, in his blue headphones, and what he's doing: **Listening…**, the step he's on
+  ("Clicking the address bar"; never what he types), **Needs your OK** (only where you set Ask), or a
+  step that can't be undone counting down: **Sending email in 3… Esc to stop**, ticking 3, 2, 1.
+  Then it runs.
+- A round **Stop** while he listens or works. It stops Hope's turn, the listening, reading aloud,
+  and any step counting down. Your other agents carry on (the menu bar's **Stop** stops everyone).
+  To stop only the step counting down, say or type **stop** or **no**: the agent is told and goes on.
+- After Stop or Esc twice: **Stopped · Undo** for 5 seconds. **Undo** tells that chat "Continue
+  where you left off." (it doesn't re-send your request, which could repeat a step that already ran).
+- What your other agents have for you: **2 need you** stays until you've answered them; **1 done**
+  or **1 didn't finish** shows for 20 seconds (Agents keeps showing it after).
+- Click the pill to open the chat it's about, or the list of agents when it's about several.
 
+On a Mac, pressing **Esc twice within a second** stops Hope too, whatever app is in front. Hope
+never takes the key: one Esc still does what it does in your app, and Hope only looks at it while
+he is working, listening or reading aloud.
+
+The pill only reports and stops. You answer a card on the card itself (beside the pointer, or in its chat),
+never on the pill. It shows counts and what's going on, never a chat's name or anyone's words. It
+appears on the screen your pointer is on and stays there until it goes. It shows over full-screen
+apps too. Agents never see it in pictures of the screen, and clicks beside it go to the app
+underneath. Your own screen shares and recordings do show it. Not under Wayland yet.
+
+Your chats still belong to one of two helpers in Agents: **Work**, in a cap, takes the chats that
+work on your computer (files, apps, code and commands); **Your day**, in a beanie, takes your
+calendar, reminders, mail, messages and notes. **Hope**, in blue headphones, is your main agent.
 Hope picks each chat's helper from what the chat does. To change it, open the chat's menu (the
-helper's name in its header) and pick **Move to …**, or **Let Hope pick** to give it back. A helper
-shows while one of its chats works, needs your OK or has news, with how many chats it has. It hops
-while working, bounces with a "!" when one needs you, smiles with a ✓ when done, and droops when one
-didn't finish. Point at one to see its chats by name; click it to open its chat, or the list of
-agents when it has several. Only names and what they're doing show, never answers. They step aside
-for full-screen apps (slides, videos, games) on macOS and Windows. Agents never see the Hopes in
-pictures of the screen, and clicks around them go to the app underneath. Your own screen shares and
-recordings do show them. Not under Wayland yet.
+helper's name in its header) and pick **Move to …**, or **Let Hope pick** to give it back.
 
 ## Settings
 
@@ -127,12 +142,16 @@ on it too.
 ## What agents may do
 
 Agents act only through Hope's tools. Each has a setting in **Permissions**: Auto (commands
-only), Ask, Always or Never.
+only), Ask, Always or Never. Hope just does it; a step that can't be undone (sending or posting to
+other people, deleting in an account, running a shortcut, a risky command) waits 3 seconds in the
+pill first, and **Ask** brings back the OK card. Once Hope has read text from outside in a turn (a
+web page, an email or message, a downloaded file or document), that turn's commands, clicks,
+typing and steps that can't be undone ask first, and the card says why.
 
 | Action | Default |
 |---|---|
-| Run a command | **Auto**: runs without asking unless something in it is risky |
-| Create or change a file | **Ask** |
+| Run a command | **Auto**: runs at once unless something in it is risky; risky ones count down 3 seconds; ones naming an off-limits place are refused |
+| Create or change a file | **Always** (a changed file's old copy is kept for Undo) |
 | Read a file, look inside a folder, search your past chats | **Always** |
 | Look at your screen | **Always** (macOS asks once for Screen Recording) |
 | Find where you are | **Always** (the system asks once: macOS Location Services, Windows' location setting, the Linux desktop's box) |

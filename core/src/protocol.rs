@@ -177,6 +177,12 @@ pub(crate) async fn handle(app: &Arc<App>, method: &str, p: &Value) -> anyhow::R
         // The agent ⌥⌘ talks to; `id` makes another one it.
         "threads.main" => json!(app.main_agent(p.get("id").and_then(Value::as_str))?),
         "approvals.respond" => app.respond(s(p, "id")?, s(p, "decision")?)?,
+        // The app only (the pill's Stop, Esc twice): stops a step counting down (by id, or a chat's,
+        // or every one), which then isn't run; its agent is told. Never starts anything.
+        "countdowns.stop" => {
+            let n = app.stop_countdowns(p.get("id").and_then(Value::as_str), p.get("threadId").and_then(Value::as_str));
+            json!({ "ok": true, "stopped": n })
+        }
         // The app only (never a window): the picture asked for by a `screen.capture` event.
         "screen.result" => app.capture_result(p)?,
         // The app only: where the computer is, asked for by a `location.request` event.
@@ -238,6 +244,13 @@ pub(crate) async fn handle(app: &Arc<App>, method: &str, p: &Value) -> anyhow::R
         "voice.warm" => {
             crate::voice::warm();
             json!({ "ok": true })
+        }
+        // The app only (never a page): Esc is looked at (macOS) while Hope works, listens or reads
+        // aloud, and not otherwise (keys.rs; twice within a second stops Hope).
+        "keys.escWatch" => {
+            let on = p.get("on").and_then(Value::as_bool).unwrap_or(false);
+            crate::keys::watch_esc(on);
+            json!({ "ok": true, "on": on })
         }
         // The app only (never a page): it's unlocking the voice keys (true) or done (false); a
         // recording's text waits for them (sarvam.rs).

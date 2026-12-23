@@ -85,10 +85,11 @@ export function Typing() {
   );
 }
 
-export function Reply({ text, streaming }: { text: string; streaming: boolean }) {
+/** `caret`: a dot after the newest letter while the reply arrives (the cloud beside the pointer). */
+export function Reply({ text, streaming, caret }: { text: string; streaming: boolean; caret?: boolean }) {
   if (streaming && !text.trim()) return <TypingLine />;
   return (
-    <MessageResponse mode={streaming ? "streaming" : "static"} isAnimating={streaming}>
+    <MessageResponse mode={streaming ? "streaming" : "static"} isAnimating={streaming} caret={caret ? "circle" : undefined}>
       {text}
     </MessageResponse>
   );

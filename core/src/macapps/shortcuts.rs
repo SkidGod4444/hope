@@ -1,6 +1,7 @@
-//! The user's Apple Shortcuts: list them, and run one after the user allows it on a card, every
-//! time (`Action::once_only`: no "Always", no "for this chat"; the user's choice, 2026-12-01). A
-//! shortcut does whatever it was built to do and Hope can't see inside it, so the card says so.
+//! The user's Apple Shortcuts: list them, and run one after a countdown in the pill, every time
+//! (2026-12-17; until then a card, every time). On Ask, the card says what it runs, never "for this
+//! chat" (`Action::once_only`; the user's choice, 2026-12-01). A shortcut does whatever it was built
+//! to do and Hope can't see inside it.
 //!
 //! Through macOS's own `shortcuts` command, run by the core: `shortcuts list` gives each name with
 //! its id, and a run is by that id, found in a fresh list. The agent names a shortcut; anything not
@@ -52,7 +53,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": RUN,
-            "description": "Run one of the user's Apple Shortcuts by its exact name (from list_shortcuts), optionally with text as its input. The user allows each run on a card, every time; a shortcut does whatever it was built to do (it may send messages, change settings or control the home), and Hope can't see inside it, so run only the one the user asked for. Only when the user said \"shortcut\" in this conversation or one of their messages holds every word of its name (\"turn on the lights\" runs \"Lights On\"); otherwise it's refused and you say how to ask. Returns the text the shortcut gave back, if any. A shortcut that asks the user something waits for them in Shortcuts.",
+            "description": "Run one of the user's Apple Shortcuts by its exact name (from list_shortcuts), optionally with text as its input. Each run waits a few seconds first so the user can stop it; a shortcut does whatever it was built to do (it may send messages, change settings or control the home), and Hope can't see inside it, so run only the one the user asked for. Only when the user said \"shortcut\" in this conversation or one of their messages holds every word of its name (\"turn on the lights\" runs \"Lights On\"); otherwise it's refused and you say how to ask. Returns the text the shortcut gave back, if any. A shortcut that asks the user something waits for them in Shortcuts.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

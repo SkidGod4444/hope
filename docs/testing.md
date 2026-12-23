@@ -67,10 +67,10 @@ bun scripts/check_reply_live.ts    # the same attacks in the real chats window a
 bun scripts/check_speech.ts        # what is read aloud: words only, a sentence at a time
 bun scripts/check_speech_sarvam.ts # streamed and fetched whole, in order, stop stays quiet, falls back; Hindi refused mid-answer waits
 bun scripts/check_bar_chat.ts      # the bar talks to the main agent (kept, replaced if deleted), agent states, questions said mid-answer
-bun scripts/check_crew.ts          # Hope and his two helpers on the screen's edge: who's there (three at most), each helper's chats and state, where the window goes
+bun scripts/check_pill.ts          # Hope's pill at the top of the screen: when it shows and what it says and counts (hidden when idle, "done" for 20 s), when Stop is there, the step it names, where its window goes; Esc twice within a second; a step counting down ("Sending email in 3… Esc to stop", ticking) and "Stopped · Undo" for 5 s
 bun scripts/check_mascot.ts        # each agent's own mascot (ui/src/mascot): same id, same look; a look the core keeps drawn as kept (and guarded), an old window's handed over; sound SVG in every state; face inside the body; ink contrast; live glances inside the eye
 bun scripts/check_hope.ts          # the three Hopes (ui/src/mascot/hope.ts): a picture each, the main agent blue and a chat its job's (ui/src/jobs.ts, the names in one place); every state, Hope and size sound, with the parts the motion needs; the face on the plate; hats inside the frame
-node scripts/check_crew_window.mjs # their window: hidden for pictures, click-through but for them (everywhere while Hope clicks), off on Wayland
+node scripts/check_pill_window.mjs # its window: shown only with something to show, on the pointer's screen, hidden for pictures, click-through but on the pill (everywhere while Hope clicks), Stop, clicks and Undo from its own page only, shown for a countdown even while off, off on Wayland
 python3 -I scripts/check_sarvam_live.py core/target/debug/hope-core <.env with SARVAM_API_KEY> <out dir>
                                    # real Sarvam through the core's stdin (streaming too); the key in no reply or log
 python3 -I scripts/check_languages_live.py core/target/debug/hope-core <.env with SARVAM_API_KEY> <out dir>

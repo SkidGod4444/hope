@@ -4,6 +4,8 @@
 // Hope has no main window. It lives in the menu bar (tray); a hotkey opens a small floating
 // bar next to the pointer. The full chat history opens from the tray menu when wanted. On first
 // launch (and whenever macOS has forgotten a permission) a setup window asks for everything at once.
+import { coverBitmap, pictureRect, unionBox } from "./cover.mjs";
+import { createSerial } from "./serial.mjs";
 import {
   app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, safeStorage, screen, shell, systemPreferences, Tray,
 } from "electron";
@@ -26,19 +28,25 @@ import { dockFollower } from "./dock.mjs";
 import { appMenuTemplate } from "./app-menu.mjs";
 import { passClicks, watchScales } from "./click-through.mjs";
 import { createPointer } from "./pointer.mjs";
-import { createCrew } from "./crew.mjs";
+import { createPill } from "./pill.mjs";
+import { createEscStop, resumeTurn } from "./esc-stop.mjs";
 import { forCore as clipboardForCoreAnswer, waylandKind } from "./clipboard.mjs";
 import { OLD_APP_MESSAGE, oldAppRunning, refuseOldSettings } from "./old-app.mjs";
 import { barWindowOptions, keepOpen, reopen } from "./bar-window.mjs";
 import { watchCore } from "./core-process.mjs";
 import { answersNow, needsSetup as needsSetupFor } from "./setup-needed.mjs";
+import { afterAccountChange, gateSignedIn, launchGate } from "./sign-in-gate.mjs";
+import { trayItems } from "./tray-menu.mjs";
+import { glassLook, lookMessage, overlayLook } from "./glass-look.mjs";
 import { checkApiAgent, startApiAgent, stopAllApiAgents, stopApiAgent } from "./api-agent.mjs";
 import { createVoiceStart } from "./voice-start.mjs";
 import { setupAccount } from "./account.mjs";
 import { hopeServer, serverUrlOf } from "./hope-server.mjs";
-import { ACCOUNT_PAGE, isAccountLink } from "./account-config.mjs";
+import { ACCOUNT_PAGE, accountConfig, isAccountLink } from "./account-config.mjs";
 import { RELEASES, isNewer, newerRelease, parseVersion } from "./updates.mjs";
-import { place as placeCaption, corner as captionCorner, covers, inside, heading, WIN_W as CAPTION_W, WIN_H as CAPTION_H } from "./caption-place.mjs";
+import { place as placeCaption, corner as captionCorner, covers, inside, heading, cardWindow, PAD as CAPTION_PAD } from "./caption-place.mjs";
+import { cloudStyle, fitCard } from "./cloud-style.mjs";
+import { createNotes } from "./notes.mjs";
 
 // A setting under the old name (DUNEBOT_…) would be skipped without a word: stop instead (old-app.mjs).
 refuseOldSettings();
@@ -144,7 +152,10 @@ if (snapshot || selfcheck) {
 // "Dunebot" folders (the core keeps agents out of them, core/src/policy.rs).
 app.setName("Hope");
 if (!snapshot && !selfcheck) {
-  app.setPath("userData", path.join(app.getPath("appData"), "Hope"));
+  // Development only (never a packaged build): a folder of its own, so a dev run can sit beside an
+  // installed Hope without taking its single-copy lock or its sign-in.
+  const devFolder = !app.isPackaged && process.env.HOPE_DEV_USER_DATA;
+  app.setPath("userData", devFolder || path.join(app.getPath("appData"), "Hope"));
   app.setAppLogsPath();
 }
 
@@ -174,6 +185,8 @@ const account = await setupAccount({
   // Signed in or out (in the window, or when it closes): Hope's AI and the gate hear it.
   onClosed: () => accountChanged(),
   onSignInChange: () => accountChanged(),
+  // macOS: a Dock icon while it's open, like setup (dock.mjs), so it can't get lost behind others.
+  onWindow: (w) => dockIcon?.follow(w),
 });
 
 // Hope's server (hope-server.mjs): Hope's AI for a signed-in account. Off without an address, and
@@ -231,18 +244,196 @@ function hopeAccessForCore(requestId, use) {
 }
 /** Looks again (never with `use`) and tells the core and the windows: at startup, every 5 minutes,
  *  when someone signs in or out, and while a billing page is open. */
+/** The account's plan as last heard, for the menu bar menu's top line. */
+let trayAccount = null;
 async function refreshHope() {
   if (!hopeAccount || !core) return null;
   const r = await hopeAccount.access(false);
+  // The server no longer knows this account: asked of Clerk too. Noticed here, not at the sign-in
+  // window, so it ended on its own (Clerk's session lifetime): working agents may finish first.
+  if (r?.reason === "signed-out") gateCheck({ expired: true });
   tellWindows(r);
   call("hope.accessResult", r).catch(() => {});
+  if (r?.access) trayAccount = r.access;
+  else if (r?.reason === "signed-out") trayAccount = null;
+  refreshTray();
   return r;
 }
 if (hopeAccount) setInterval(refreshHope, 5 * 60_000).unref?.();
 function accountChanged() {
+  gateCheck();
+  if (gatePhase !== "running") return;
   sendApiStatus();
   refreshHope();
 }
+
+// ---------- sign-in comes first (sign-in-gate.mjs) ----------
+// In a build with sign-in, nothing of Hope starts until someone is signed in: no core, no bar, no
+// keys, no menu bar icon; only the sign-in window. Closing it without signing in quits Hope, and
+// signing out later starts Hope over at it. Builds without sign-in start as they always did.
+/** "checking" (asking at launch) | "locked" (only the sign-in window is up) | "running" |
+ *  "holding" (the sign-in ended on its own: working agents finish, nothing new starts) |
+ *  "quitting" (quitting or starting over). Test runs and builds with no sign-in start "running". */
+let gatePhase = "running";
+/** Waiting at the sign-in window at launch: lets the rest of startup go on. */
+let gateStart = null;
+const hasSignIn = !!(account?.open && account?.tokens);
+/** The build (or the environment) carries a Clerk key: then Hope never starts without sign-in. */
+const wantsSignIn = (() => {
+  const buildFile = path.join(root, "dist", "account", "config.json");
+  const text = fs.existsSync(buildFile) ? fs.readFileSync(buildFile, "utf8") : "";
+  return !!(accountConfig(process.env, text) || accountConfig({}, text));
+})();
+/** Hope started in this process (so a sign-in after a sign-out starts it afresh). */
+let hopeStarted = false;
+/** Holding (the sign-in ended on its own): since when, and the look every 15 s until it ends. */
+let holdSince = 0;
+let holdTimer = null;
+/** Agents are working, or waiting for an OK (the menu bar's busy and waiting). */
+const agentsWorking = () => busy.size > 0 || [...waiting.values()].some((n) => n > 0);
+/** The last answer Clerk gave ("yes"/"no"), for a launch with Clerk out of reach. */
+const signedInFile = () => path.join(app.getPath("userData"), "account", "signed-in");
+function rememberSignedIn(v) {
+  try {
+    fs.mkdirSync(path.dirname(signedInFile()), { recursive: true });
+    fs.writeFileSync(signedInFile(), v ? "yes" : "no", { mode: 0o600 });
+  } catch (e) {
+    log(`sign-in: couldn't keep the answer (${e.code ?? "error"})`);
+  }
+}
+/** Signed in, for the gate: Clerk's answer, or offline the last one it gave (sign-in-gate.mjs). */
+function gateAsk() {
+  account.tokens.forget();
+  return gateSignedIn({
+    token: () => account.tokens.token(),
+    lastKnown: () => {
+      try {
+        return fs.readFileSync(signedInFile(), "utf8") === "yes";
+      } catch {
+        return false;
+      }
+    },
+    remember: rememberSignedIn,
+  });
+}
+
+/** At launch, before anything else: resolves once someone is signed in (never, if Hope quits). */
+async function signInFirst() {
+  if (!wantsSignIn) return;
+  gatePhase = "checking";
+  const signedIn = hasSignIn && (await gateAsk());
+  const gate = launchGate({ wantsSignIn, hasSignIn, signedIn });
+  if (gate === "broken") {
+    gatePhase = "quitting";
+    log("sign-in: this build needs sign-in and it didn't load; Hope won't start");
+    dialog.showErrorBox("Hope can't start", "Sign-in couldn't load. Reinstall Hope.");
+    app.quit();
+    return new Promise(() => {});
+  }
+  if (gate === "start") {
+    gatePhase = "running";
+    hopeStarted = true;
+    return;
+  }
+  gatePhase = "locked";
+  log("sign-in: nobody is signed in; only the sign-in window opens until someone is");
+  lockedMenu();
+  const started = new Promise((resolve) => (gateStart = resolve));
+  account.open();
+  await started;
+}
+
+/** macOS while locked: Quit and the editing keys (to paste the emailed code); nothing that opens Hope. */
+function lockedMenu() {
+  if (isMac) Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: app.name, submenu: [{ role: "quit", label: `Quit ${app.name}` }] }, { role: "editMenu" }]));
+}
+
+/**
+ * Signed out while Hope runs: everything of Hope stops at once, in this process, and only the
+ * sign-in window is left (it already shows the sign-in once Clerk has signed out). The core goes,
+ * and with it the agents, the ⌥⌘ chord, dictation and voice; the menu bar icon, the keys, the
+ * timers and every other window go too. Signing in again starts Hope afresh.
+ */
+function lockHope() {
+  gatePhase = "locked";
+  clearInterval(holdTimer);
+  holdTimer = null;
+  log("sign-in: signed out; Hope stops, only the sign-in window until someone signs in");
+  stopAllApiAgents();
+  stopAgents("signed out").finally(() => core?.stdin.end());
+  globalShortcut.unregisterAll();
+  clearInterval(followTimer);
+  followTimer = null;
+  clearTimeout(updateTimer);
+  updateTimer = null;
+  clearInterval(paymentWatch);
+  paymentWatch = null;
+  try {
+    pill.setOn(false);
+    notes.clear("signed out");
+  } catch {}
+  tray?.destroy();
+  tray = null;
+  for (const w of BrowserWindow.getAllWindows()) if (!account?.isWindow?.(w.webContents)) w.destroy();
+  lockedMenu();
+  account?.open?.();
+}
+
+/**
+ * The sign-in changed, or its window closed: what that means for Hope as a whole. `expired`:
+ * noticed in the background (the server's answer), not signed out at the sign-in window.
+ */
+async function gateCheck({ expired = false } = {}) {
+  if (!hasSignIn || gatePhase === "quitting" || gatePhase === "checking") return;
+  const signedIn = await gateAsk();
+  const next = afterAccountChange({
+    phase: gatePhase,
+    signedIn,
+    windowOpen: account.isOpen(),
+    started: hopeStarted,
+    expired,
+    busy: agentsWorking(),
+    heldMs: holdSince ? Date.now() - holdSince : 0,
+  });
+  if (next === "start") {
+    gatePhase = "running";
+    hopeStarted = true;
+    log("sign-in: signed in; Hope starts");
+    account.close();
+    gateStart?.();
+    gateStart = null;
+  } else if (next === "quit") {
+    gatePhase = "quitting";
+    log("sign-in: the window closed without signing in; Hope quits");
+    app.quit();
+  } else if (next === "lock") {
+    lockHope();
+  } else if (next === "hold") {
+    // Nothing new starts (Hope's server gate refuses it while signed out); agents already working
+    // finish, then Hope locks. Signing in again meanwhile carries on.
+    gatePhase = "holding";
+    holdSince = Date.now();
+    log("sign-in: ended on its own while agents work; they finish, then Hope locks");
+    notify("Sign in to Hope again", "Your session ended. Running agents will finish. Sign in to start new work.", () => account.open());
+    account.open();
+    holdTimer = setInterval(() => gateCheck({ expired: true }), 15_000);
+  } else if (next === "resume") {
+    gatePhase = "running";
+    clearInterval(holdTimer);
+    holdTimer = null;
+    holdSince = 0;
+    log("sign-in: signed in again; Hope carries on");
+    account.close();
+    accountChanged();
+  } else if (next === "restart") {
+    gatePhase = "quitting";
+    log("sign-in: signed in again; Hope starts afresh");
+    // A fresh copy: everything starts as at launch (it finds the sign-in and goes straight on).
+    app.relaunch();
+    app.quit();
+  }
+}
+
 /** After a checkout or card page opens: credits and plans arrive by the payment's webhook, so look
  *  every 5 s (for up to 10 minutes) until the account changes. One watch at a time. */
 let paymentWatch = null;
@@ -371,7 +562,8 @@ function startCore() {
       core = null;
       stopAllApiAgents(); // their connection was to it
       broadcast({ event: "core.exit", code });
-      if (quitting) return;
+      // Quitting, or stopped by a sign-out (lockHope): not a crash.
+      if (quitting || gatePhase === "locked") return;
       // Not asked to: it crashed, or couldn't start. The keys it watched and the chats it ran are
       // gone with it; the menu bar says so and offers a restart.
       log(`the core stopped (${code}); Hope needs a restart`);
@@ -446,8 +638,10 @@ ipcMain.handle("core:call", (e, method, params) => {
       if (r?.prefs) {
         prefs = r.prefs;
         if (params?.key === "look.theme") applyTheme();
-        if (params?.key === "crew" || params?.key === "setup.done") applyCrew();
+        if (String(params?.key).startsWith("cloud.")) cloudLookChanged();
+        if (params?.key === "crew" || params?.key === "setup.done") applyPill();
         if (params?.key === "updates.check") scheduleUpdateChecks(5_000);
+        if (params?.key === "bar.place" && bar && !bar.isDestroyed() && bar.isVisible() && barOpenedByUser) placeBar(barPlace());
         broadcast({ event: "prefs.updated", prefs: r.prefs });
         refreshTray();
       }
@@ -484,6 +678,13 @@ ipcMain.handle("hope:open", async (e, kind) => {
   await shell.openExternal(r.url);
   watchForPayment();
   return { ok: true };
+});
+// The user's own top-up, in whole dollars; Hope's server checks it and has the last word.
+ipcMain.handle("hope:top-up", async (e, dollars) => {
+  if (fromOurPage(e) && snapshotAccount) return { topUpDollars: Number(dollars) };
+  if (!fromOurPage(e) || !hopeAccount) return { error: "This build has no Hope account." };
+  if (!Number.isInteger(dollars)) return { error: "Choose a top-up in whole dollars." };
+  return hopeAccount.setTopUp(dollars);
 });
 ipcMain.on("account:open", (e) => {
   if (fromOurPage(e)) account?.open?.();
@@ -538,6 +739,8 @@ function harden(win) {
 // `electron-liquid-glass` package, in one of Apple's glass styles (you pick it in the menu bar).
 // It follows the system's light/dark setting like any native view. Older macOS: the system blur.
 // Other systems, and snapshots: the page draws plain cards.
+// How see-through it is (a light tint here, a frost on the page; near-solid under macOS's "Reduce
+// transparency") is decided in glass-look.mjs.
 const nodeRequire = createRequire(import.meta.url);
 const addon = (() => {
   // Snapshots run without it (the same pictures everywhere), unless a check needs macOS's own
@@ -564,6 +767,8 @@ const inputAddon = (() => {
 })();
 const liquidGlass = (() => {
   if (!isMac || snapshot) return null;
+  // Development: HOPE_DEV_GLASS=off runs without Apple's glass, as an older macOS does (the system blur).
+  if (!app.isPackaged && process.env.HOPE_DEV_GLASS === "off") return null;
   try {
     const m = nodeRequire("electron-liquid-glass");
     return m.default ?? m;
@@ -574,16 +779,36 @@ const liquidGlass = (() => {
 })();
 // Darwin 25 is macOS 26, the first with Liquid Glass (older systems get the package's blur instead).
 const glassOS = isMac && Number(os.release().split(".")[0]) >= 25;
-// The bar and setup: Apple's Control Center glass in the theme's light or dark, tinted 85% toward the
-// page's colour. The page paints its own solid fill over it (styles.css, `--dm-fill`),
-// so nothing behind shows through; the glass only adds its lit edge.
+// The bar and setup: Apple's Control Center glass in the theme's light or dark, tinted a little toward
+// the page's colour; the page paints a frost over it (styles.css, the --glass-* numbers), so the
+// desktop shows through softly blurred and words stay readable. The history window: the same on
+// Apple's sidebar glass. macOS's "Reduce transparency": a near-solid tint and a solid page.
 const GLASS_STYLE = "controlCenter";
-const GLASS_TINT = 0.85;
+// macOS's "Reduce transparency" (System Settings › Accessibility › Display).
+// Development: HOPE_DEV_REDUCE_TRANSPARENCY=1 runs as if it were on.
+const reducedTransparency = () =>
+  isMac && (!!nativeTheme.prefersReducedTransparency || (!app.isPackaged && process.env.HOPE_DEV_REDUCE_TRANSPARENCY === "1"));
 function tintGlass(win, spec) {
   if (!spec.tint || !addon) return;
-  addon.setGlassTint(win.getNativeWindowHandle(), GLASS_TINT, nativeTheme.shouldUseDarkColors);
+  const { tint } = glassLook({ material: "glass", reducedTransparency: reducedTransparency() });
+  addon.setGlassTint(win.getNativeWindowHandle(), tint, nativeTheme.shouldUseDarkColors);
 }
 const glassOf = new WeakMap(); // window → how its glass was made (to redo it with a new radius or style)
+const lookOf = new WeakMap(); // window → the material under its page (to tell the page again)
+/** Tells `win`'s page its look: the material under it and how see-through to draw (glass-look.mjs). */
+function sendLook(win, material) {
+  const msg = lookMessage({ material, reducedTransparency: reducedTransparency(), snapshot: !!snapshot });
+  // Snapshots asked to draw glass: over a bright busy backdrop, or a dark one (HOPE_SNAPSHOT_STANDIN=dark).
+  if (msg.standin && process.env.HOPE_SNAPSHOT_STANDIN === "dark") msg.standin = "dark";
+  win.webContents.send("look", msg);
+  return msg;
+}
+/** The look of a small card over other apps (the answer beside the pointer, the teaching label). */
+const overlay = () => {
+  const look = overlayLook({ mac: isMac, reducedTransparency: reducedTransparency(), snapshot: !!snapshot, snapshotMaterial: process.env.HOPE_SNAPSHOT_MATERIAL ?? "none" });
+  if (look.standin && process.env.HOPE_SNAPSHOT_STANDIN === "dark") look.standin = "dark";
+  return look;
+};
 
 /** Puts glass under `win`'s page (again, if it had some). Returns "glass", or "" if there's none. */
 function applyGlass(win, spec) {
@@ -599,7 +824,7 @@ function applyGlass(win, spec) {
     if (!before || before.loggedStyle !== style) {
       // Read back what macOS made of it: the styles are Apple-internal and can vanish in an update.
       const got = addon ? addon.glassInfo(win.getNativeWindowHandle()) : "no read-back";
-      log(`${spec.name}: liquid glass, asked for ${style} style; ${got}`);
+      log(`${spec.name}: liquid glass, asked for ${style} style; ${got}; reduce transparency ${reducedTransparency() ? "on" : "off"}`);
     }
     glassOf.set(win, { ...spec, loggedStyle: style });
     if (isMac) win.invalidateShadow();
@@ -638,26 +863,38 @@ function setLook(win, spec, fallbackVibrancy, onMaterial) {
       }
     }
     onMaterial?.(material);
-    win.webContents.send("look", { material, standin: !!snapshot && material !== "none" });
+    lookOf.set(win, material);
+    const look = sendLook(win, material);
     if (snapshot) return;
     await new Promise((r) => setTimeout(r, 400));
     try {
       const page = await win.webContents.executeJavaScript(
-        `({ material: document.documentElement.dataset.material, dark: matchMedia("(prefers-color-scheme: dark)").matches,
+        `({ material: document.documentElement.dataset.material, frost: document.documentElement.dataset.frost ?? "none", dark: matchMedia("(prefers-color-scheme: dark)").matches,
             body: getComputedStyle(document.body).backgroundColor,
             fill: getComputedStyle(document.querySelector(".dm-card, .dm-sidebar") ?? document.getElementById("root")).backgroundColor })`,
       );
       const native = addon ? addon.windowAppearance(win.getNativeWindowHandle()) : "?";
-      log(`${spec.name}: page material=${page.material} dark=${page.dark} body=${page.body} fill=${page.fill}; window ${native}; dark=${nativeTheme.shouldUseDarkColors}`);
+      log(`${spec.name}: page material=${page.material} frost=${page.frost} (told ${look.frost}) dark=${page.dark} body=${page.body} fill=${page.fill}; window ${native}; dark=${nativeTheme.shouldUseDarkColors}`);
     } catch {}
   });
 }
 
-/** Reapplies the tint after a light/dark switch (macOS can reset it when the system mode changes). */
+/** Reapplies the tint after a light/dark switch (macOS can reset it when the system mode changes),
+ * and after "Reduce transparency" is switched: the tint again, and each page told its look again. */
+let reducedWas = null;
 function refreshGlass() {
-  for (const w of [bar, setupWin]) {
-    const spec = w && !w.isDestroyed() && glassOf.get(w);
+  const reduced = reducedTransparency();
+  for (const w of [bar, setupWin, mainWin]) {
+    if (!w || w.isDestroyed()) continue;
+    const spec = glassOf.get(w);
     if (spec) tintGlass(w, spec);
+    if (reduced !== reducedWas && lookOf.has(w)) sendLook(w, lookOf.get(w));
+  }
+  if (reduced !== reducedWas) {
+    if (caption && !caption.isDestroyed()) caption.webContents.send("look", cloudLook());
+    pill.relook();
+    if (reducedWas !== null) log(`reduce transparency now ${reduced ? "on" : "off"}`);
+    reducedWas = reduced;
   }
 }
 
@@ -710,7 +947,7 @@ function setKeys(name) {
 const THEMES = [
   ["dark", "Dark"],
   ["light", "Light"],
-  ["system", "Match the system"],
+  ["system", "System"],
 ];
 const themeName = () => (THEMES.some(([k]) => k === prefs["look.theme"]) ? prefs["look.theme"] : "dark");
 function applyTheme() {
@@ -809,6 +1046,9 @@ function giveKeyboardBack() {
   if (addon?.activateApp?.(from)) log("bar closed: the keyboard is back with the app you were in");
 }
 
+// The chat whose card is on screen beside the pointer (a spoken yes or no may answer its card).
+ipcMain.handle("bar:card-chat", (e) => (bar && e.sender === bar.webContents && captionThread && captionShows(captionThread) ? captionThread : null));
+
 ipcMain.on("bar:hide", (e) => {
   if (!bar || e.sender !== bar.webContents) return;
   bar.hide();
@@ -882,6 +1122,9 @@ let captionOpen = false;
 let captionCornered = false;
 let captionSettled = false; // the page says: nothing left to do or say
 let captionHeld = false; // you moved toward it (or reopened it): it stays where it is
+// Hope only works, with nothing to say: the cloud's window is hidden until it has words, a card waits
+// or you talk (the page decides: ui/src/cloudQuiet.ts). It still follows the pointer meanwhile.
+let captionQuiet = false;
 let lastAsked = null; // the chat last asked from the bar, for "Show last answer"
 let trail = []; // the pointer's last moves with where the card was: { at, p, card }
 let captionPlace = null; // { side, align } last sent to the page
@@ -901,6 +1144,55 @@ const followTest = snapshot && process.env.HOPE_SNAPSHOT_FOLLOW
 // "beside" it already heads into it and the scripted path would mean something else.
 const TEST_SCREEN = { x: 0, y: 25, width: 1440, height: 875 };
 const workAreaAt = (p) => (followTest ? TEST_SCREEN : screen.getDisplayNearestPoint(p).workArea);
+
+/** The cloud's card at its largest on a screen, and its window (the card and its shadow's room):
+ * 360 x 320 as it always was, bigger with bigger words (cloud_style; electron/cloud-style.mjs),
+ * never too tall to go under or over the pointer on that screen. */
+function captionSize(wa) {
+  const card = fitCard(cloudStyle(prefs).card, wa);
+  return { card, width: card.w + 2 * CAPTION_PAD, height: card.h + 2 * CAPTION_PAD };
+}
+
+// On macOS 26+ the cloud sits on Apple's own Liquid Glass, as the pill does. That glass fills a
+// whole window, so there the window is the card itself: the page says how big it drew the card
+// ("caption:size") and the window is cut to it, the card's corner by the pointer staying where it is
+// in the wider window (caption-place.mjs cardWindow). Everywhere else the window is the wider one
+// and the page draws the card in it, shadow and all.
+let captionGlass = false; // Apple's glass is under the cloud's page
+let captionWide = null; // the wider window: where the cloud's window is, or would be without glass
+let captionCard = null; // the card as the page drew it ({ width, height }); null: not said yet
+let captionAwaits = null; // on glass: the timer after which a card is shown even if its size wasn't said
+// A snapshot can draw the cloud as it is on glass (the window cut to the card), over a stand-in backdrop.
+const SNAP_CLOUD_GLASS = !!snapshot && process.env.HOPE_SNAPSHOT_CLOUD === "glass";
+/** The glass's corner radius: the card's (22 px, styles.css .dm-caption), enlarged with its words. */
+const cloudRadius = () => Math.round(22 * cloudStyle(prefs).scale);
+/** What the cloud's page is told of its look: glass under it, or a card it draws itself. */
+function cloudLook() {
+  if (!captionGlass) return overlay();
+  const msg = lookMessage({ material: "glass", reducedTransparency: reducedTransparency(), snapshot: !!snapshot });
+  if (msg.standin && process.env.HOPE_SNAPSHOT_STANDIN === "dark") msg.standin = "dark";
+  return msg;
+}
+/** Puts the cloud's window where `wide` (the wider window) says: there, or on glass cut to the card. */
+function setCaptionBounds(wide, where = captionPlace) {
+  captionWide = { x: Math.round(wide.x), y: Math.round(wide.y), width: wide.width, height: wide.height };
+  caption.setBounds(captionGlass ? cardWindow(captionWide, where, captionCard) : captionWide);
+}
+ipcMain.on("caption:size", (e, width, height) => {
+  if (!caption || caption.isDestroyed() || e.sender !== caption.webContents) return;
+  const size = { width: Number(width), height: Number(height) };
+  if (!(size.width > 0 && size.height > 0 && size.width <= 4000 && size.height <= 4000)) return;
+  captionCard = size;
+  if (!captionGlass || !captionWide) return;
+  caption.setBounds(cardWindow(captionWide, captionPlace, captionCard));
+  if (captionAwaits) showCaptionNow();
+});
+/** On glass a card is shown once its size is known (else a bare piece of glass the wrong size would show first). */
+function showCaptionNow() {
+  clearTimeout(captionAwaits);
+  captionAwaits = null;
+  if (captionOpen && !captionQuiet && caption && !caption.isDestroyed() && !snapshot && !caption.isVisible()) caption.showInactive();
+}
 
 function pointer() {
   if (!followTest) return screen.getCursorScreenPoint();
@@ -986,7 +1278,8 @@ function followStep() {
     return;
   }
   const wa = workAreaAt(p);
-  const r = placeCaption(p, wa, captionPlace);
+  const size = captionSize(wa);
+  const r = placeCaption(p, wa, captionPlace, size.card);
   trail.push({ at: now, p, card: r.card });
   if (followTest) {
     followTest.moves++;
@@ -994,7 +1287,7 @@ function followStep() {
     if (!inside(r.card, wa)) followTest.outside++;
   }
   // setBounds with the fixed size: repeated setPosition can creep the size on scaled Windows displays.
-  caption.setBounds({ x: r.x, y: r.y, width: CAPTION_W, height: CAPTION_H });
+  setCaptionBounds({ x: r.x, y: r.y, width: size.width, height: size.height }, r);
   if (!captionPlace || r.side !== captionPlace.side || r.align !== captionPlace.align) {
     if (captionPlace && followTest) followTest.sides++;
     captionPlace = { side: r.side, align: r.align };
@@ -1003,9 +1296,10 @@ function followStep() {
 }
 
 function createCaption() {
+  const first = captionSize(workAreaAt(pointer()));
   caption = new BrowserWindow({
-    width: CAPTION_W,
-    height: CAPTION_H,
+    width: first.width,
+    height: first.height,
     show: false,
     frame: false,
     transparent: true,
@@ -1029,6 +1323,19 @@ function createCaption() {
   }
   passClicks(caption, true, { forward: true }, { wayland });
   harden(caption);
+  captionWide = caption.getBounds();
+  captionCard = null;
+  // Once its page is there (the glass package wants it first): real glass under it if there is any
+  // (macOS 26+; then the window is the card, and macOS draws its shadow from the glass's shape), and
+  // the page told which. Without it the card is drawn by the page in the wider window.
+  const w = caption;
+  w.webContents.on("did-finish-load", () => {
+    if (w.isDestroyed()) return;
+    captionGlass = SNAP_CLOUD_GLASS || applyGlass(w, { name: "cloud", style: GLASS_STYLE, radius: cloudRadius(), tint: false }) === "glass";
+    if (captionGlass && isMac && !snapshot) w.setHasShadow(true);
+    w.webContents.send("look", cloudLook());
+    if (captionGlass && captionWide) setCaptionBounds(captionWide);
+  });
   caption.loadURL(pageUrl("caption"));
   return caption;
 }
@@ -1042,12 +1349,15 @@ function showCaption(threadId, { speak = true, corner = false, held = false } = 
   if (!caption || caption.isDestroyed()) createCaption();
   const p = pointer();
   const wa = workAreaAt(p);
-  const { x, y, side, align } = corner ? captionCorner(wa) : placeCaption(p, wa, null);
+  const size = captionSize(wa);
+  const { x, y, side, align } = corner ? captionCorner(wa, size.card) : placeCaption(p, wa, null, size.card);
   captionThread = threadId;
   captionOpen = true;
   captionCornered = corner;
   captionSettled = false;
   captionHeld = held;
+  // A question just asked: quiet until Hope has words (the page says so at once if it already has).
+  captionQuiet = !!threadId && !held && !corner;
   trail = [];
   captionPlace = { side, align };
   lastPointer = p;
@@ -1055,21 +1365,52 @@ function showCaption(threadId, { speak = true, corner = false, held = false } = 
   const tell = () => caption.webContents.send("caption:show", msg);
   if (caption.webContents.isLoading()) caption.webContents.once("did-finish-load", tell);
   else tell();
-  caption.setBounds({ x: Math.round(x), y: Math.round(y), width: CAPTION_W, height: CAPTION_H });
+  // (On glass: a new card's size isn't known yet. It is shown when the page says it, or in a moment.)
+  if (captionGlass && !caption.isVisible()) captionCard = null;
+  setCaptionBounds({ x, y, width: size.width, height: size.height });
   passClicks(caption, true, { forward: true }, { wayland });
-  if (!snapshot) caption.showInactive();
+  if (captionGlass && !captionCard) {
+    clearTimeout(captionAwaits);
+    captionAwaits = setTimeout(showCaptionNow, 160);
+  } else if (!snapshot && !captionQuiet) caption.showInactive();
   captionMoving = null; // tell the page again
   updateFollow();
   log(`caption shown ${corner ? "in the corner" : `${side} the pointer, ${align}${canFollow && !held ? ", following it" : ""}`}${threadId ? "" : " (listening)"}`);
 }
 
-const captionShows = (threadId) => !!caption && !caption.isDestroyed() && caption.isVisible() && captionThread === threadId;
+/** The look of Hope's words changed (cloud_style, or a window saved the preference): the cloud's
+ * window takes its new size where it is, still beside the pointer on the side it was, and the notes
+ * are told (each is a new size, so they're placed again). */
+function cloudLookChanged() {
+  notes.restyle();
+  if (!caption || caption.isDestroyed()) return;
+  const p = lastPointer ?? pointer();
+  const wa = workAreaAt(p);
+  const size = captionSize(wa);
+  const b = captionWide ?? caption.getBounds();
+  if (b.width === size.width && b.height === size.height) return;
+  const at = captionOpen ? (captionCornered ? captionCorner(wa, size.card) : placeCaption(p, wa, captionPlace, size.card)) : b;
+  setCaptionBounds({ x: at.x, y: at.y, width: size.width, height: size.height }, captionOpen && !captionCornered ? at : captionPlace);
+  if (captionGlass && !snapshot) addon?.setGlassRadius(caption.getNativeWindowHandle(), cloudRadius());
+  if (captionOpen && !captionCornered && (at.side !== captionPlace?.side || at.align !== captionPlace?.align)) {
+    captionPlace = { side: at.side, align: at.align };
+    caption.webContents.send("caption:place", captionPlace);
+  }
+  log(`caption: its card is now up to ${size.card.w}x${size.card.h}`);
+}
+
+const captionShows = (threadId) =>
+  !!caption && !caption.isDestroyed() && (caption.isVisible() || (captionOpen && captionQuiet)) && captionThread === threadId;
 function hushCaption() {
   if (caption && !caption.isDestroyed()) caption.webContents.send("caption:hush");
 }
 function hideCaption() {
   if (caption && !caption.isDestroyed()) caption.hide();
+  clearTimeout(captionAwaits);
+  captionAwaits = null;
   captionOpen = false;
+  captionQuiet = false;
+  escLook(); // nothing is read aloud from a hidden cloud
   updateFollow();
 }
 
@@ -1093,9 +1434,19 @@ ipcMain.on("caption:mouse", (e, on) => {
   captionWantsMouse = !!on;
   applyCaptionMouse();
 });
+ipcMain.on("caption:quiet", (e, on) => {
+  if (!caption || caption.isDestroyed() || e.sender !== caption.webContents) return;
+  if (captionQuiet === !!on) return;
+  captionQuiet = !!on;
+  log(captionQuiet ? "caption: hidden while Hope works" : "caption: Hope has something to show");
+  if (captionQuiet) caption.hide();
+  else if (captionOpen && !snapshot && (!captionGlass || captionCard)) caption.showInactive();
+  else if (captionOpen && captionGlass) showCaptionNow();
+});
 ipcMain.on("caption:settled", (e, on) => {
   if (!caption || e.sender !== caption.webContents) return;
   captionSettled = !!on;
+  escLook(); // reading aloud began or ended
   updateFollow();
 });
 // Hidden-window check only (the bar-held view): words as if you had just said them, so the bar's
@@ -1252,7 +1603,7 @@ function lockedKey({ id, name, file, pattern, method, onChange }) {
       const key = String(raw ?? "").trim();
       if (!pattern.test(key)) throw new Error(`That doesn't look like a ${name} key.`);
       if (snapshot || selfcheck) throw new Error("Not saved: this is a test run.");
-      if (!keyCanLock()) throw new Error("This computer has no keychain to lock the key with, so Hope won't keep it.");
+      if (!keyCanLock()) throw new Error("No keychain available, so the key can't be saved.");
       const f = where();
       fs.writeFileSync(`${f}.part`, safeStorage.encryptString(key), { mode: 0o600 });
       fs.renameSync(`${f}.part`, f);
@@ -1358,7 +1709,7 @@ function connectorEvent(m) {
 /** Connect from Settings: only where the sign-in can be locked away, and never in a test run. */
 function connectorConnect(params) {
   if (snapshot || selfcheck) throw new Error("Not connected: this is a test run.");
-  if (!keyCanLock()) throw new Error("This computer has no keychain to lock the sign-in with, so Hope won't keep it.");
+  if (!keyCanLock()) throw new Error("No keychain available, so the sign-in can't be saved.");
   return call("connectors.connect", params ?? {});
 }
 
@@ -1510,7 +1861,7 @@ const dictation = createDictation({
 
 // ---------- the Dock (macOS) ----------
 // A Dock icon only while the chats window or setup is open (dock.mjs).
-const dockIcon = isMac && !snapshot && app.dock ? dockFollower({ dock: app.dock, windows: () => [mainWin, setupWin], log }) : null;
+const dockIcon = isMac && !snapshot && app.dock ? dockFollower({ dock: app.dock, windows: () => [mainWin, setupWin, account?.window?.()], log }) : null;
 
 // ---------- the history window ----------
 let mainWin = null;
@@ -1532,7 +1883,9 @@ function openMain(view = "chat") {
     minWidth: 760,
     minHeight: 520,
     show: false,
-    // macOS: a see-through page over glass (sidebar style), which sits on the system's window colour.
+    // macOS: a see-through window and page over glass (sidebar style): the desktop shows through,
+    // softly blurred, as it does through the bar.
+    transparent: isMac && !snapshot,
     backgroundColor: isMac && !snapshot ? "#00000000" : PAPER(),
     title: "Hope",
     ...WINDOW_ICON,
@@ -1542,7 +1895,7 @@ function openMain(view = "chat") {
     webPreferences,
   });
   harden(mainWin);
-  setLook(mainWin, { name: "history", radius: 16, opaque: true, style: "sidebar" }, "sidebar");
+  setLook(mainWin, { name: "history", radius: 16, style: "sidebar", tint: true }, "sidebar");
   if (!snapshot) {
     const w = mainWin;
     showWhenReady(
@@ -1769,29 +2122,58 @@ async function clipboardForCore(m) {
 // Never on Hope's own windows, and never typing into Hope: an agent must not answer its own
 // cards or change its settings.
 const ACCESSIBILITY_PANE = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
-const ownName = (w) => (w === caption ? "answer card" : w === bar ? "bar" : crew.is(w) ? "agents on the screen's edge" : "window");
+const ownName = (w) => (w === caption ? "answer card" : w === bar ? "bar" : pill.is(w) ? "pill at the top of the screen" : "window");
 // The highlight an agent points with when it teaches (electron/pointer.mjs): click-through, always.
-const highlight = createPointer({ BrowserWindow, screen, ipcMain, pageUrl, webPreferences, harden, platform: process.platform, wayland, snapshot: !!snapshot, log, call });
-// Your agents as little characters on the screen's edge (electron/crew.mjs): click-through but for
-// them, out of every picture an agent takes, off on Wayland. A click opens that agent in Agents.
-const crew = createCrew({
+const highlight = createPointer({ BrowserWindow, screen, ipcMain, pageUrl, webPreferences, harden, platform: process.platform, wayland, snapshot: !!snapshot, log, call, frost: () => overlay().frost });
+// Hope's pill at the top of the screen (electron/pill.mjs), where the agents on the screen's edge
+// were: there only while Hope is doing something, click-through but on the pill, out of every
+// picture an agent takes, off on Wayland. A click opens the chat it's about, or the list of agents.
+const pill = createPill({
   BrowserWindow, screen, ipcMain, pageUrl, webPreferences, harden, passClicks, platform: process.platform, wayland, snapshot: !!snapshot, log,
   open: (id) => openMain(id ? `thread:${id}` : "chat"),
-  // Windows: hidden while a full-screen app or presentation is in front (an older addon: never asked).
-  fullScreenInFront: inputAddon?.fullScreenInFront ? () => inputAddon.fullScreenInFront() : undefined,
+  stop: () => stopHope("the pill's Stop"),
+  // Undo after a stop ("Stopped · Undo"): the chat carries on where it was stopped.
+  resume: (id) => {
+    log("stop: undone (the chat carries on)");
+    resumeTurn(call, id).catch((e) => log(`stop: couldn't carry on (${e.message})`));
+  },
+  // Real Liquid Glass under it, as the bar has, a capsule (40 px tall); left clear, not tinted toward
+  // the page's colour as the bar's is: the page washes it in Hope's blue instead (ui/src/pill.css).
+  glass: (w) => applyGlass(w, { name: "pill", style: GLASS_STYLE, radius: 20, tint: false }),
+  shadow: isMac && !snapshot,
+  look: (material) => {
+    if (material !== "glass") return overlay();
+    const msg = lookMessage({ material, reducedTransparency: reducedTransparency(), snapshot: !!snapshot });
+    return msg;
+  },
+});
+// Hope's notes beside things on the screen (electron/notes.mjs): each a small card in its own
+// window, click-through but on its close button, out of every picture an agent takes, off on Wayland.
+// A hidden-window run of the "notes" view draws them all in one window, as if it were a 1000 x 640
+// screen (the snapshot suite).
+const NOTES_STAGE = snapshot && snapView === "notes" ? { x: 0, y: 0, width: 1000, height: 640 } : null;
+const notes = createNotes({
+  BrowserWindow, screen, ipcMain, pageUrl, webPreferences, harden, passClicks, platform: process.platform, wayland, snapshot: !!snapshot, stage: NOTES_STAGE, log, call,
+  prefs: () => prefs,
+  // Real Liquid Glass under each note, as the pill and the cloud have, washed in Hope's blue by the
+  // page (ui/src/wash.css); there the window is the note itself. Its corners are the note's (14 px).
+  glass: (w) => applyGlass(w, { name: "note", style: GLASS_STYLE, radius: 14, tint: false }),
+  look: (material) => (material === "glass" ? lookMessage({ material, reducedTransparency: reducedTransparency(), snapshot: !!snapshot }) : overlay()),
 });
 /** Settings › Look's choice, once the first-run setup is done (setup comes first on a first launch).
- * Never in a test run: a scene that draws it asks for it (crew.window()). */
-const applyCrew = () => !snapshot && !selfcheck && crew.setEdge(prefs["setup.done"] === "1" ? (prefs.crew ?? "right") : "off");
+ * The pref is still "crew": "off" is off, anything else on ("right" and "left" are from the edge).
+ * Never in a test run: a scene that draws it asks for it (pill.window()). */
+const applyPill = () => !snapshot && !selfcheck && pill.setOn(prefs["setup.done"] === "1" && prefs.crew !== "off");
 
 /** Which of Hope's own windows a click at this point would reach, if one would. A window of
  * Hope's behind another app's doesn't count; the card while it follows the pointer, or while
  * Hope itself uses the mouse, doesn't either (it lets clicks through then, to what's under it),
- * and the highlight never does (it lets every click through). The highlight counts as shown while
+ * and the highlight never does (it lets every click through), nor does a note (it lets Hope's own
+ * clicks through, its close button too: notes.pointerBusy). The highlight counts as shown while
  * it's up, even hidden for a picture or in a hidden-window test, so the test checks this rule. */
 function ownWindowAt(x, y) {
   const shown = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && (w.isVisible() || highlight.up(w)));
-  const passes = (w) => highlight.is(w) || ((w === caption || crew.is(w)) && (pointerBusy > 0 || (w === caption && captionMoving)));
+  const passes = (w) => highlight.is(w) || notes.is(w) || ((w === caption || pill.is(w)) && (pointerBusy > 0 || (w === caption && captionMoving)));
   const hit = (w) => {
     const b = w.getBounds();
     return !passes(w) && x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height;
@@ -1921,6 +2303,36 @@ function stopAgents(why, { keepSession = false } = {}) {
   return call("agents.stopAll").catch(() => {});
 }
 
+/** Hope stops (the pill's Stop, Esc twice): the main agent's turn, listening, and reading aloud, and
+ * any step counting down in the pill, in any chat (it says "Esc to stop"): that step isn't run and
+ * its agent is told. Your other agents' turns carry on (the tray's Stop all stops everyone). A card
+ * that was waiting on that turn is refused with it, never allowed. */
+function stopHope(why) {
+  log(`stop: ${why}`);
+  if (voiceNow === "listening" || voiceNow === "transcribing") call("voice.cancel").catch(() => {});
+  hushCaption();
+  if (counting.size) call("countdowns.stop", {}).catch(() => {});
+  if (!busy.size) return;
+  call("threads.main")
+    .then((t) => (t?.id && busy.has(t.id) ? call("threads.cancel", { id: t.id }) : null))
+    .catch((e) => log(`stop: Hope's turn didn't stop (${e.message})`));
+}
+/** Esc twice within a second stops Hope (electron/esc-stop.mjs). The key is never taken from the app
+ * in front: the core only looks at whether it's down (macOS), and only while Hope works, listens or
+ * reads aloud. A global shortcut would swallow every Esc meanwhile, so there is none. */
+let voiceNow = "idle";
+/** Steps counting down in the pill, by id: their chats. */
+const counting = new Map();
+const escStop = createEscStop({
+  arm: (on) => {
+    log(`esc: ${on ? "looked for (twice in a second stops Hope)" : "not looked for"}`);
+    call("keys.escWatch", { on }).catch(() => {}); // an older core: no Esc twice
+  },
+  stop: () => stopHope("Esc twice"),
+});
+const escLook = () =>
+  !snapshot && !selfcheck && escStop.update({ working: busy.size > 0, voice: voiceNow, speaking: !!caption && !caption.isDestroyed() && caption.isVisible() && !captionSettled });
+
 /** Wayland: Hope's windows while an agent uses the pointer (electron/pass-clicks.mjs): clicks let
  * through where GNOME honours it, and every page shielded, so a click that still lands on one presses
  * nothing and the step says so. The card's click-through has its own rule (applyCaptionMouse). */
@@ -1941,13 +2353,32 @@ const input = createInput({
   needAccess,
   cancelled: (id) => inputCancelled.has(id),
   stub: () => process.env.HOPE_INPUT_STUB,
+  // The program a process runs (macOS), for the app in front by name: Return there may send.
+  appOfPid: (pid) =>
+    new Promise((resolve) =>
+      execFile("/bin/ps", ["-o", "comm=", "-p", String(Math.trunc(pid))], { timeout: 1000 }, (err, out) => resolve(err ? "" : String(out).trim())),
+    ),
+  // Its bundle id (a look at a browser, Mail or Messages: policy::screen_taint).
+  bundleOf: (dir) =>
+    new Promise((resolve) =>
+      execFile("/usr/bin/plutil", ["-extract", "CFBundleIdentifier", "raw", "-o", "-", path.join(dir, "Contents", "Info.plist")], { timeout: 1000 }, (err, out) =>
+        resolve(err ? "" : String(out).trim()),
+      ),
+    ),
+  hopePid: process.pid,
+  cameFrom: () => barCameFrom,
 });
 const nativePoint = (x, y) => input.nativePoint(x, y);
-const INPUTS = { click: input.clickAt, scroll: input.scrollAt, drag: input.dragFrom, type: input.typeText, keys: input.pressKeys };
+// "element" and "front" only look (before a click, before Return): the core counts down Buy, Send…
+const INPUTS = { click: input.clickAt, scroll: input.scrollAt, drag: input.dragFrom, type: input.typeText, keys: input.pressKeys, element: input.elementOf, front: input.frontApp };
+
+// Hope's steps on the screen run one at a time, in the order asked: an agent can ask for a click and
+// typing at once, and run together the click's glide read as the user taking the mouse (serial.mjs).
+const onScreen = createSerial();
 
 async function inputForCore(m) {
   try {
-    wl?.begin();
+    if (m.kind !== "element" && m.kind !== "front") wl?.begin(); // looking needs no remote-desktop session
     const run = INPUTS[m.kind];
     if (!run) throw new Error(`Hope can't do "${m.kind}".`);
     const nums = ["x", "y", "x1", "y1", "x2", "y2"].filter((k) => k in m);
@@ -1969,7 +2400,8 @@ async function inputForCore(m) {
         pointerBusy++;
         busy = true;
         applyCaptionMouse();
-        crew.pointerBusy(true);
+        pill.pointerBusy(true);
+        notes.pointerBusy(true);
         const deaf = guard ? await guard.raise() : [];
         if (deaf.length)
           throw new Error(`Hope's own ${deaf[0]} didn't answer in time, so Hope can't be sure the ${m.kind} wouldn't land on it, and didn't do it. Try again.`);
@@ -1979,7 +2411,8 @@ async function inputForCore(m) {
       if (busy) {
         pointerBusy--;
         applyCaptionMouse();
-        crew.pointerBusy(false);
+        pill.pointerBusy(false);
+        notes.pointerBusy(false);
         if (guard && !pointerBusy) guard.lower();
       }
     }
@@ -2006,7 +2439,9 @@ async function inputForCore(m) {
 // It goes to the core over its stdin, never through a window, and nothing keeps it.
 const SHOT_EDGE = 1568;
 
-async function takeScreenshot() {
+/** `cover`: where Hope's pill is, asked before and after the picture (it can change size meanwhile). */
+async function takeScreenshot({ cover = null } = {}) {
+  const before = cover?.() ?? null;
   const pointer = screen.getCursorScreenPoint();
   const d = screen.getDisplayNearestPoint(pointer);
   // Checks: a stand-in picture from a file. A test run never takes a real one.
@@ -2015,7 +2450,8 @@ async function takeScreenshot() {
     const img = nativeImage.createFromPath(stub);
     if (img.isEmpty()) throw new Error("Hope couldn't take a picture of the screen.");
     const size = img.getSize();
-    return { data: img.toPNG().toString("base64"), mime: "image/png", ...size, display: d.bounds, pointer };
+    // The notes' hidden-window run: the stand-in picture is of the stage the notes are drawn on.
+    return { data: img.toPNG().toString("base64"), mime: "image/png", ...size, display: NOTES_STAGE ?? d.bounds, pointer };
   }
   if (snapshot || selfcheck) throw new Error("Pictures of the screen are off in this test run.");
   // Wayland: from GNOME's screen share (the screen Hope last pointed at, else the main one).
@@ -2041,7 +2477,23 @@ async function takeScreenshot() {
   const src = sources.find((s) => s.display_id === String(d.id)) ?? (sources.length === 1 ? sources[0] : null);
   if (!src || src.thumbnail.isEmpty()) throw new Error("Hope couldn't take a picture of the screen.");
   const size = src.thumbnail.getSize();
-  return { data: src.thumbnail.toJPEG(75).toString("base64"), mime: "image/jpeg", ...size, display: d.bounds, pointer };
+  // Hope's pill stays on screen: the picture gets a grey box where it is (cover.mjs).
+  let img = src.thumbnail;
+  let covered = false;
+  const pillAt = unionBox(before, cover?.() ?? null);
+  const box = pictureRect(pillAt, d.bounds, size);
+  if (pillAt && !box) log("screen: the pill isn't on this screen's picture");
+  if (box) {
+    const bmp = img.toBitmap();
+    if (bmp.length !== size.width * size.height * 4) log(`screen: couldn't cover the pill (${bmp.length} bytes for ${size.width}x${size.height})`);
+    if (bmp.length === size.width * size.height * 4) {
+      img = nativeImage.createFromBitmap(coverBitmap(bmp, size.width, size.height, box), size);
+      covered = !img.isEmpty();
+      if (!covered) img = src.thumbnail;
+      log(`screen: the pill covered at ${box.x},${box.y} ${box.w}x${box.h}`);
+    }
+  }
+  return { data: img.toJPEG(75).toString("base64"), mime: "image/jpeg", ...size, display: d.bounds, pointer, ...(covered ? { covered: "pill" } : {}) };
 }
 
 // Asking macOS directly is what puts Hope in System Settings' Screen Recording list; the
@@ -2060,7 +2512,11 @@ function askScreen() {
 async function captureForCore(requestId) {
   try {
     wl?.begin();
-    const shot = await highlight.whileHidden(() => crew.whileHidden(takeScreenshot)); // never with the highlight or the crew in it
+    // Never with the highlight or Hope's notes in it. The pill stays on screen and is covered in the
+    // picture (the user, 2026-12-17: it mustn't vanish midway); Wayland's picture can't be covered.
+    const shot = wl
+      ? await highlight.whileHidden(() => pill.whileHidden(() => notes.whileHidden(takeScreenshot)))
+      : await highlight.whileHidden(() => notes.whileHidden(() => takeScreenshot({ cover: () => pill.shownBounds() })));
     log(`screen: picture ${shot.width}x${shot.height}, ${Math.round((shot.data.length * 0.75) / 1024)} KB`);
     await call("screen.result", { requestId, ...shot });
   } catch (err) {
@@ -2129,7 +2585,7 @@ async function checkForUpdate() {
   broadcast({ event: "prefs.updated", prefs });
   refreshTray();
   // Once per version: the menu keeps saying so until it's installed.
-  if (found && found !== before) notify(`Hope ${found} is out`, "Click to get it from the releases page.", () => shell.openExternal(`${RELEASES}/latest`));
+  if (found && found !== before) notify(`Hope ${found} is available`, "Click to download.", () => shell.openExternal(`${RELEASES}/latest`));
 }
 
 /** The next check in `ms`, then one a day; none while checks are off (Settings › Updates). */
@@ -2287,9 +2743,14 @@ ipcMain.on("setup:settings", (e, what) => {
   shell.openExternal(SETTINGS_PANES[what]);
 });
 
+// Settings › Shortcuts › Setup (the menu bar menu used to have it).
+ipcMain.on("setup:open", (e) => {
+  if (fromOurPage(e)) openSetup();
+});
+
 ipcMain.on("setup:fit", (e, height) => {
   if (!fromSetup(e)) return;
-  const h = Math.max(320, Math.min(860, Math.round(Number(height) || 0)));
+  const h = Math.max(320, Math.min(860, Math.ceil(Number(height) || 0))); // up, so half a pixel never scrolls
   setupWin.setContentSize(560, h);
 });
 
@@ -2297,7 +2758,7 @@ ipcMain.handle("setup:finish", async (e, done) => {
   if (!fromSetup(e)) throw new Error("refused");
   if (done) {
     await savePref("setup.done", "1");
-    applyCrew(); // your agents on the screen's edge, from now on
+    applyPill(); // Hope's pill at the top of the screen, from now on
     await keepAnswers();
   }
   setupWin?.close(); // ⌘W may have closed it while the answers were saved
@@ -2326,62 +2787,31 @@ function refreshTray() {
   if (!tray) return;
   const need = [...waiting.values()].reduce((a, b) => a + b, 0);
   tray.setImage(nativeImage.createFromPath(path.join(here, "assets", busy.size || need ? ICONS.busy : ICONS.idle)));
-  if (isMac) tray.setTitle(need ? " Needs OK" : "");
-  tray.setToolTip(need ? "Hope: waiting for your OK" : busy.size ? "Hope: working…" : "Hope");
-  const agentItems = agents
-    .filter((a) => a.installed)
-    .map((a) => ({
-      label: a.name,
-      type: "radio",
-      checked: (prefs.agent ?? "claude") === a.id,
-      click: async () => {
-        await savePref("agent", a.id);
-        broadcast({ event: "prefs.updated", prefs });
-        refreshTray();
-      },
-    }));
+  if (isMac) tray.setTitle(need ? " Approval" : "");
+  tray.setToolTip(need ? "Hope: needs approval" : busy.size ? "Hope: working…" : "Hope");
+  // The menu (tray-menu.mjs): what Hope is doing, then the few things people come here for.
+  const clicks = {
+    restart: () => (app.relaunch(), app.exit(0)),
+    ask: () => showBar({ focus: true }),
+    approvals: () => showWaiting(),
+    stop: () => stopAgents("the tray"),
+    open: () => openMain("chat"),
+    settings: () => openMain("settings"),
+    update: () => shell.openExternal(`${RELEASES}/latest`),
+    quit: () => app.quit(),
+  };
+  const items = trayItems({
+    mac: isMac,
+    keys: isMac && chord ? keysLabel() : "",
+    plan: hopeAccount ? (trayAccount?.selected ?? null) : undefined,
+    topUp: trayAccount?.topUp,
+    need,
+    busy: busy.size,
+    newer: newerKnown() || null,
+    coreDown: !!coreGone,
+  });
   tray.setContextMenu(
-    Menu.buildFromTemplate([
-      ...(coreGone
-        ? [
-            { label: "Hope stopped working: restart it", click: () => (app.relaunch(), app.exit(0)) },
-            { type: "separator" },
-          ]
-        : []),
-      isMac
-        ? { label: chord ? `Ask Hope        tap ${keysLabel()}` : "Ask Hope", click: () => showBar({ focus: true }) }
-        : hotkey
-          ? { label: "Ask Hope", accelerator: hotkey, registerAccelerator: false, click: () => showBar({ focus: true }) }
-          : { label: "Ask Hope (no hotkey: all choices taken)", click: () => showBar({ focus: true }) },
-      { label: isMac && chord ? `Talk                       hold ${keysLabel()}` : "Talk: hold the mic button in the bar", enabled: false },
-      ...dictation.hint(),
-      ...(voiceNote ? [{ label: voiceNote, enabled: false }] : []),
-      ...(need ? [{ label: `${need} waiting for your OK`, click: () => showWaiting() }] : []),
-      { label: "Show last answer       ↑ in the bar", enabled: !!lastAsked, click: () => showLastAnswer() },
-      ...(busy.size
-        ? [{ label: busy.size > 1 ? `Stop all ${busy.size} agents` : "Stop the agent", click: () => stopAgents("the tray") }]
-        : []),
-      { type: "separator" },
-      { label: "Agents & activity…", click: () => openMain("chat") },
-      { label: "What agents may do…", click: () => openMain("permissions") },
-      { label: "Settings…", accelerator: isMac ? "Command+," : undefined, click: () => openMain("settings") },
-      { label: "Set up Hope…", click: () => openSetup() },
-      {
-        label: "Open the bar",
-        submenu: BAR_PLACES.map(([k, label]) => ({ label, type: "radio", checked: barPlace() === k, click: () => setBarPlace(k) })),
-      },
-      { label: "Theme", submenu: THEMES.map(([k, label]) => ({ label, type: "radio", checked: themeName() === k, click: () => setTheme(k) })) },
-      ...(isMac && chord
-        ? [{ label: "Keys", submenu: [...KEYS.map(([k, label]) => ({ label, type: "radio", checked: keysName() === k, click: () => setKeys(k) })), ...dictation.menu()] }]
-        : isMac
-          ? []
-          : dictation.menu()),
-      // For new agents: the main agent keeps its engine and what it remembers (the bar's picker moves it).
-      { label: "Engine for New Agents", submenu: agentItems.length ? agentItems : [{ label: "Looking for agents…", enabled: false }] },
-      { type: "separator" },
-      ...(newerKnown() ? [{ label: `Hope ${newerKnown()} is out…`, click: () => shell.openExternal(`${RELEASES}/latest`) }] : []),
-      { label: "Quit Hope", accelerator: isMac ? "Command+Q" : undefined, click: () => app.quit() },
-    ]),
+    Menu.buildFromTemplate(items.map(({ id, ...item }) => (id && clicks[id] ? { ...item, click: clicks[id] } : item))),
   );
 }
 
@@ -2419,15 +2849,39 @@ function someWindowFocused() {
 const firstWords = new Set(); // chats whose answer hasn't started yet (for the log's timings)
 function onCoreEvent(m) {
   if (highlight.onCoreEvent(m)) return; // the highlight's own requests (and it goes when a chat moves on)
+  if (notes.onCoreEvent(m)) return; // the notes' own requests (a note up or down, its time up)
   switch (m.event) {
+    case "prefs.updated": // the core saved one itself (an agent's cloud_style; windows already heard)
+      if (m.prefs && typeof m.prefs === "object") {
+        const was = cloudStyle(prefs);
+        prefs = m.prefs;
+        const now = cloudStyle(prefs);
+        if (was.size !== now.size || was.theme !== now.theme) cloudLookChanged();
+      }
+      break;
     case "thread.updated":
       titles.set(m.thread.id, m.thread.title);
       break;
     case "thread.deleted":
       if (lastAsked === m.id) (lastAsked = null), refreshTray();
       break;
+    case "key.esc": // Esc went down while it's looked for (never logged per press)
+      escStop.pressed();
+      return;
+    case "countdown.started": // a step that can't be undone waits in the pill (shown even if it's off)
+      if (typeof m.id === "string" && !counting.has(m.id)) {
+        counting.set(m.id, m.threadId);
+        pill.counting(true);
+      }
+      log("countdown: started");
+      break;
+    case "countdown.ended":
+      if (counting.delete(m.id)) pill.counting(false);
+      log(`countdown: ${m.status === "ran" ? "ran" : "stopped"}`);
+      break;
     case "turn.started":
       busy.add(m.threadId);
+      escLook();
       firstWords.add(m.threadId);
       // Which AI each agent ran on: the Agents list shows its mascot, the log keeps the engine (and
       // the chat by the start of its id, never its title or words).
@@ -2440,6 +2894,8 @@ function onCoreEvent(m) {
       break;
     case "turn.ended":
       busy.delete(m.threadId);
+      for (const [id, t] of counting) if (t === m.threadId) counting.delete(id) && pill.counting(false);
+      escLook();
       firstWords.delete(m.threadId);
       log(`turn ended (${m.status ?? "done"})`);
       hideVoiceBarSoon(8000);
@@ -2458,7 +2914,7 @@ function onCoreEvent(m) {
       dictation.onEvent(m);
       return;
     case "screen.capture":
-      captureForCore(m.requestId);
+      onScreen(() => captureForCore(m.requestId));
       return;
     case "location.request":
       locationForCore(m.requestId);
@@ -2470,7 +2926,7 @@ function onCoreEvent(m) {
       calendarForCore(m);
       return;
     case "input.do":
-      inputForCore(m);
+      onScreen(() => inputForCore(m));
       return;
     case "input.cancel":
       inputCancelled.add(m.requestId);
@@ -2488,9 +2944,10 @@ function onCoreEvent(m) {
       }
       break;
     case "voice.state":
+      if (m.state !== "downloading") (voiceNow = m.state), escLook();
       if (m.state !== "downloading") log(`voice ${m.state}${m.message ? `: ${m.message}` : ""}`);
       if (m.state === "downloading") {
-        const next = `Voice: getting ready… ${m.progress}%`;
+        const next = `Downloading speech model… ${m.progress}%`;
         if (next === voiceNote) return;
         voiceNote = next;
       } else if (m.state === "ready") {
@@ -2528,7 +2985,7 @@ function onCoreEvent(m) {
     }
     case "schedule.ran":
       log(`schedule started: ${String(m.title).length} characters of title`);
-      if (!someWindowFocused()) notify("Hope started a scheduled task", String(m.title).slice(0, 120), () => openMain(`thread:${m.threadId}`));
+      if (!someWindowFocused()) notify("Scheduled task started", String(m.title).slice(0, 120), () => openMain(`thread:${m.threadId}`));
       return;
     case "approval.request":
       waiting.set(m.threadId, (waiting.get(m.threadId) ?? 0) + 1);
@@ -2538,7 +2995,7 @@ function onCoreEvent(m) {
       if (captionShows(m.threadId)) break;
       if (!(mainWin && !mainWin.isDestroyed() && mainWin.isFocused())) {
         showCaption(m.threadId, { speak: false, corner: true });
-        notify("Hope needs your OK", `${m.label}: ${String(m.target).slice(0, 120)}`, () => openMain(`thread:${m.threadId}`));
+        notify("Approval needed", `${m.label}: ${String(m.target).slice(0, 120)}`, () => openMain(`thread:${m.threadId}`));
       }
       break;
     case "message.updated":
@@ -2594,7 +3051,9 @@ const MEASURE = `(() => {
   const area = wco && wco.getTitlebarAreaRect();
   return { os: document.documentElement.dataset.os, material: document.documentElement.dataset.material,
     controls: wco ? { visible: wco.visible, free: [Math.round(area.x), Math.round(area.width), Math.round(area.height)] } : null,
-    dark: matchMedia("(prefers-color-scheme: dark)").matches, body: getComputedStyle(document.body).backgroundColor, parts: out };
+    dark: matchMedia("(prefers-color-scheme: dark)").matches, body: getComputedStyle(document.body).backgroundColor,
+    // The window and the screen's room (work area) it was drawn on: a cloud is fitted to its screen.
+    window: { w: innerWidth, h: innerHeight }, screen: { w: screen.availWidth, h: screen.availHeight }, parts: out };
 })()`;
 // After the picture (HOPE_SNAPSHOT_AUDIT=1, scripts/audit.mjs reads it): what a person on a keyboard
 // or with weak eyes would trip on, per view and theme. Clickables (buttons, links, ARIA roles, form
@@ -2669,7 +3128,8 @@ const AUDIT = `(async () => {
   // Text: each element with its own words, against what's painted behind it.
   for (const el of document.querySelectorAll("body *")) {
     const own = [...el.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim()).map((n) => n.textContent.trim()).join(" ");
-    if (!own || !vis(el) || el.closest("[aria-hidden=true]")) continue;
+    // Words only screen readers get (sr-only: a clipped 1 px box) are never seen, so they have no contrast or clipping to check.
+    if (!own || !vis(el) || el.closest("[aria-hidden=true], .sr-only")) continue;
     if (el.closest("button:disabled, [aria-disabled=true]")) continue;
     let bg = [0, 0, 0, 0], opacity = 1;
     const chain = [];
@@ -2835,6 +3295,9 @@ startLogFile();
 app.on("second-instance", (_e, argv) => {
   // Google's sign-in coming back (Windows, Linux): Clerk's own listener takes it (account.mjs).
   if (argv.some(isAccountLink)) return;
+  // Nobody signed in yet: only the sign-in window, never the bar or the keys.
+  if (gatePhase === "locked" || gatePhase === "holding") return account.open();
+  if (gatePhase !== "running") return;
   if (argv.includes("--stop")) return void stopAgents("the stop key");
   // Before the bar: it would take the keyboard, and the words would be refused (never into Hope).
   if (argv.includes("--dictate")) return void dictation.press();
@@ -2848,6 +3311,15 @@ nativeTheme.on("updated", () => {
   if (mainWin && !mainWin.isDestroyed() && !isMac) mainWin.setTitleBarOverlay(titleBarOverlay());
   refreshGlass(); // the tint is a fixed colour: swap it for the other mode's
 });
+// "Reduce transparency" switched in System Settings: the same (should the theme's own event not
+// come for it).
+if (isMac && !snapshot && !selfcheck) {
+  try {
+    systemPreferences.subscribeWorkspaceNotification("NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification", () => refreshGlass());
+  } catch (e) {
+    log("reduce transparency: not watched:", e.message);
+  }
+}
 async function runSelfcheck() {
   const timeout = (ms) => new Promise((_, no) => setTimeout(() => no(new Error(`no answer in ${ms} ms`)), ms));
   const r = { packaged: app.isPackaged, platform: process.platform, arch: process.arch, electron: process.versions.electron };
@@ -2913,14 +3385,20 @@ function awaitReminder() {
 // Dark until the saved theme is read (Settings › Look; snapshot tests draw the theme they're given).
 nativeTheme.themeSource = snapshot && process.env.HOPE_SNAPSHOT_THEME ? process.env.HOPE_SNAPSHOT_THEME : "dark";
 app.whenReady().then(async () => {
+  // Sign-in first: nothing below runs until someone is signed in (test runs have no sign-in).
+  if (!liveReminder && !selfcheck && !snapshot) await signInFirst();
   startCore();
+  // Development only (never packaged): lock as a sign-out does after this long, to check that
+  // everything of Hope stops without a real sign-in.
+  const devLockMs = !app.isPackaged && !snapshot && !selfcheck ? Number(process.env.HOPE_DEV_LOCK_IN_MS) : 0;
+  if (devLockMs > 0) setTimeout(lockHope, devLockMs);
   if (liveReminder) return awaitReminder();
   if (selfcheck) return runSelfcheck();
   if (snapshot) {
     if (process.env.HOPE_SNAPSHOT_THEME) nativeTheme.themeSource = process.env.HOPE_SNAPSHOT_THEME;
     if (snapView === "bar" && process.env.HOPE_SNAPSHOT_HELD) createCaption(); // made at startup, as in the app
     const win =
-      snapView === "bar" ? createBar() : snapView === "caption" ? createCaption() : snapView === "setup" ? openSetup() : snapView === "pointer" ? highlight.window() : snapView === "crew" ? crew.window() : openMain(process.env.HOPE_SNAPSHOT_MAIN_VIEW ?? "chat");
+      snapView === "bar" ? createBar() : snapView === "caption" ? createCaption() : snapView === "setup" ? openSetup() : snapView === "pointer" ? highlight.window() : snapView === "pill" ? pill.window() : snapView === "notes" ? notes.window() : openMain(process.env.HOPE_SNAPSHOT_MAIN_VIEW ?? "chat");
     takeSnapshot(win);
     return;
   }
@@ -2951,7 +3429,7 @@ app.whenReady().then(async () => {
   sarvamImport();
   prefs = (await call("settings.get").catch(() => ({}))).prefs ?? {};
   applyTheme(); // before any window is shown (the bar and card are made hidden)
-  applyCrew();
+  applyPill();
   // A version named earlier and since installed (or passed) isn't news any more.
   if (prefs["updates.latest"] && !newerKnown()) await savePref("updates.latest", "");
   refreshTray();
@@ -2970,7 +3448,7 @@ app.whenReady().then(async () => {
     () =>
       notify(
         "Hope is in the menu bar",
-        isMac ? (chord ? `Tap ${keysLabel()} to ask it something. Hold ${keysLabel()} to talk.` : "Click its icon to ask it something.") : hotkey ? `Press ${hotkey} to ask it something.` : "Click its icon to ask it something.",
+        isMac ? (chord ? `Tap ${keysLabel()} to ask. Hold ${keysLabel()} to talk.` : "Click its icon to ask.") : hotkey ? `Press ${hotkey} to ask.` : "Click its icon to ask.",
         () => showBar({ focus: true }),
       ),
     1500,
@@ -2978,6 +3456,8 @@ app.whenReady().then(async () => {
 });
 // The Dock icon (there only while a window is open): a click brings that window forward.
 app.on("activate", () => {
+  if (gatePhase === "locked" || gatePhase === "holding") return account.open();
+  if (gatePhase !== "running") return;
   // The bar only once startup has made it (setup, on a first launch, comes first).
   reopen([mainWin, setupWin], (o) => bar && showBar(o));
 });

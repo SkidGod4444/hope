@@ -3,11 +3,12 @@ import { KEYS, errorText, hopeServerBuild, keysLabel, loadAgents, savePref, useS
 import { HopePlans } from "./HopeAccount";
 import { lockedBy, lockNoun, Segmented, PageShell } from "./ui";
 import { DictationSetting } from "./dictation";
+import { pillOn } from "./pill-state";
 
 const THEMES = [
   ["dark", "Dark"],
   ["light", "Light"],
-  ["system", "Match the system"],
+  ["system", "System"],
 ] as const;
 
 /** Hope's colours in every window: dark unless you pick Light or Match the system. */
@@ -22,35 +23,68 @@ function ThemeSettings() {
         <Segmented label="Theme" value={now} options={THEMES} onChange={pick} />
       </div>
       <p className="mt-1.5 text-[13px] text-muted">
-        The bar, the answer card, setup and this window. Match the system switches with your computer's light and dark. Also in the {window.hope.platform === "darwin" ? "menu bar" : "tray menu"}: Theme.
+        Applies to every Hope window.
       </p>
     </div>
   );
 }
 
-const CREW = [
-  ["right", "Right"],
-  ["left", "Left"],
-  ["off", "Off"],
+const BAR_PLACES = [
+  ["bottom", "Bottom"],
+  ["top", "Top"],
+  ["pointer", "Pointer"],
 ] as const;
 
-/** Hope and his two helpers on the screen's edge (electron/crew.mjs): which edge, or off. */
-function CrewSettings() {
-  const saved = useStore((s) => s.prefs.crew);
-  const now = CREW.some(([k]) => k === saved) ? saved : "right";
+/** Where the bar opens (moved here from the menu bar menu). */
+function BarPlaceSettings() {
+  const saved = useStore((s) => s.prefs["bar.place"]);
+  const now = BAR_PLACES.some(([k]) => k === saved) ? saved : "bottom";
+  return (
+    <div className="rounded-2xl border border-line px-4 py-3.5">
+      <div className="flex items-center gap-4">
+        <span className="flex-1 text-[15px] font-medium">Bar position</span>
+        <Segmented label="Bar position" value={now} options={BAR_PLACES} onChange={(v: string) => savePref("bar.place", v)} />
+      </div>
+      <p className="mt-1.5 text-[13px] text-muted">Where the bar opens: the bottom or top of the screen, or next to the pointer.</p>
+    </div>
+  );
+}
+
+/** Setup again: the permissions checklist (moved here from the menu bar menu). */
+function SetupAgain() {
+  return (
+    <div className="flex items-center gap-4 rounded-2xl border border-line px-4 py-3.5">
+      <div className="flex-1">
+        <span className="text-[15px] font-medium">Setup</span>
+        <p className="mt-0.5 text-[13px] text-muted">Microphone, screen, notifications and folders.</p>
+      </div>
+      <button onClick={() => window.hope.setup.open()} className="h-8 rounded-full border border-line px-3.5 text-[13px] font-medium hover:bg-bubble">
+        Open setup
+      </button>
+    </div>
+  );
+}
+
+const PILL = [
+  [true, "On"],
+  [false, "Off"],
+] as const;
+
+/** Hope's pill at the top of the screen (electron/pill.mjs): on or off. The pref is still "crew",
+ * from when your agents stood on the screen's edge: "off" is off, anything else on (pill-state.ts pillOn).
+ * On is saved as "right", a value every version of the core takes. */
+function PillSettings() {
+  const on = pillOn(useStore((s) => s.prefs.crew));
   return (
     <div className="mt-2.5 rounded-2xl border border-line px-4 py-3.5">
       <div className="flex items-center gap-4">
-        <span className="flex-1 text-[15px] font-medium">Agents on the screen's edge</span>
-        <Segmented label="Agents on the screen's edge" value={now} options={CREW} onChange={(value) => savePref("crew", value)} />
+        <span className="flex-1 text-[15px] font-medium">Hope at the top of the screen</span>
+        <Segmented label="Hope at the top of the screen" value={on} options={PILL} onChange={(value) => savePref("crew", value ? "right" : "off")} />
       </div>
       <p className="mt-1.5 text-[13px] text-muted">
-        Hope, your main agent, at the side of your main screen. Work and Your day join him while one of their chats works, needs your OK or has
-        news, each with how many chats it has. Point at one to see its chats; click it to open its chat, or Hope when it has several. Agents never see
-        them in pictures of the screen; your own screen shares do.
-        {window.hope.platform === "linux"
-          ? " Not under Wayland yet: there a window can't place itself at the screen's edge."
-          : " They step aside for full-screen apps."}
+        A small pill under the menu bar while Hope is listening or working, or when another agent needs you or has finished. It has a Stop button
+        {window.hope.platform === "darwin" ? ", and pressing Esc twice within a second stops Hope too" : ""}. Nothing shows when nothing is happening. Hidden from agents' screenshots.
+        {window.hope.platform === "linux" ? " Not available under Wayland." : ""}
       </p>
     </div>
   );
@@ -64,7 +98,6 @@ function UpdateSettings() {
   const prefs = useStore((s) => s.prefs);
   const on = prefs["updates.check"] !== "off";
   const latest = prefs["updates.latest"];
-  const menu = window.hope.platform === "darwin" ? "menu bar" : "tray menu";
   return (
     <div className="rounded-2xl border border-line px-4 py-3.5">
       <div className="flex items-center gap-4">
@@ -80,13 +113,13 @@ function UpdateSettings() {
         />
       </div>
       <p className="mt-1.5 text-[13px] text-muted">
-        Once a day Hope asks GitHub for its newest version number; nothing about you goes with it. A new version shows in the {menu} and once as a notification. Nothing downloads by itself: you get it from the releases page.
+        Checks GitHub once a day. No personal data is sent, and nothing downloads automatically.
       </p>
       {latest && (
         <p className="mt-1.5 text-[13px] text-ink">
-          Hope {latest} is out.{" "}
+          Hope {latest} is available.{" "}
           <a href={RELEASES} target="_blank" rel="noreferrer" className="underline underline-offset-2">
-            Get it from the releases page
+            Download
           </a>
         </p>
       )}
@@ -98,14 +131,16 @@ function UpdateSettings() {
  *  (agents, connected accounts, bots) stays on Permissions, in one place. */
 export function SettingsPage() {
   return (
-    <PageShell title="Settings" intro="How Hope looks, its keys, your own AI keys, how it listens and talks, and new versions. What agents, bots and your accounts may do is in Permissions.">
+    <PageShell title="Settings" intro="Appearance, shortcuts, AI keys, voice and updates.">
       <AccountSetting />
-      <h2 className="mt-6 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Look</h2>
+      <h2 className="mt-6 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Appearance</h2>
       <ThemeSettings />
-      <CrewSettings />
-      <h2 className="mt-8 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Keys</h2>
+      <PillSettings />
+      <BarPlaceSettings />
+      <h2 className="mt-8 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Shortcuts</h2>
       {window.hope.platform === "darwin" && <KeySettings />}
       <DictationSetting />
+      <SetupAgain />
       <h2 className="mt-8 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">AI</h2>
       <AiSettings />
       <h2 className="mt-8 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Voice</h2>
@@ -138,10 +173,10 @@ function AccountSetting() {
         <div className="flex items-center gap-4 px-4 py-3.5">
           <div className="flex-1">
             <span className="text-[15px] font-medium">Hope account</span>
-            <p className="mt-0.5 text-[13px] text-muted">Sign in or out with an email code or Google. It opens in its own window.</p>
+            <p className="mt-0.5 text-[13px] text-muted">Email code or Google.</p>
           </div>
           <button onClick={() => window.hope.account?.open()} className="h-9 rounded-full bg-ink px-4 text-[13.5px] font-semibold text-white hover:bg-black">
-            Open
+            Sign in or out
           </button>
         </div>
         {/* A build with Hope's server: the plans (null without one). */}
@@ -163,7 +198,7 @@ function KeySettings() {
         <Segmented label="Keys to ask and talk" value={KEYS.find(([, l]) => l === now)?.[0]} options={KEYS} onChange={pick} />
       </div>
       <p className="mt-1.5 text-[13px] text-muted">
-        If another app uses the same keys, pick others here (also in the menu bar: Keys). Pressing any other key while you hold them lets the shortcut through.
+        Change these if another app uses the same keys.
       </p>
     </div>
   );
@@ -200,10 +235,10 @@ function HopeVoiceSettings() {
       </div>
       <p className="mt-1.5 text-[13px] text-muted">
         {!voice
-          ? "Talking to Hope comes with Hope's AI (Settings › Account). Until then, Hope doesn't listen or read aloud, on this computer either."
+          ? "Voice requires Hope Plus (Settings › Account)."
           : engine === "sarvam"
-            ? "What you say goes through Hope's server to Sarvam AI to become text (English, Hindi and other Indian languages, mixed too), and answers go to Sarvam or Deepgram to be read aloud. It's paid from your credits. Silence never goes, and Hope keeps no recording. If they don't answer, this computer listens and reads instead."
-            : "Listening (English) and reading aloud stay on this computer. Nothing is sent, and it uses no credits."}
+            ? "What you say goes through Hope's server to Sarvam AI; answers go to Sarvam or Deepgram to be read aloud. It uses your credits. Hope keeps no recording. If they're unavailable, this computer takes over."
+            : "English only. Nothing leaves this computer, and no credits are used."}
       </p>
     </div>
   );
@@ -235,18 +270,16 @@ function OwnVoiceSettings() {
         </div>
         <p className="mt-1.5 text-[13px] text-muted">
           {sarvam
-            ? `What you say goes to Sarvam AI to become text (English, Hindi and other Indian languages, mixed too). ${
-                american
-                  ? "English answers go to Deepgram to be read aloud in an American voice; answers in Hindi and other Indian languages go to Sarvam."
-                  : "Answers go to Sarvam to be read aloud (English with an Indian accent; save a Deepgram key below for an American voice)."
-              } Silence never goes, and Hope keeps no recording. If none of them answers, this computer listens and reads instead.`
+            ? `What you say goes to Sarvam AI (English, Hindi and other Indian languages). ${
+                american ? "Deepgram reads English answers in an American voice." : "Add a Deepgram key below for an American English voice."
+              } Hope keeps no recording. If they're unavailable, this computer takes over.`
             : engine === "sarvam"
-              ? `Save a Sarvam key below to use it. Until then, this computer listens (English)${american ? ", and English answers are read by Deepgram." : " and reads aloud."}`
-              : "Listening (English) and reading aloud stay on this computer. Nothing is sent."}
+              ? `Add a Sarvam key below. Until then, this computer listens (English)${american ? " and Deepgram reads English answers." : " and reads aloud."}`
+              : "English only. Nothing leaves this computer."}
         </p>
       </div>
       <KeyRow title="Sarvam key" api={window.hope.sarvam} placeholder="Paste your key from dashboard.sarvam.ai" onStatus={setSt} />
-      <KeyRow title="Deepgram key" hint="American voice for English" api={window.hope.deepgram} placeholder="Paste your key from console.deepgram.com" onStatus={setDg} />
+      <KeyRow title="Deepgram key" hint="American English voice" api={window.hope.deepgram} placeholder="Paste your key from console.deepgram.com" onStatus={setDg} />
     </div>
   );
 }
@@ -261,19 +294,17 @@ function AiSettings() {
     set(s);
     loadAgents();
   };
-  const any = !!claude?.saved || !!openai?.saved;
   return (
     <div className="divide-y divide-line rounded-2xl border border-line">
       <div className="px-4 py-3.5">
-        <span className="text-[15px] font-medium">Claude and OpenAI with your own key</span>
+        <span className="text-[15px] font-medium">Your own API keys</span>
         <p className="mt-1.5 text-[13px] text-muted">
-          Pick "Claude (your API key)" or "OpenAI (your API key)" as a chat's agent: no other app needed. {any ? "In those chats, " : "Once a key is saved, in those chats "}
-          what you ask, Hope's instructions and what its tools find (pictures of your screen too) go to Anthropic or OpenAI, and they bill your account. Every
-          tool still asks first where Permissions says Ask. Bots on Claude run on Sonnet 5.5 or Haiku 5.5, picked for each in Permissions › Bots.
+          Use "Claude (your API key)" or "OpenAI (your API key)" as an engine. Your messages, screenshots and tool results go to Anthropic or OpenAI, billed to
+          your account.
         </p>
       </div>
       <KeyRow title="Anthropic key" api={window.hope.anthropic} placeholder="Paste your key from platform.claude.com (sk-ant-…)" onStatus={saved(setClaude)} />
-      <ModelRow pref="agent.anthropicModel" title="Claude model: main agent and your chats" fallback="claude-opus-5-5" />
+      <ModelRow pref="agent.anthropicModel" title="Claude model" fallback="claude-opus-5-5" />
       <KeyRow title="OpenAI key" api={window.hope.openai} placeholder="Paste your key from platform.openai.com (sk-…)" onStatus={saved(setOpenai)} />
       <ModelRow pref="agent.openaiModel" title="OpenAI model" fallback="gpt-6.2-astra" />
     </div>
@@ -313,7 +344,7 @@ function ModelRow({ pref, title, fallback }: { pref: string; title: string; fall
           className="h-9 w-56 rounded-full border border-line bg-transparent px-3.5 text-[14px] outline-none placeholder:text-muted hover:border-muted/50 focus:border-muted/60"
         />
       </form>
-      <p className="mt-1.5 text-[13px] text-muted">Empty uses {fallback}. A new chat uses the one set here.</p>
+      <p className="mt-1.5 text-[13px] text-muted">Default: {fallback}. Applies to new chats.</p>
     </div>
   );
 }
@@ -384,7 +415,7 @@ function KeyRow({ title, hint, api, placeholder, onStatus }: { title: string; hi
         </form>
       )}
       {st && !st.saved && !st.canSave && (
-        <p className="mt-1.5 text-[13px] text-ink">This computer has no {lockNoun()} to lock a key with, so Hope won't keep one.</p>
+        <p className="mt-1.5 text-[13px] text-ink">No {lockNoun()} available, so keys can't be saved.</p>
       )}
       {problem && (
         <p role="alert" className="mt-1.5 text-[13px] font-medium text-ink">

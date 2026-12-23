@@ -294,5 +294,63 @@ function waylandRig({ missing = "", caps = false, glide = async () => 0, cancell
   ok(b.join() === "true,false", `wayland: a stopped drag still lets the button go (${b})`);
 }
 
+// Before a click the core asks what's there (Buy, Send: those count down, 2026-12-17), and before
+// Return what app is in front (Messages, Mail). Both only ask macOS: nothing moves, nothing is pressed.
+{
+  const { input, calls } = rig("darwin");
+  const addonWithLabel = { elementAt: async (x, y) => (x === 100 && y === 50 ? "button “Buy now”" : ""), frontmostPid: () => 42 };
+  const looked = createInput({
+    addon: () => ({ ...addonWithLabel }), screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }) }, platform: "darwin",
+    refuseOwn: () => {}, refuseKeyboard: () => {}, needAccess: () => {}, cancelled: () => false, stub: () => false,
+    appOfPid: async (pid) => (pid === 42 ? "/System/Applications/Messages.app/Contents/MacOS/Messages" : ""),
+  });
+  const what = await looked.elementOf?.({ x: 100, y: 50 });
+  ok(what?.note === "button “Buy now”" && !calls.length, `what's under a point, nothing moved (${JSON.stringify(what)})`);
+  const front = await looked.frontApp?.({});
+  ok(front?.note === "Messages|", `the app in front by name, no bundle id known (${JSON.stringify(front)})`);
+  void input;
+}
+{
+  const none = createInput({
+    addon: () => ({}), screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }) }, platform: "win32",
+    refuseOwn: () => {}, refuseKeyboard: () => {}, needAccess: () => {}, cancelled: () => false, stub: () => false,
+  });
+  const what = await none.elementOf?.({ x: 1, y: 1 });
+  const front = await none.frontApp?.({});
+  ok(what?.note === "" && front?.note === "", `elsewhere: nothing known, never an error (${JSON.stringify([what, front])})`);
+}
+{
+  // The bundle id too (a look at a browser, Mail or Messages makes risky steps ask: policy::screen_taint);
+  // Hope itself in front (its bar has the keyboard): the app the user came from.
+  let frontPid = 77;
+  const paths = { 77: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", 88: "/System/Applications/Mail.app/Contents/MacOS/Mail" };
+  const ids = { "/Applications/Google Chrome.app": "com.google.Chrome", "/System/Applications/Mail.app": "com.apple.mail" };
+  const looked = createInput({
+    addon: () => ({ frontmostPid: () => frontPid }), screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }) }, platform: "darwin",
+    refuseOwn: () => {}, refuseKeyboard: () => {}, needAccess: () => {}, cancelled: () => false, stub: () => false,
+    appOfPid: async (pid) => paths[pid] ?? "/Applications/Hope.app/Contents/MacOS/Hope",
+    bundleOf: async (dir) => ids[dir] ?? "",
+    hopePid: 55,
+    cameFrom: () => 88,
+  });
+  const chrome = await looked.frontApp?.({});
+  ok(chrome?.note === "Google Chrome|com.google.Chrome", `the app in front and its bundle id (${JSON.stringify(chrome)})`);
+  frontPid = 55;
+  const mail = await looked.frontApp?.({});
+  ok(mail?.note === "Mail|com.apple.mail", `Hope in front: the app the user came from (${JSON.stringify(mail)})`);
+}
+{
+  const { appName } = await import("../electron/input.mjs");
+  const cases = [
+    ["/System/Applications/Messages.app/Contents/MacOS/Messages", "Messages"],
+    ["/System/Applications/Mail.app/Contents/MacOS/Mail", "Mail"],
+    ["/Applications/Safari.app/Contents/MacOS/Safari", "Safari"],
+    ["/Applications/Foo.app/Contents/Frameworks/Bar.app/Contents/MacOS/Bar", "Foo"],
+    ["/usr/bin/ssh", ""],
+    ["", ""],
+  ];
+  ok(typeof appName === "function" && cases.every(([p, want]) => appName(p) === want), "an app's name from its program's path");
+}
+
 console.log(failed ? `${failed} FAILED` : "ALL PASS");
 process.exit(failed ? 1 : 0);

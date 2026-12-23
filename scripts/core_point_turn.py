@@ -65,6 +65,10 @@ def asked(text, error=None):
     """A turn that asks the app something: answers it (or refuses with `error`)."""
     send("threads.send", id=tid, text=text)
     req = wait(lambda m: m.get("event") in ("input.do", "approval.request"))
+    # Before a click the core asks what's under the point (Buy, Send count down): nothing here.
+    while req and req.get("event") == "input.do" and req.get("kind") in ("element", "front"):
+        send("input.result", requestId=req["requestId"], note="")
+        req = wait(lambda m: m.get("event") in ("input.do", "approval.request"))
     if req and req.get("event") == "input.do":
         send("input.result", requestId=req["requestId"], **({"error": error} if error else {}))
     ended()

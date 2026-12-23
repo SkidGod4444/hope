@@ -9,6 +9,7 @@
   const done = () => (dm.get().messages[t.id] ?? []).some((m) => m.role === "assistant" && m.meta.status === "done");
   const end = Date.now() + 15000;
   while (Date.now() < end && !done()) await sleep(100);
+  await dm.typed(); // the cloud types its words out (ui/src/cloud.ts)
   await sleep(1500);
   const card = document.querySelector(".dm-caption");
   if (!card) return { found: false };

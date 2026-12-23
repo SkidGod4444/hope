@@ -28,6 +28,29 @@ const electron = path.join(root, "node_modules", "electron", "cli.js");
 if (!packaged && !fs.existsSync(core)) throw new Error(`build the core first (bun run core): ${core}`);
 fs.mkdirSync(out, { recursive: true });
 
+const snapFile = (n) => path.join(root, "scripts", "snap", `${n}.js`);
+/** One script made of several, run one after the other in the page (the last one's result is kept):
+ * a scene and what's set up before it. */
+function scriptsJoined(name, ...files) {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "hope-snap-script-")), `${name}.js`);
+  fs.writeFileSync(file, files.map((f) => fs.readFileSync(snapFile(f), "utf8")).join("\n;\n"));
+  return file;
+}
+// Hope's notes beside things on the screen: the stand-in picture the test agent looks at, and the
+// app's own stage for them (electron/main.mjs NOTES_STAGE: one hidden window for a 1000 x 640 screen).
+const NOTES = { HOPE_SCREEN_STUB: path.join(root, "electron", "assets", "icon.png") };
+
+/** Hope's wash in a theme, as a page computes it ("rgb(201, 215, 248)"): read from ui/src/wash.css,
+ * the one place the pill, the cloud and the notes take it from. */
+function washOf(theme) {
+  const css = fs.readFileSync(path.join(root, "ui", "src", "wash.css"), "utf8");
+  const block = css.split(`/* wash:${theme} */`)[1]?.split("/* wash:end */")[0] ?? "";
+  const rgb = (k) => {
+    const h = block.match(new RegExp(`--wash${k}:\\s*(#[0-9a-fA-F]{6});`))?.[1] ?? "#000000";
+    return `rgb(${[1, 3, 5].map((n) => parseInt(h.slice(n, n + 2), 16)).join(", ")})`;
+  };
+  return { wash: rgb(""), ink: rgb("-ink") };
+}
 const SHOTS = [
   ["bar", "bar", { HOPE_SNAPSHOT_PLACE: "1" }],
   ["caption", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption.js") }],
@@ -39,6 +62,9 @@ const SHOTS = [
   ["caption-approval-long", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-approval-long.js") }],
   ["caption-approval-all", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-approval-all.js") }],
   ["caption-approval", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-approval.js") }],
+  ["caption-approval-still", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-approval-still.js") }],
+  // After outside text (a fetched page), a risky step asks and says why (2026-12-17).
+  ["caption-approval-outside", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-approval-outside.js") }],
   // The answer card following a scripted pointer, then holding still while a card waits for an OK.
   ["caption-follow", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-follow.js"), HOPE_SNAPSHOT_FOLLOW: "1" }],
   ["caption-grab", "caption", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-grab.js"), HOPE_SNAPSHOT_FOLLOW: "grab" }],
@@ -68,6 +94,20 @@ const SHOTS = [
     HOPE_INPUT_STUB: "1",
     HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "pointer.js"),
   }],
+  // Hope's notes (electron/notes.mjs): five notes, each beside its own stand-in thing; the same with
+  // the largest named text, one note too many and one cleared; and the dark look put on while they're up.
+  ["notes", "notes", { ...NOTES, HOPE_SNAPSHOT_SCRIPT: snapFile("notes") }],
+  ["notes-large", "notes", { ...NOTES, HOPE_SNAPSHOT_SCRIPT: scriptsJoined("notes-large", "notes-large", "notes") }],
+  ["notes-dark", "notes", { ...NOTES, HOPE_SNAPSHOT_SCRIPT: scriptsJoined("notes-dark", "notes-dark", "notes") }],
+  // The cloud beside the pointer with large words, and on the dark look (the agent's cloud_style).
+  ["cloud-style-large", "caption", { HOPE_SNAPSHOT_SCRIPT: snapFile("cloud-style-large") }],
+  // The cloud as it is on Apple's glass (macOS 26+): the window is the card itself, as the pill's is,
+  // so the picture is the card and nothing round it; Hope's face sits inside its corner. Over a
+  // stand-in backdrop (a snapshot has no real glass): a card waiting for an OK, and an answer.
+  ["cloud-glass", "caption", { HOPE_SNAPSHOT_CLOUD: "glass", HOPE_SNAPSHOT_MATERIAL: "glass", HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-approval.js") }],
+  ["cloud-glass-large", "caption", { HOPE_SNAPSHOT_CLOUD: "glass", HOPE_SNAPSHOT_MATERIAL: "glass", HOPE_SNAPSHOT_SCRIPT: snapFile("cloud-style-large") }],
+  ["cloud-glass-answer", "caption", { HOPE_SNAPSHOT_CLOUD: "glass", HOPE_SNAPSHOT_MATERIAL: "glass", HOPE_SNAPSHOT_STANDIN: "dark", HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-markdown.js") }],
+  ["cloud-style-dark", "caption", { HOPE_SNAPSHOT_SCRIPT: scriptsJoined("cloud-style-dark", "cloud-style-dark", "cloud-style-large") }],
   // Dictation: words as if just said (no microphone) typed through the app's stand-in keyboard; then
   // with Hope's own window holding the keyboard, nothing typed and the card says why.
   ["caption-dictation", "caption", { HOPE_INPUT_STUB: "1", HOPE_DICTATION_TEST: "1", HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-dictation.js") }],
@@ -78,8 +118,17 @@ const SHOTS = [
     HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "caption-dictation.js"),
   }],
   ["bar-held", "bar", { HOPE_SNAPSHOT_HELD: "1", HOPE_SNAPSHOT_WAIT: "100", HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "bar-held.js") }],
-  // Your agents on the screen's edge: every state, the pointer over the one waiting for an OK.
-  ["crew", "crew", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "crew.js") }],
+  // Hope's pill at the top of the screen: listening, at work on a step (Stop), waiting for your OK,
+  // other agents' news ("2 need you", "1 done"), all of it at once, and nothing when idle. The last
+  // two are the Mac's glass over a busy backdrop, bright and dark.
+  ...["pill-listening", "pill-working", "pill-needs-ok", "pill-countdown", "pill-stopped", "pill-others", "pill-mixed", "pill-idle"].map((n) => [n, "pill", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", `${n}.js`) }]),
+  // Liquid glass is macOS's (electron-liquid-glass); elsewhere the pill has no glass to draw.
+  ...(process.platform === "darwin"
+    ? [
+        ["pill-glass", "pill", { HOPE_SNAPSHOT_MATERIAL: "glass", HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "pill-mixed.js") }],
+        ["pill-glass-dark", "pill", { HOPE_SNAPSHOT_MATERIAL: "glass", HOPE_SNAPSHOT_STANDIN: "dark", HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "pill-others.js") }],
+      ]
+    : []),
   ["setup", "setup", {}],
   ["main", "main", {}],
   ["chat", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "chat.js") }],
@@ -117,7 +166,7 @@ const SHOTS = [
   ["settings-dictation-key", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "settings-dictation-key.js"), HOPE_SNAPSHOT_APPLE_DICTATION: "1" }],
   // Settings › Account with Hope's server (made-up answers, no server): nothing bought, credits, a refused card, out of reach.
   ["account-start", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "account.js"), HOPE_SNAPSHOT_ACCOUNT: "{\"known\": {\"access\": {\"ownAgent\": false, \"hopeAI\": false, \"voice\": false, \"selected\": null, \"topUp\": \"none\"}}, \"account\": {\"signedIn\": true, \"access\": {\"ownAgent\": false, \"hopeAI\": false, \"voice\": false, \"selected\": null, \"topUp\": \"none\"}, \"credits\": null, \"prices\": {\"currency\": \"USD\", \"taxOnTop\": true, \"start\": {\"cents\": 2000, \"credits\": 25}, \"topUp\": {\"cents\": 1000, \"credits\": 10}, \"ownAgent\": {\"cents\": 599, \"every\": \"month\"}}, \"ownAgent\": {\"status\": null, \"access\": false, \"paidThrough\": null, \"renews\": false}}}" }],
-  ["account-credits", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "account.js"), HOPE_SNAPSHOT_ACCOUNT: "{\"known\": {\"access\": {\"ownAgent\": true, \"hopeAI\": true, \"voice\": true, \"selected\": \"hope_ai\", \"topUp\": \"none\"}}, \"account\": {\"signedIn\": true, \"access\": {\"ownAgent\": true, \"hopeAI\": true, \"voice\": true, \"selected\": \"hope_ai\", \"topUp\": \"none\"}, \"credits\": {\"available\": 12.5}, \"prices\": {\"currency\": \"USD\", \"taxOnTop\": true, \"start\": {\"cents\": 2000, \"credits\": 25}, \"topUp\": {\"cents\": 1000, \"credits\": 10}, \"ownAgent\": {\"cents\": 599, \"every\": \"month\"}}, \"ownAgent\": {\"status\": null, \"access\": false, \"paidThrough\": null, \"renews\": false}}}" }],
+  ["account-credits", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "account.js"), HOPE_SNAPSHOT_ACCOUNT: "{\"known\": {\"access\": {\"ownAgent\": true, \"hopeAI\": true, \"voice\": true, \"selected\": \"hope_ai\", \"topUp\": \"none\"}}, \"account\": {\"signedIn\": true, \"access\": {\"ownAgent\": true, \"hopeAI\": true, \"voice\": true, \"selected\": \"hope_ai\", \"topUp\": \"none\"}, \"credits\": {\"available\": 12.5}, \"topUpDollars\": 25, \"prices\": {\"currency\": \"USD\", \"taxOnTop\": true, \"start\": {\"cents\": 2000, \"credits\": 25}, \"topUp\": {\"cents\": 1000, \"credits\": 10}, \"topUpDollars\": {\"min\": 5, \"max\": 100}, \"ownAgent\": {\"cents\": 599, \"every\": \"month\"}}, \"ownAgent\": {\"status\": null, \"access\": false, \"paidThrough\": null, \"renews\": false}}}" }],
   ["account-card", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "account.js"), HOPE_SNAPSHOT_ACCOUNT: "{\"known\": {\"access\": {\"ownAgent\": true, \"hopeAI\": false, \"voice\": false, \"selected\": null, \"topUp\": \"card_failed\"}}, \"account\": {\"signedIn\": true, \"access\": {\"ownAgent\": true, \"hopeAI\": false, \"voice\": false, \"selected\": null, \"topUp\": \"card_failed\"}, \"credits\": {\"available\": 0}, \"prices\": {\"currency\": \"USD\", \"taxOnTop\": true, \"start\": {\"cents\": 2000, \"credits\": 25}, \"topUp\": {\"cents\": 1000, \"credits\": 10}, \"ownAgent\": {\"cents\": 599, \"every\": \"month\"}}, \"ownAgent\": {\"status\": \"active\", \"access\": true, \"paidThrough\": \"2027-01-09T00:00:00.000Z\", \"renews\": true}}}" }],
   ["account-unreachable", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "account.js"), HOPE_SNAPSHOT_ACCOUNT: "{\"known\": {\"reason\": \"unreachable\"}, \"account\": {\"unreachable\": true}}" }],
   // A start the Hope account refused: the card in the main window, the line in the bar.
@@ -248,6 +297,93 @@ for (const theme of ["light", "dark"])
       if (missing.length) problems.push(`${name} ${theme}: the app didn't take ${missing.map(String).join(", ")}; steps ${JSON.stringify(res)}\n${log.split("\n").filter((l) => /input|screen|turn/.test(l)).slice(-10).join("\n")}`);
       else note += " clicked, scrolled, dragged, typed and pressed keys (stand-ins)";
     }
+    if (name.startsWith("notes")) {
+      let res = null;
+      try {
+        res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
+      } catch {}
+      const lines = `\n${log.split("\n").filter((l) => /notes|input|screen|turn/.test(l)).slice(-12).join("\n")}`;
+      if (!res) problems.push(`${name} ${theme}: the script returned nothing${lines}`);
+      else {
+        const why = [];
+        const failed = (res.steps ?? []).filter((st) => st.status !== "done" || st.result !== "done");
+        if (failed.length) why.push(`steps failed: ${JSON.stringify(failed)}`);
+        // notes-large puts up one more than fit (the oldest comes down) and clears one by its id.
+        const want = name === "notes-large" ? { n: 4, ids: ["n3", "n4", "n5", "n6"] } : { n: 5, ids: ["n1", "n2", "n3", "n4", "n5"] };
+        const ids = (res.notes ?? []).map((n) => n.id);
+        if (JSON.stringify(ids) !== JSON.stringify(want.ids)) why.push(`the notes up are ${JSON.stringify(ids)}, want ${JSON.stringify(want.ids)}`);
+        if (res.stage?.width !== 1000 || res.stage?.height !== 640) why.push(`the stage is ${JSON.stringify(res.stage)}, want 1000x640`);
+        if (!res.onStage) why.push(`a note is hidden or off the stage: ${JSON.stringify(res.notes)}`);
+        if (res.onEachOther) why.push(`${res.onEachOther} notes are on another note: ${JSON.stringify(res.notes)}`);
+        if (res.onThings) why.push(`${res.onThings} notes are on one of the things: ${JSON.stringify(res.notes)}`);
+        // Each of the first three is beside its own email: to the list's right, in the list's order.
+        const mail = (res.notes ?? []).filter((n) => ["n1", "n2", "n3"].includes(n.id));
+        if (!mail.every((n) => n.side === "right" && n.x === 470) || !mail.every((n, i) => i === 0 || n.y > mail[i - 1].y)) why.push(`the emails' notes aren't a column to the list's right: ${JSON.stringify(mail)}`);
+        if (res.tails !== want.n || res.faces !== want.n || res.closes?.length !== want.n || res.closes.some((c) => c !== "Close this note")) why.push(`each note has a tail, Hope's face and a close button: ${res.tails} tails, ${res.faces} faces, ${JSON.stringify(res.closes)}`);
+        // The look: 13 px on the cloud's paper; x-large is 18 px; the dark look is dark in either theme.
+        // (Hope's wash, the pill's: read from the one place it's written, ui/src/wash.css.)
+        const paper = { light: washOf("light").wash, dark: washOf("dark").wash };
+        const look = name === "notes-large" ? { font: "18px", paper: paper[theme] } : name === "notes-dark" ? { font: "13px", paper: "rgb(28, 28, 30)" } : { font: "13px", paper: paper[theme] };
+        if (res.font !== look.font || res.paper !== look.paper) why.push(`its words are ${res.font} on ${res.paper}, want ${look.font} on ${look.paper}`);
+        if (!/notes: hidden while a picture of the screen is taken/.test(log)) why.push("the notes weren't hidden while the second picture was taken");
+        if (name === "notes-large" && !/notes: n1 down \(one more than fit\)/.test(log)) why.push("the sixth note didn't take the oldest down");
+        if (name === "notes-large" && !/notes: n2 down \(the agent took it down\)/.test(log)) why.push("note n2 wasn't cleared by its id");
+        if (/approval\.request|Needs your OK/.test(JSON.stringify(res.steps))) why.push("a note asked for an OK");
+        if (why.length) problems.push(`${name} ${theme}: ${why.join("; ")}${lines}`);
+        else note += ` ${want.n} notes, each beside its own thing, ${res.font} words`;
+      }
+    }
+    if (name.startsWith("cloud-glass")) {
+      // The picture is the window: on glass that's the card (360 wide, as tall as its words), not the
+      // wider window (392 x 352) the card is drawn in elsewhere.
+      const png = fs.readFileSync(file);
+      const [w, h] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+      // (With x-large words the card is 1.2 times the size: 432 wide, up to 384 tall.)
+      const [cw, ch] = name === "cloud-glass-large" ? [432, 384] : [360, 320];
+      const k = Math.round(w / cw);
+      if (w !== cw * k || !(h >= 40 * k && h <= ch * k)) problems.push(`${name} ${theme}: the picture is ${w}x${h}, want the card alone (${cw} wide, 40 to ${ch} tall, times the screen's scale)`);
+      else note += ` the window is the card, ${w / k}x${h / k}`;
+    }
+    if (name.startsWith("cloud-style")) {
+      let res = null;
+      try {
+        res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
+      } catch {}
+      if (!res?.found) problems.push(`${name} ${theme}: no cloud (${JSON.stringify(res)})`);
+      else {
+        const why = [];
+        const large = name === "cloud-style-large";
+        // Large: 18 px words in a card and a window 1.2 times the size; dark: the usual size, dark paper.
+        const want = large ? { window: { width: 464, height: 416 }, width: 432, words: 18 } : { window: { width: 392, height: 352 }, width: 360, words: 15 };
+        // A short screen (GitHub's macOS runner) keeps the window shorter than 352 from the start; then
+        // only its width is exact, and its height mustn't shrink (the card fitting is checked below).
+        const cut = res.before?.height < 352;
+        // A card is never taller than half the screen's room less 56 px (cloud-style.mjs fitCard): on
+        // a screen too short for the large card (GitHub's Windows runner) the window is that tall.
+        if (res.screen?.height) want.window.height = Math.min(want.window.height - 32, Math.floor((res.screen.height - 56) / 2)) + 32;
+        if (res.before?.width !== 392 || res.before?.height > 352) why.push(`the window began ${JSON.stringify(res.before)}, want 392x352`);
+        if (cut ? res.window?.width !== want.window.width || res.window?.height < res.before.height : JSON.stringify(res.window) !== JSON.stringify(want.window))
+          why.push(`the window is ${JSON.stringify(res.window)}, want ${JSON.stringify(want.window)}${cut ? ` (the screen cut it to ${res.before.height} tall)` : ""}${res.screen ? ` on a ${res.screen.width}x${res.screen.height} screen` : ""}`);
+        if (res.card?.width !== want.width) why.push(`the card is ${res.card?.width} wide, want ${want.width}`);
+        if (!res.inside) why.push(`the card isn't inside its window, shadow's room and all: ${JSON.stringify(res.card)} in ${JSON.stringify(res.window)}`);
+        if (Math.abs(res.words - want.words) > 0.05) why.push(`the words are ${res.words} px, want ${want.words}`);
+        const dark = large ? theme === "dark" : true;
+        if (!large && (res.paper !== "rgb(28, 28, 30)" || res.ink !== "rgb(242, 242, 242)" || res.look !== "dark")) why.push(`the dark look is ${res.ink} on ${res.paper} (${res.look})`);
+        if (large && res.look !== null) why.push(`large words alone put a look on: ${res.look}`);
+        // With no look chosen the cloud is in Hope's wash, the pill's (ui/src/wash.css), drawn solid here.
+        if (large && (res.paper !== washOf(theme).wash || res.ink !== washOf(theme).ink)) why.push(`the cloud is ${res.ink} on ${res.paper}, want the pill's wash: ${washOf(theme).ink} on ${washOf(theme).wash}`);
+        // Code is coloured for the paper it's on: light colours on dark paper, dark ones on light.
+        // ("rgb(36, 41, 46)", or "color(srgb 0.9 0.9 0.9 / 0.6)" for a mixed one.)
+        const bright = (c) => {
+          const lum = (c.replace(/^color\(srgb/, "").match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map((v) => Number(v) * (c.startsWith("color(") ? 255 : 1));
+          return lum.length === 3 && (lum[0] * 299 + lum[1] * 587 + lum[2] * 114) / 1000 > 128;
+        };
+        const wrong = (res.code ?? []).filter((c) => bright(c) !== dark);
+        if (!res.code?.length || wrong.length) why.push(`code is ${JSON.stringify(res.code)} on ${dark ? "dark" : "light"} paper`);
+        if (why.length) problems.push(`${name} ${theme}: ${why.join("; ")}`);
+        else note += ` ${res.words} px words, card ${res.card.width}x${res.card.height} in a ${res.window.width}x${res.window.height} window`;
+      }
+    }
     if (name === "pointer") {
       const run = pointerRun(log);
       for (const p of run.problems) problems.push(`${name} ${theme}: ${p}\n${log.split("\n").filter((l) => /pointer|input|screen|turn/.test(l)).slice(-10).join("\n")}`);
@@ -294,9 +430,10 @@ for (const theme of ["light", "dark"])
         res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
       } catch {}
       const has = (what, decided) => res?.rows?.some(([w, d]) => w === what && d === decided);
-      const good = has("File change", "You allowed it") && has("Schedule", "Added") && has("Bot", "Added") && !res.rows.some(([w]) => /^[a-z]+(-[a-z]+)+$/.test(w ?? ""));
+      // A new file in the chat's own folder needs no yes since the cards went (b3a8f95).
+      const good = has("File change", "Allowed (a new file in the chat's own folder)") && has("Schedule", "Added") && has("Bot", "Added") && !res.rows.some(([w]) => /^[a-z]+(-[a-z]+)+$/.test(w ?? ""));
       if (!good) problems.push(`${name} ${theme}: ${JSON.stringify(res)}`);
-      else note += " plain words: File change · You allowed it, Schedule · Added, Bot · Added";
+      else note += " plain words: File change · Allowed (a new file in the chat's own folder), Schedule · Added, Bot · Added";
     }
     if (name === "bots-new" || name === "schedules-delete" || name === "chat-draft") {
       let res = null;
@@ -348,7 +485,7 @@ for (const theme of ["light", "dark"])
       try {
         res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
       } catch {}
-      const want = "Look,Keys,AI,Voice,Updates";
+      const want = "Appearance,Shortcuts,AI,Voice,Updates";
       const ok =
         res?.byKey === "Settings" &&
         res.permissions.title === "Permissions" &&
@@ -401,6 +538,15 @@ for (const theme of ["light", "dark"])
       if (!ok) problems.push(`${name} ${theme}: the card should show the whole input in its box and offer no "for this chat" (${JSON.stringify(res)})`);
       else note += " the input whole in the box; Allow once and Don't allow only";
     }
+    if (name === "caption-approval-outside") {
+      let res = null;
+      try {
+        res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
+      } catch {}
+      const ok = res?.why === "Asking because Hope just read a web page." && !res.counted && res.waiting > 0 && !res.buttons.some((b) => /chat/i.test(b));
+      if (!ok) problems.push(`${name} ${theme}: after a fetched page, rm should show a card saying "Asking because Hope just read a web page.", not count down, with no "for this chat" (${JSON.stringify(res)})`);
+      else note += ` "${res.why}", no countdown, ${res.buttons.join(" · ")}`;
+    }
     if (name === "permissions") {
       // The Mac's own apps' rows on a Mac only (a Mac drawing Windows' page has none).
       let res = null;
@@ -442,12 +588,12 @@ for (const theme of ["light", "dark"])
         res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
       } catch {}
       const want = {
-        "account-start": { buttons: ["Open", "Start", "Start"], says: ["$20 plus tax for 25 credits", "$5.99 a month plus tax"] },
-        "account-credits": { buttons: ["Open", "Billing"], says: ["12.5 credits left", "10 for $10 plus tax"] },
-        "account-card": { buttons: ["Open", "Update card", "Manage"], says: ["Your card was refused", "and renews then"] },
-        "account-unreachable": { buttons: ["Open", "Try again"], says: ["can't reach its server"] },
-        refusal: { buttons: ["Open Account", "✕"], says: ["Talking to Hope comes with Hope's AI"] },
-        "bar-refusal": { buttons: ["Open Account"], says: ["Talking to Hope comes with Hope's AI"] },
+        "account-start": { buttons: ["Sign in or out", "Start", "Start"], says: ["$20 plus tax for 25 credits", "$5.99 a month plus tax"] },
+        "account-credits": { buttons: ["Sign in or out", "Billing"], says: ["12.5 credits left", "charged $25 plus tax for 25 credits: 10 right away, the other 15 once the payment clears", "Top-up amount", "$5 to $100"] },
+        "account-card": { buttons: ["Sign in or out", "Update card", "Manage"], says: ["Your card was declined", "and renews then"] },
+        "account-unreachable": { buttons: ["Sign in or out", "Try again"], says: ["Can't reach Hope's server"] },
+        refusal: { buttons: ["Open account", "✕"], says: ["Talking to Hope comes with Hope Plus"] },
+        "bar-refusal": { buttons: ["Open account"], says: ["Talking to Hope comes with Hope Plus"] },
       }[name];
       const ok = res?.found && JSON.stringify(res.buttons) === JSON.stringify(want.buttons) && want.says.every((w) => res.text.includes(w));
       if (!ok) problems.push(`${name} ${theme}: should show ${JSON.stringify(want)} (${JSON.stringify(res)})`);
@@ -466,7 +612,7 @@ for (const theme of ["light", "dark"])
         res.before?.line === false &&
         res.off === "off" &&
         res.on === "on" &&
-        /^Hope 9\.9\.9 is out\./.test(res.line ?? "") &&
+        /^Hope 9\.9\.9 is available\./.test(res.line ?? "") &&
         res.link === "https://github.com/SkidGod4444/hope/releases/latest" &&
         !/updates: /.test(log);
       if (!ok) problems.push(`${name} ${theme}: the updates switch or its line (${JSON.stringify(res)}; log ${log.includes("updates: ") ? "asked GitHub" : "asked nothing"})`);
@@ -481,7 +627,7 @@ for (const theme of ["light", "dark"])
       const want = theme === "dark" ? ["Light", "light"] : ["Dark", "dark"];
       const ok =
         res?.found &&
-        res.buttons?.join() === "Dark,Light,Match the system" &&
+        res.buttons?.join() === "Dark,Light,System" &&
         res.before.dark === (theme === "dark") &&
         res.after.dark === (theme !== "dark") &&
         res.before.body !== res.after.body &&
@@ -490,32 +636,63 @@ for (const theme of ["light", "dark"])
       if (!ok) problems.push(`${name} ${theme}: Theme ${JSON.stringify(res)}`);
       else note += ` ${want[0]} picked: ${res.before.body} → ${res.after.body}`;
     }
-    if (name === "crew") {
-      // Hope, then Work and Your day, each in its most pressing chat's state and counting the chats
-      // that aren't idle; the list beside the one under the pointer, inside the window; on the edge;
-      // nothing any of them said.
+    if (name.startsWith("pill-")) {
+      // What the pill says in each state, Stop only while Hope works or listens, the pill in the
+      // middle of its window where pill-place.mjs says, and no chat's name or words on the page.
       let res = null;
       try {
         res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
       } catch {}
-      const [hope, work, day] = res?.labels ?? [];
-      if (
+      const WANT = {
+        "pill-listening": { text: "Listening…", news: [], stop: "Stop Hope", state: "working", level: true },
+        "pill-working": { text: "Clicking the address bar", news: [], stop: "Stop Hope", state: "working", level: false },
+        "pill-needs-ok": { text: "Needs your OK", news: [], stop: "Stop Hope", state: "needs-you", level: false },
+        // A step that can't be undone, counting down (2026-12-17): the whole line, never cut short.
+        "pill-countdown": { text: "Sending email in 3… Esc to stop", news: [], stop: "Stop Hope", state: "working", level: false, whole: true },
+        // After Esc twice or Stop: "Stopped · Undo", no Stop (nothing runs), the pill and Undo as buttons.
+        "pill-stopped": { text: "Stopped", news: [], stop: null, state: "idle", level: false, undo: "Undo", buttons: 2 },
+        "pill-others": { text: "", news: ["2 need you", "1 done"], stop: null, state: "needs-you", level: false },
+        "pill-mixed": { text: "Typing into the search field", news: ["2 need you", "1 done", "1 didn't finish"], stop: "Stop Hope", state: "working", level: false },
+      };
+      WANT["pill-glass"] = WANT["pill-mixed"];
+      WANT["pill-glass-dark"] = WANT["pill-others"];
+      const want = WANT[name];
+      if (name === "pill-idle") {
+        if (!res || res.found || res.buttons.length || res.said) problems.push(`${name} ${theme}: something is drawn while idle ${JSON.stringify(res)}`);
+        else note += " nothing drawn";
+      } else if (
         !res?.found ||
-        res.states.join() !== "idle,failed,needs-you" ||
-        !/^Main \(main agent\)/.test(hope ?? "") ||
-        !/^Work: 2 chats\./.test(work ?? "") ||
-        !/^Your day: 2 chats\./.test(day ?? "") ||
-        res.labels.some((l) => /Quiet one/.test(l)) ||
-        !/Your day/.test(res.named) ||
-        !/Trip planner/.test(res.named) ||
-        !/Needs your OK/.test(res.named) ||
-        !/Inbox sweep/.test(res.named) ||
-        !res.nameInside ||
-        !res.onEdge ||
-        res.said
+        res.text !== want.text ||
+        res.news.join("|") !== want.news.join("|") ||
+        res.stop !== want.stop ||
+        res.state !== want.state ||
+        res.level !== want.level ||
+        !res.face ||
+        res.box.top !== 8 ||
+        res.box.height !== 40 ||
+        res.box.off > 1 ||
+        !res.inside ||
+        res.private ||
+        res.buttons.length !== (want.buttons ?? (want.stop ? 2 : 1)) ||
+        (want.undo !== undefined && res.undo !== want.undo) ||
+        (want.whole && !res.whole) ||
+        res.buttons.some((b) => /allow|approve|deny/i.test(b ?? "")) ||
+        res.window.width !== 560 ||
+        res.window.height !== 72
       )
         problems.push(`${name} ${theme}: ${JSON.stringify(res)}`);
-      else note += " Hope, Work and Your day, each its most pressing state and count, the idle chat left out, the list inside the window, nothing they said";
+      else note += ` "${[res.text, ...res.news, res.undo].filter(Boolean).join(" · ")}"${res.stop ? ", Stop" : ", no Stop"}, ${res.box.width} px wide, centred, no names or words`;
+    }
+    if (name === "caption-approval-still") {
+      // The card holds still under the pointer: hovering it, or a refused click's hint, never moves Allow once.
+      let res = null;
+      try {
+        res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
+      } catch {}
+      if (!res?.found || res.hovered !== res.before || res.hinted !== res.before || !res.hint || !res.stillWaiting)
+        problems.push(`${name} ${theme}: Allow once moved ${JSON.stringify(res)}`);
+      else if (res.chimes !== 1) problems.push(`${name} ${theme}: a silent card should chime once, got ${res.chimes}`);
+      else note += " Allow once stays put on hover and after a refused click; one chime";
     }
     if (name === "caption-hover") {
       // Pointer over the card: Open in Agents and Close in the row under the words, none over the answer.

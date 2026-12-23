@@ -59,7 +59,7 @@ export function Activity() {
   const tone = (d: string) =>
     d.startsWith("declined") || d.startsWith("blocked") || d === "no answer" ? "bg-ink text-white" : d.startsWith("approved") || d.startsWith("allowed") ? "bg-ink/10 text-ink" : "bg-black/[.05] text-ink/70";
   return (
-    <PageShell title="Activity" wide intro="Everything agents did or tried to do, newest first.">
+    <PageShell title="Activity" wide intro="Everything agents did or tried, newest first.">
       <div className="mt-6 divide-y divide-line rounded-2xl border border-line">
         {!rows && failed && <LoadProblem what="the activity" why={failed} retry={load} />}
         {rows?.length === 0 && <p className="px-4 py-6 text-center text-[14px] text-muted">Nothing yet.</p>}

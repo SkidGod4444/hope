@@ -1,0 +1,69 @@
+/* Hope's notes beside things on the screen (Notes.tsx), over other apps: each a small card in
+   Hope's blue wash, as the pill and the cloud are (wash.css), with blue Hope's face on it, a tail toward the thing it's about, and a close button.
+   They belong with the cloud by the pointer and the pill: the same face, the same Geist at the
+   pill's size and weight, a lit edge and a soft shadow.
+
+   A note is solid (nothing behind it shows through), so its words read the same over any app. Its
+   colours and the size of its words are the cloud's look (electron/cloud-style.mjs: the page sets
+   --note-paper, --note-ink, --note-muted, --note-font, --note-line and --note-max from it;
+   scripts/check_notes.ts holds every look to 7:1 for the words and 4.5:1 for the close button).
+
+   Its window is the note and 14 px round it (electron/notes.mjs PAD): the shadow and the tail stay
+   inside that. The window lets every click through but on the close button. */
+html.notes, html.notes body { background: transparent; overflow: hidden; }
+.dm-notes { position: fixed; inset: 0; user-select: none; }
+/* note:wash */
+html.notes { --note-paper: var(--wash-fill); --note-ink: var(--wash-ink); --note-muted: var(--wash-muted); }
+/* note:end */
+.dm-note {
+  --note-shadow: 0 3px 10px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.1);
+  --note-rim: var(--wash-rim);
+  position: absolute; box-sizing: border-box; display: flex; align-items: flex-start; gap: 0.6em;
+  width: max-content; max-width: var(--note-max); padding: 9px 32px 9px 10px;
+  border-radius: 14px; background: var(--note-paper); color: var(--note-ink);
+  box-shadow: var(--note-rim), 0 0 0 0.5px rgba(0, 0, 0, 0.14), var(--note-shadow);
+  font: 500 var(--note-font) / var(--note-line) "Geist", ui-sans-serif, system-ui, sans-serif; letter-spacing: -0.005em;
+}
+.dm-note[data-dark] {
+  --note-shadow: 0 3px 10px rgba(0, 0, 0, 0.4), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --note-rim: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+}
+/* Whose note it is: blue Hope's face, a line of words tall, level with the first line. */
+.dm-note-face {
+  flex: none; width: var(--note-line); height: var(--note-line); border-radius: 30%; overflow: hidden;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+.dm-note-face > *, .dm-note-face svg { display: block; width: 100%; height: 100%; }
+.dm-note-text { min-width: 0; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+/* Close: the one thing on a note that takes a click (electron/notes.mjs CLOSE: 22 px, 4 px in). */
+.dm-note-close {
+  position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0;
+  border: 0; border-radius: 9999px; background: none; color: var(--note-muted); transition: background-color 0.12s ease, color 0.12s ease;
+}
+.dm-note-close:hover { background: color-mix(in srgb, var(--note-ink) 12%, transparent); color: var(--note-ink); }
+.dm-note-close:focus-visible { outline: 2px solid var(--note-ink); outline-offset: -2px; }
+/* The tail: a small point on the edge that faces the thing, in the gap between them (10 px:
+   electron/notes-place.mjs GAP). Along that edge it's where the thing's middle is (--tail). */
+.dm-note-tail { position: absolute; width: 14px; height: 7px; filter: drop-shadow(0 0.5px 0.5px rgba(0, 0, 0, 0.18)); pointer-events: none; }
+.dm-note-tail::before { content: ""; position: absolute; inset: 0; background: var(--note-paper); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+/* The note is under the thing: the tail points up from its top edge. */
+.dm-note[data-side="below"] .dm-note-tail { left: calc(var(--tail) - 7px); top: -6.5px; transform: rotate(180deg); }
+.dm-note[data-side="above"] .dm-note-tail { left: calc(var(--tail) - 7px); bottom: -6.5px; }
+/* The note is right of the thing: the tail points left from its left edge. */
+.dm-note[data-side="right"] .dm-note-tail { left: -10px; top: calc(var(--tail) - 3.5px); transform: rotate(90deg); }
+.dm-note[data-side="left"] .dm-note-tail { right: -10px; top: calc(var(--tail) - 3.5px); transform: rotate(-90deg); }
+
+/* On Apple's glass (macOS 26+: electron/notes.mjs) the window is the note itself, as the pill's
+   window is the pill: macOS draws the shadow from the glass's shape, and there's no room for a tail
+   (the note still sits 10 px from its thing, on the side it's about). */
+html.notes[data-material="glass"] .dm-note { box-shadow: var(--note-rim); }
+html.notes[data-material="glass"] .dm-note-tail { display: none; }
+
+/* It appears in place: a short fade, nothing moves. Not with "Reduce motion". */
+@media (prefers-reduced-motion: no-preference) {
+  .dm-note[data-placed] { animation: dm-note-in 0.18s ease-out both; }
+}
+@keyframes dm-note-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .dm-note, .dm-note * { animation: none !important; transition: none !important; }
+}

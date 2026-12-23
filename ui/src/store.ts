@@ -1,3 +1,4 @@
+import type { Countdown, Stopped } from "./pill-state";
 import { useSyncExternalStore } from "react";
 import { botOf, loadBots } from "./bots";
 import { keptLooks } from "./mascot/saved";
@@ -49,7 +50,7 @@ export function shownState(t: Thread, busy: boolean, waiting: boolean, overall =
 
 /** What a state says under an agent's name ("" for idle: its last words show instead). */
 export const STATE_TEXT: Record<AgentState, string> = {
-  "needs-you": "Needs your OK",
+  "needs-you": "Needs approval",
   working: "Working…",
   failed: "Didn't finish",
   done: "Done",
@@ -92,6 +93,10 @@ type State = {
   messages: Record<string, Message[]>;
   busy: Record<string, boolean>;
   waiting: Record<string, number>;
+  /** Steps counting down before they run, by chat (the pill shows them; core: App::count_down). */
+  countdowns: Record<string, Countdown>;
+  /** The last turn the user stopped (Esc twice, Stop): the pill's "Stopped · Undo". */
+  stopped: Stopped | null;
   activeId: string | null;
   view: View;
   agents: Agent[] | null;
@@ -116,6 +121,8 @@ let state: State = {
   messages: {},
   busy: {},
   waiting: {},
+  countdowns: {},
+  stopped: null,
   activeId: null,
   view: "new",
   agents: null,
@@ -258,10 +265,32 @@ function onEvent(m: any) {
     case "turn.started":
       // The caption keeps every turn from its start (so a fast reply can't arrive before it looks), if
       // its question didn't already start the list.
-      set((s) => ({ busy: { ...s.busy, [m.threadId]: true }, ...(trackTurns && !s.messages[m.threadId] ? { messages: { ...s.messages, [m.threadId]: [] } } : {}) }));
+      set((s) => ({
+        busy: { ...s.busy, [m.threadId]: true },
+        stopped: s.stopped?.threadId === m.threadId ? null : s.stopped,
+        ...(trackTurns && !s.messages[m.threadId] ? { messages: { ...s.messages, [m.threadId]: [] } } : {}),
+      }));
       break;
     case "turn.ended":
-      set((s) => ({ busy: { ...s.busy, [m.threadId]: false } }));
+      set((s) => {
+        const { [m.threadId]: _gone, ...countdowns } = s.countdowns;
+        return {
+          busy: { ...s.busy, [m.threadId]: false },
+          countdowns,
+          // Stopped by the user (Esc twice, Stop, the chat's Stop): "Stopped · Undo" in the pill.
+          stopped: m.status === "cancelled" ? { threadId: m.threadId, at: Date.now() } : s.stopped?.threadId === m.threadId ? null : s.stopped,
+        };
+      });
+      break;
+    case "countdown.started":
+      set((s) => ({ countdowns: { ...s.countdowns, [m.threadId]: { id: m.id, threadId: m.threadId, label: m.label, ms: m.ms ?? m.seconds * 1000, at: Date.now() } } }));
+      break;
+    case "countdown.ended":
+      set((s) => {
+        if (s.countdowns[m.threadId]?.id !== m.id) return {};
+        const { [m.threadId]: _gone, ...countdowns } = s.countdowns;
+        return { countdowns };
+      });
       break;
     case "voice.state":
       set((s) => ({ voice: { ...s.voice, ...m, level: m.state === "listening" ? s.voice.level : 0 } }));
@@ -330,8 +359,10 @@ export async function openMain(): Promise<string> {
   return t.id;
 }
 
-/** Your agents on the screen's edge: the list and its events, nothing else (no engine scan). */
-export async function bootCrew() {
+/** Hope's pill at the top of the screen: the list and its events (and each turn from its start, for
+ * the step Hope is on), nothing else (no engine scan). */
+export async function bootPill() {
+  trackTurns = true;
   window.hope.onEvent(onEvent);
   const [threads] = await Promise.all([loadThreads(), loadLooks()]);
   set({ ready: true, threads, view: "chat", activeId: null });
@@ -364,7 +395,8 @@ export async function sendFromBar(text: string) {
   const s = get();
   const open = s.activeId && s.threads.some((t) => t.id === s.activeId && t.main) ? s.activeId : null;
   const id = open ?? (await openMain());
-  // Its answer is read aloud and shown beside the pointer: the agent is asked to keep it short.
+  // Its answer is typed out beside the pointer (and read aloud if that was turned on): the agent is
+  // asked to keep it short.
   return (await send(id, text, true)) ? id : null;
 }
 
@@ -456,7 +488,7 @@ export async function answer(approvalId: string, decision: "once" | "chat" | "de
     return null;
   } catch (e) {
     const why = errorText(e);
-    const text = why.startsWith("too soon") ? "Take a second to read the card first." : "That card was already answered or has expired.";
+    const text = why.startsWith("too soon") ? "Read the request before allowing it." : "This request was already answered or has expired.";
     toast(text);
     return text;
   }

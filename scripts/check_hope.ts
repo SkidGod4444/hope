@@ -95,7 +95,7 @@ every("every state, every Hope, every size: sound, with every hook", cases, ({ w
   if (w.main !== svg.includes('data-main=""')) return `${at}: data-main is wrong`;
   if (!/style="--hm-oy:[\d.]+px;--hm-blink:-?[\d.]+s"/.test(svg)) return `${at}: no pivot or blink offset`;
   for (const c of ["hm-pose", "hm-body", "hm-face", "hm-eyes", "hm-mouth"]) if (svg.split(`class="${c}"`).length !== 2) return `${at}: not exactly one ${c}`;
-  // live.ts and Crew.tsx set a transform on these from CSS, which would replace one written on them
+  // live.ts sets a transform on these from CSS, which would replace one written on them
   for (const c of ["hm-body", "hm-eyes", "hm-mouth"]) if (!svg.includes(`<g class="${c}">`)) return `${at}: ${c} carries more than its class`;
   const gazes = [...svg.matchAll(/<g class="hm-gaze" data-tx="([\d.]+)" data-ty="([\d.]+)">/g)];
   if (gazes.length !== 2 || svg.split('class="hm-gaze"').length !== 3) return `${at}: the eyes and the mouth each need a bare hm-gaze`;
@@ -166,7 +166,7 @@ every("small (24 px and under): a bolder face with no shine", STATES.map((st) =>
 // ---- where it sits ---------------------------------------------------------------------------------
 // `all` is where each picture's paint ends (measured from its alpha): hats reach higher than headphones.
 every("on the edge: all of each Hope is inside its 48 px, and stands on its bottom", [...FURS], (fur) => {
-  // electron/crew-place.mjs gives a character 48 px and 8 px around it to hop in
+  // drawn on its own (no tile), a character has 48 px and 8 px around it to hop in
   const { k, tx, ty } = placeOf(fur, false, false);
   const [l, t, r] = HOPES[fur].all.map((v, i) => (i % 2 ? ty : tx) + v * k);
   const bottom = ty + 100 * k;

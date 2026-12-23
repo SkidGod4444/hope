@@ -5,11 +5,12 @@ import "./pointer.css";
  * The highlight an agent points with when it teaches (the core's point_at; electron/pointer.mjs sizes
  * and places the window around the control): a white ring with a dark outline round the control to
  * use next, a slow pulse around it, and a small label pill below it (above it at the bottom of the
- * screen). Black and white only, the same over any app, light or dark. The window lets every click
- * through, so nothing here takes the mouse (and nothing is clickable).
+ * screen). Black and white only, the same over any app, light or dark. On a Mac the label is a
+ * piece of dark glass (`frost`, pointer.css). The window lets every click through, so nothing here
+ * takes the mouse (and nothing is clickable).
  */
 type Box = { x: number; y: number; width: number; height: number };
-type Show = { gen: number; ring: Box; size: { width: number; height: number }; side: "below" | "above"; round: boolean; label: string };
+type Show = { gen: number; ring: Box; size: { width: number; height: number }; side: "below" | "above"; round: boolean; label: string; frost?: "clear" | "solid" };
 type Bridge = { onShow: (fn: (s: Show) => void) => () => void; onHide: (fn: () => void) => () => void; drawn: (gen: number) => void };
 
 const bridge = (window.hope as unknown as { pointer?: Bridge }).pointer;
@@ -52,7 +53,7 @@ export function Pointer() {
   const box = { left: ring.x - OUT, top: ring.y - OUT, width: ring.width + 2 * OUT, height: ring.height + 2 * OUT };
   const top = show.side === "below" ? box.top + box.height + GAP : box.top - GAP;
   return (
-    <div className="dm-pointer" key={show.gen} data-round={show.round ? "" : undefined}>
+    <div className="dm-pointer" key={show.gen} data-round={show.round ? "" : undefined} data-frost={show.frost}>
       <div className="dm-ring-pulse" style={box} />
       <div className="dm-ring" style={box} />
       {show.label && (

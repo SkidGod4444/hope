@@ -1,3 +1,4 @@
+import { cardChatFor } from "./composer";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Maximize2, Mic, RotateCcw, Square } from "lucide-react";
 import { AGENT_LOOK, agentName, call, errorText, get, keysLabel, openMain, openThread, pickMainEngine, sendFromBar, set, startFresh, toast as showToast, useStore, type Agent } from "./store";
@@ -138,13 +139,13 @@ export function Bar() {
       if (r.send) ask(r.send, putInBox);
       else if (r.box) {
         putInBox(r.box);
-        showToast("That answer stopped. What you said is in the box; press ↩ to send it.");
+        showToast("The answer stopped. Press ↩ to send what you said.");
       }
     };
     const offCardDone = window.hope.bar.onCardDone(() => apply(cardDone(held.current, get().activeId)));
     const offEvent = window.hope.onEvent((m) => {
       if (m.event === "voice.state" && m.state === "listening") freshen();
-      // The main agent's answer was on the card beside the pointer: seen, so it isn't news on the edge.
+      // The main agent's answer was on the card beside the pointer: seen, so it isn't news in Agents.
       if (m.event === "turn.ended" && get().threads.some((t) => t.main && t.id === m.threadId)) call("threads.seen", { id: m.threadId }).catch(() => {});
       if (m.event === "turn.ended") return apply(afterTurn(held.current, String(m.threadId), String(m.status), get().activeId));
       if (m.event === "core.exit" && held.current) {
@@ -158,20 +159,35 @@ export function Bar() {
         if (m.note) showToast(m.note);
         return;
       }
-      const s = get();
-      const id = s.activeId;
-      const occupied = id && (s.busy[id] || (s.waiting[id] ?? 0) > 0);
-      if (occupied) {
-        held.current = hold(held.current, id, said);
-        window.hope.bar.held(held.current);
-        return;
-      }
-      if (input.current?.value.trim()) {
-        putInBox(said);
-        showToast("Added to what you typed.");
-      } else {
-        ask(said, setText);
-      }
+      const route = () => {
+        const s = get();
+        const id = s.activeId;
+        const occupied = id && (s.busy[id] || (s.waiting[id] ?? 0) > 0);
+        if (occupied) {
+          held.current = hold(held.current, id, said);
+          window.hope.bar.held(held.current);
+          return;
+        }
+        if (input.current?.value.trim()) {
+          putInBox(said);
+          showToast("Added to your message.");
+        } else {
+          ask(said, setText);
+        }
+      };
+      // A card waits in this chat or beside the pointer: a plain yes or no said with the talk keys
+      // answers it (core/src/yes_no.rs); anything else goes on as before (speech-only Hope,
+      // 2026-12-16). Never a card in a chat you can't see (composer.ts cardChatFor).
+      void window.hope.bar
+        .cardChat()
+        .catch(() => null)
+        .then((shown) => {
+          const cardChat = cardChatFor(get().activeId, get().waiting, shown ?? null);
+          if (!cardChat) return route();
+          return call<{ answered?: string }>("threads.send", { id: cardChat, text: said })
+            .catch(() => null)
+            .then((r) => (r?.answered ? showToast(r.answered === "deny" ? "Declined." : "Allowed.") : route()));
+        });
     });
     window.hope.bar.agents().then(setAgents).catch(() => {});
     const onKey = (e: KeyboardEvent) => {
@@ -194,7 +210,7 @@ export function Bar() {
     const t = text.trim();
     if (!t) return;
     // What you typed stays in the box for when this answer is done.
-    if (mainBusy) return showToast("Still on the last question: wait for its answer, or press Stop.");
+    if (mainBusy) return showToast("Still answering. Wait, or press Stop.");
     setText("");
     await ask(t, setText);
   }
@@ -283,7 +299,7 @@ export function Bar() {
                     window.hope.bar.last();
                   }
                 }}
-                placeholder={coreDown ? "Hope's core stopped. Quit and reopen it." : main?.preview ? "Ask a follow-up…" : "What should I do on your computer?"}
+                placeholder={coreDown ? "Hope stopped working. Quit and reopen Hope." : main?.preview ? "Ask a follow-up…" : "Ask Hope…"}
                 className="no-drag field-sizing-content block max-h-40 min-h-9 w-full resize-none bg-transparent py-[7px] text-[16px] leading-[1.4] outline-none"
               />
             )}
@@ -364,7 +380,7 @@ export function Bar() {
                 aria-label="Start fresh"
                 disabled={mainBusy}
                 onClick={async () => {
-                  if (await startFresh(main.id)) showToast("Started fresh: the main agent's next message begins a new conversation.");
+                  if (await startFresh(main.id)) showToast("Started a new conversation.");
                   input.current?.focus();
                 }}
                 className="grid size-8 place-items-center rounded-full text-muted hover:bg-bubble hover:text-ink disabled:opacity-40"
@@ -393,14 +409,14 @@ export function Bar() {
                   }}
                   className="shrink-0 font-semibold text-ink underline underline-offset-2"
                 >
-                  Open Account
+                  Open account
                 </button>
               )}
             </>
           ) : toast ? (
             <span className="font-medium text-ink">{toast}</span>
           ) : voice.state === "downloading" ? (
-            <span className="truncate">Getting voice ready (one-time 190 MB download)… {voice.progress ?? 0}%</span>
+            <span className="truncate">Downloading speech model (190 MB)… {voice.progress ?? 0}%</span>
           ) : voice.state === "error" && voice.message ? (
             <span title={voice.message} className="truncate font-medium text-ink">
               {voice.message}

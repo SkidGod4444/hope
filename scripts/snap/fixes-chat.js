@@ -1,6 +1,7 @@
 // A chat where one tool fails and one card is declined, so both show "Teach a fix".
 (async () => {
   const dm = window.__dm;
+  await window.hope.call("settings.set", { action: "run-command", mode: "ask" }); // Auto counts risky commands down instead of asking (2026-12-17)
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const waitFor = async (pred, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (pred()) return true; await sleep(100); } return false; };
   const idle = (id) => (dm.get().messages[id] ?? []).some((m) => m.role === "assistant" && m.meta.status === "done") && !dm.get().busy[id];

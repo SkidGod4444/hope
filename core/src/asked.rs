@@ -8,8 +8,8 @@
 //! email, another bot's message) can name an account into being read, and a chat a schedule
 //! started or another bot handed over never reads one at all.
 //!
-//! Every connector tool asks `may_read` before reading; writing (sending a message, an email) goes
-//! through the usual OK card on top of this.
+//! Every connector tool asks `may_read` before reading; writing (sending a message, an email) counts
+//! down in the pill on top of this (a card on Ask).
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};

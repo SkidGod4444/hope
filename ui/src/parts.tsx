@@ -107,7 +107,7 @@ export function TeachFix({ failure, detail, threadId }: { failure: string; detai
   if (state === "saved")
     return (
       <p className={`flex items-center gap-1.5 py-2 text-[12.5px] text-ink ${pad}`}>
-        <Check size={13} /> Fix saved. Agents read it from now on.
+        <Check size={13} /> Fix saved.
       </p>
     );
   if (state === "closed")
@@ -148,7 +148,7 @@ export function TeachFix({ failure, detail, threadId }: { failure: string; detai
         className="w-full resize-none rounded-xl border border-line bg-white px-3 py-2 text-[13.5px] outline-none placeholder:text-muted focus:border-muted/60 select-text"
       />
       <div className="mt-1.5 flex items-center gap-2">
-        <span className="mr-auto text-[12px] text-muted">A note for agents. It doesn't change what they may do.</span>
+        <span className="mr-auto text-[12px] text-muted">A note for agents. It doesn't change permissions.</span>
         <button onClick={() => setState("closed")} className="h-7 rounded-full px-2.5 text-[12.5px] text-muted hover:text-ink">
           Cancel
         </button>
@@ -335,8 +335,10 @@ function tidyDetail(d: string) {
   return d.replace(/^in (\/Users\/[^/]+|\/home\/[^/]+|[A-Z]:\\Users\\[^\\]+)/, "in ~");
 }
 
-/** `bar`: the floating card's version: no per-chat grant (its window never takes the keyboard, so
- * there are no keys to answer with). The core refuses an "allow" in the first half-second. */
+/** `bar`: the floating card's version (the text cloud, Caption.tsx): no per-chat grant (its window
+ * never takes the keyboard, so there are no keys to answer with), and no card of its own: the cloud
+ * is the card, so the question sits straight on it (a card in a card drew two edges and two
+ * corners), with only the command in a box. The core refuses an "allow" in the first half-second. */
 const READ_MS = 500;
 
 /** When the card has been on screen since (null while its window is hidden). An "allow" sooner
@@ -352,7 +354,7 @@ function useOnScreenSince() {
 }
 
 export function ApprovalCard({ m, agent, bar }: { m: Message; agent: string; bar?: boolean }) {
-  const { approvalId, action, target, detail, status, why, label: coreLabel, onceOnly } = m.meta;
+  const { approvalId, action, target, detail, status, why, label: coreLabel, onceOnly, forTask } = m.meta;
   // A detail of more than one line (a new note, a Mail draft, a shortcut's input), or a long one (a
   // Slack message, an X post), goes in the box under what's asked, whole, so Allow waits until it's
   // all been seen, as for a long command. A folder ("in ~/…") stays on its own line.
@@ -376,16 +378,17 @@ export function ApprovalCard({ m, agent, bar }: { m: Message; agent: string; bar
     return () => ro.disconnect();
   }, [boxed, status, whole]);
   const allow = (decision: "once" | "chat") => {
-    if (hidden > 0 && !seen) return toast("The command goes on below the box: read all of it first (Show all).");
-    if (!readLongEnough()) return toast("Take a second to read the card first.");
+    if (hidden > 0 && !seen) return toast("Read the full command first (Show all).");
+    if (!readLongEnough()) return toast("Read the request before allowing it.");
     answer(approvalId, decision);
   };
   if (status !== "pending") {
     const done: Record<string, [typeof Check, string, string]> = {
-      "approved-once": [ShieldCheck, "Allowed once", "text-ink"],
+      // After outside text, one yes covers the rest of the task (core app.rs task_ok, 2026-12-17).
+      "approved-once": [ShieldCheck, forTask ? "Allowed for this task" : "Allowed once", "text-ink"],
       "approved-chat": [ShieldCheck, "Allowed for the rest of this chat", "text-ink"],
       denied: [ShieldX, "Not allowed", "text-ink"],
-      expired: [ShieldX, "No answer, so it wasn't done", "text-muted"],
+      expired: [ShieldX, "No answer: not done", "text-muted"],
     };
     const [Icon, label, tone] = done[status] ?? done.expired;
     // A declined action's tool card (just above) carries "Teach a fix".
@@ -404,22 +407,25 @@ export function ApprovalCard({ m, agent, bar }: { m: Message; agent: string; bar
       role="group"
       aria-label={`${agentName(agent)} wants to ${askText(action, coreLabel)}`}
       data-approval-card
-      className={`w-full self-start rounded-[20px] border border-ask-line bg-ask-card p-4 ${bar ? "" : "max-w-[85%]"}`}
+      className={`w-full self-start ${bar ? "" : "max-w-[85%] rounded-[20px] border border-ask-line bg-ask-card p-4"}`}
     >
-      <div className="flex items-center gap-2 text-[15px] font-semibold">
-        <ShieldAlert size={17} className="shrink-0 text-ink" />
-        {agentName(agent)} wants to {askText(action, coreLabel)}
+      <div className={`flex gap-2 text-[15px] font-semibold ${bar ? "items-start leading-[1.35]" : "items-center"}`}>
+        <ShieldAlert size={17} className={`shrink-0 text-ink ${bar ? "mt-[1.5px]" : ""}`} />
+        <span className="min-w-0">
+          {agentName(agent)} wants to {askText(action, coreLabel)}
+        </span>
       </div>
-      {/* In the small card, a long command stays short enough that what's asked stays in view. What
+      {/* In the small card, a long command stays short enough that what's asked stays in view (four
+          lines: the row under a waiting card is always there, Caption.tsx, 2026-12-16). What
           doesn't fit is said over a fade at the box's foot (inside it, so the card doesn't grow). */}
-      <div className="relative mt-3">
+      <div className={`relative ${bar ? "mt-2.5" : "mt-3"}`}>
         <pre
           ref={pre}
           onScroll={(e) => {
             const el = e.currentTarget;
             if (el.scrollTop + el.clientHeight >= el.scrollHeight - 2) setSeen(true);
           }}
-          className={`${whole ? "" : bar ? "max-h-32" : "max-h-60"} overflow-auto whitespace-pre-wrap ${long ? "break-words" : "break-all"} rounded-xl border border-line bg-white px-3 py-2.5 font-mono text-[12.5px] leading-[1.5] select-text`}
+          className={`${whole ? "" : bar ? "max-h-[93px]" : "max-h-60"} overflow-auto whitespace-pre-wrap ${long ? "break-words" : "break-all"} rounded-xl border border-line bg-white px-3 ${bar ? "py-2" : "py-2.5"} font-mono text-[12.5px] leading-[1.5] select-text`}
         >
           {boxed}
         </pre>
@@ -437,11 +443,13 @@ export function ApprovalCard({ m, agent, bar }: { m: Message; agent: string; bar
           </div>
         )}
       </div>
-      {detail && !long && <p className="mt-2 truncate text-[13px] text-muted" title={detail}>{tidyDetail(detail)}</p>}
-      {why && <p className="mt-1 text-[13px] text-ink">Asking because {why}.</p>}
-      <div className="mt-3.5 flex flex-wrap items-center gap-2">
-        <button onClick={() => allow("once")} className="h-9 rounded-full bg-ink px-4 text-[14px] font-semibold text-white hover:bg-black">
-          Allow once
+      {/* In the cloud, where and why are one quiet block under the command: the question, what it
+          touches and the answer are the three things to read, in that order. */}
+      {detail && !long && <p className={`mt-2 truncate text-muted ${bar ? "text-[12.5px]" : "text-[13px]"}`} title={detail}>{tidyDetail(detail)}</p>}
+      {why && <p className={bar ? "mt-0.5 text-[12.5px] leading-[1.45] text-muted" : "mt-1 text-[13px] text-ink"}>Asking because {why}.</p>}
+      <div className={`flex flex-wrap items-center gap-2 ${bar ? "mt-3" : "mt-3.5"}`}>
+        <button onClick={() => allow("once")} className={`rounded-full bg-ink font-semibold text-white hover:bg-black ${bar ? "h-8 px-4 text-[13.5px]" : "h-9 px-4 text-[14px]"}`}>
+          {forTask ? "Allow for this task" : "Allow once"}
         </button>
         {/* Some actions ask every time (the core refuses a "for this chat" for them anyway). */}
         {!bar && !onceOnly && (
@@ -449,7 +457,12 @@ export function ApprovalCard({ m, agent, bar }: { m: Message; agent: string; bar
             {ALL_IN_CHAT[action] ?? "Allow for this chat"}
           </button>
         )}
-        <button onClick={() => answer(approvalId, "deny")} className="h-9 rounded-full px-3 text-[14px] font-medium text-muted hover:text-ink">
+        {/* In the cloud the two answers are a pair of buttons: "no" is a quiet piece of glass, not
+            bare words beside the only button. */}
+        <button
+          onClick={() => answer(approvalId, "deny")}
+          className={bar ? "h-8 rounded-full bg-bubble px-3.5 text-[13.5px] font-medium text-ink hover:bg-ink/15" : "h-9 rounded-full px-3 text-[14px] font-medium text-muted hover:text-ink"}
+        >
           Don't allow
         </button>
       </div>

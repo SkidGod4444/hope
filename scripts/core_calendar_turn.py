@@ -6,7 +6,8 @@ test agent:
  - once named, events come for the right days (local midnights), fenced as data, starting with the
    date now; words narrow them; a range too long or a date that isn't one is refused first;
  - macOS refusing (denied, write-only) becomes where to allow it;
- - a new event or reminder asks first with the whole of it on the card, naming the calendar or list
+ - a new event or reminder is added at once by default (2026-12-17: no card); on Ask it asks
+   first with the whole of it on the card, naming the calendar or list
    it goes to (the default when none is named); a name that isn't there, is shared, or is read-only
    is refused before the card; declined, nothing is saved; allowed, it's saved with the right
    times, never with anyone invited; the app's refusal reads as it is;
@@ -171,6 +172,15 @@ tool, status, out = c.send(chat, cmd("rems", list="Errands"))
 check("a list that isn't there: says which are", status == "failed" and "no reminder list named \"Errands\"" in out and "Groceries (iCloud)" in out, f"{out[:200]!r}")
 
 # ---------- adding ----------
+defaults = {m["action"]: m["mode"] for m in c.call("settings.get")["modes"]}
+tool, status, out = c.send(chat, cmd("newevt", title="Standup", start="2026-12-03T09:00"))
+ev = saved() or {}
+tool, status2, out = c.send(chat, cmd("newrem", title="Buy bread"))
+rem = saved() or {}
+check("by default an event and a reminder are added at once: no card", defaults.get("apple-calendar-write") == "always" and defaults.get("reminders-write") == "always"
+      and status == "done" and status2 == "done" and ev.get("op") == "create-event" and rem.get("op") == "create-reminder" and not c.cards, f"{defaults.get('apple-calendar-write')} {status} {status2} cards={len(c.cards)}")
+c.call("settings.set", action="apple-calendar-write", mode="ask")  # the card checks below
+c.call("settings.set", action="reminders-write", mode="ask")
 c.decision = "deny"
 tool, status, out = c.send(chat, cmd("newevt", title="Lunch with Asha", start="2026-12-03T13:00", location="Cafe Mondegar", attendees=["asha@example.com"]))
 shown = c.shown[0] if c.shown else ""
@@ -230,7 +240,7 @@ tool, status, out = c.send(chat, cmd("evts", **{"from": "2026-12-03"}))
 check("Never: reading is off, nothing reaches the app", status == "failed" and "turned off" in out and not c.requests, f"{out[:120]!r}")
 c.call("settings.set", action="apple-calendar-read", mode="always")
 modes = {m["action"]: m for m in c.call("settings.get")["modes"]}
-want = {"apple-calendar-read": "always", "apple-calendar-write": "ask", "reminders-read": "always", "reminders-write": "ask"}
+want = {"apple-calendar-read": "always", "apple-calendar-write": "ask", "reminders-read": "always", "reminders-write": "ask"}  # the writes as set above
 check("Permissions lists all four, Mac-only", all(modes.get(k, {}).get("mode") == v and modes[k].get("mac") is True for k, v in want.items()),
       f"{ {k: modes.get(k) for k in want} }")
 c.close()

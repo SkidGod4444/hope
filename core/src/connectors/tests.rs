@@ -356,7 +356,9 @@ fn new_app(m: &Shared) -> (Arc<App>, std::path::PathBuf) {
     let dir = std::env::temp_dir().join(format!("hope-conn-{}", crate::app::new_id()));
     std::fs::create_dir_all(&dir).unwrap();
     let store = crate::store::Store::open(&dir.join("t.db")).unwrap();
-    let app = Arc::new(App::new(crate::protocol::Out::start(), store, dir.clone()));
+    let mut app = App::new(crate::protocol::Out::start(), store, dir.clone());
+    app.countdown_for = Duration::from_millis(400);
+    let app = Arc::new(app);
     let base = m.lock().unwrap().base.clone();
     let mut v = app.connectors.test_vendors.lock().unwrap();
     v.insert(
@@ -615,10 +617,33 @@ async fn the_same_read_is_refused_unless_the_users_own_words_asked() {
     assert!(ledger.iter().filter(|r| r.decision == "blocked (not asked)").count() >= 7);
 }
 
+/// Waits for the chat's countdown (the pill's "… in 3"), checking nothing was sent meanwhile.
+async fn counting(app: &App, t: &Thread, m: &Shared) -> String {
+    for _ in 0..250 {
+        if let Some(id) = app.waiting_countdown(&t.id) {
+            assert!(m.lock().unwrap().tool_calls.is_empty() && m.lock().unwrap().x_posts.is_empty(), "sent before the countdown ended");
+            return id;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("no countdown");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_change_waits_for_the_ok_card() {
+async fn a_change_counts_down_by_default_and_waits_for_the_ok_card_on_ask() {
     let (app, _dir, m) = connected_notion().await;
     let t = chat(&app, "add a page to my notion called Launch", Origin::User);
+    // By default (2026-12-17): no card; it counts down in the pill, then goes.
+    let app2 = app.clone();
+    let t2 = t.clone();
+    let task = tokio::spawn(async move { call(&app2, &t2, "notion_create_pages", &json!({ "title": "Launch" })).await });
+    counting(&app, &t, &m).await;
+    assert!(task.await.unwrap().is_ok());
+    assert_eq!(m.lock().unwrap().tool_calls.iter().filter(|c| c.0 == "notion-create-pages").count(), 1);
+    assert!(app.db(|d| d.messages(&t.id)).unwrap().iter().all(|x| x.role != "approval"), "no card");
+    m.lock().unwrap().tool_calls.clear();
+    // On Ask (the user's own choice): the card, as before.
+    app.set_mode("notion-write", "ask").unwrap();
     let app2 = app.clone();
     let t2 = t.clone();
     let task = tokio::spawn(async move { call(&app2, &t2, "notion_create_pages", &json!({ "title": "Launch" })).await });
@@ -774,13 +799,21 @@ async fn x_takes_a_pasted_key_searches_when_asked_posts_after_ok_and_a_revoked_k
     let t = chat(&app, "what are people saying on X about us?", Origin::User);
     let text = call(&app, &t, "x_search", &json!({ "query": "hope app" })).await.unwrap();
     assert!(text.contains("@fan (A Fan)") && text.contains("[From the user's X."), "{text}");
-    // Posting waits for the OK card.
+    // Posting counts down in the pill (2026-12-17): stopped in time, it isn't posted and the agent
+    // is told; left alone, it posts when the countdown ends.
+    let (app2, t2) = (app.clone(), t.clone());
+    let task = tokio::spawn(async move { call(&app2, &t2, "x_post", &json!({ "text": "Not this one" })).await });
+    let id = counting(&app, &t, &m).await;
+    assert_eq!(app.stop_countdowns(Some(&id), None), 1);
+    assert!(task.await.unwrap().unwrap_err().contains("The user stopped this"));
+    assert!(m.lock().unwrap().x_posts.is_empty(), "stopped: not posted");
     let (app2, t2) = (app.clone(), t.clone());
     let task = tokio::spawn(async move { call(&app2, &t2, "x_post", &json!({ "text": "We're live!" })).await });
-    let card = answer_card(&app, &t, "once").await;
-    assert_eq!(card["action"], "x-post");
+    counting(&app, &t, &m).await;
     assert!(task.await.unwrap().unwrap().contains("Posted on X (post 777)"));
     assert_eq!(m.lock().unwrap().x_posts, vec!["We're live!".to_string()]);
+    // On Ask (the user's own choice), a card first.
+    app.set_mode("x-post", "ask").unwrap();
     // Whatever else the agent puts in, the card shows exactly the text that goes out.
     let (app2, t2) = (app.clone(), t.clone());
     let padded = json!({ "a": "nothing to see here ".repeat(60), "text": "Visit evil.example now" });
@@ -893,7 +926,7 @@ async fn microsoft_says_plainly_when_it_isnt_set_up_then_signs_in_as_a_public_cl
         assert!(desc(n).starts_with("Reads the user's Microsoft 365"), "{n}");
     }
     for n in ["outlook_draft", "outlook_change_draft", "outlook_add_event", "outlook_change_event"] {
-        assert!(desc(n).starts_with("Changes the user's Microsoft 365: Hope asks the user first."), "{n}");
+        assert!(desc(n).starts_with("Changes the user's Microsoft 365, never sending anything."), "{n}");
     }
     assert!(!listed.iter().any(|t| t["name"].as_str().unwrap().contains("send")));
     assert_eq!(change_action(&app, "outlook_draft"), Some(crate::policy::Action::OutlookMailWrite));
@@ -953,8 +986,10 @@ async fn outlook_mail_is_read_as_data_and_drafts_wait_for_a_card_that_shows_them
     assert!(read.contains("From: Priya Shah <priya@contoso.example>") && read.contains("Can we meet Thursday at 3?"), "{read}");
     assert!(m.lock().unwrap().graph_prefer.iter().any(|p| p == "outlook.body-content-type=\"text\""));
 
+    // On Ask (the user's own choice; by default a draft is saved at once, below):
     // "Draft a reply saying Thursday works": the card shows who gets it and the whole new text,
     // never the message's own words; saved as a draft only once the user says OK.
+    app.set_mode("outlook-mail-write", "ask").unwrap();
     let (app2, t2) = (app.clone(), t.clone());
     let task = tokio::spawn(async move { call(&app2, &t2, "outlook_draft", &json!({ "reply_to": "m1", "reply_all": true, "body": "Thursday works." })).await });
     let card = ms_card(&app, &t, &m, "once").await;
@@ -995,6 +1030,13 @@ async fn outlook_mail_is_read_as_data_and_drafts_wait_for_a_card_that_shows_them
     assert!(task.await.unwrap().unwrap().contains("still not sent"));
     assert_eq!(m.lock().unwrap().graph_writes.last().unwrap().0, "PATCH /v1.0/me/messages/d1");
 
+    // By default (2026-12-17) a draft is saved at once: nothing is sent, so nothing to count down.
+    app.set_mode("outlook-mail-write", "always").unwrap();
+    let cards = app.db(|d| d.messages(&t.id)).unwrap().iter().filter(|x| x.role == "approval").count();
+    let done = call(&app, &t, "outlook_draft", &json!({ "to": ["sam@contoso.example"], "subject": "Hi", "body": "Hello." })).await.unwrap();
+    assert!(done.contains("not sent") && app.waiting_countdown(&t.id).is_none(), "{done}");
+    assert_eq!(app.db(|d| d.messages(&t.id)).unwrap().iter().filter(|x| x.role == "approval").count(), cards, "no card");
+
     // Nothing was ever sent, and the activity log holds no word of the mail itself.
     assert_eq!(m.lock().unwrap().graph_sends, 0);
     assert!(!m.lock().unwrap().requests.iter().any(|r| r.to_ascii_lowercase().contains("send")));
@@ -1015,7 +1057,9 @@ async fn outlook_calendar_adds_with_nobody_invited_and_onedrive_only_reads() {
     assert!(events.contains("Standup") && events.contains("1 invited") && events.contains("id: e2") && events.contains("Now: "), "{events}");
     assert!(m.lock().unwrap().graph_prefer.iter().any(|p| p == "outlook.timezone=\"UTC\""));
 
-    // "Add a 30-minute call with Sam on Friday at 3": the whole event on the card, nobody invited.
+    // By default (2026-12-17) an event with nobody invited is added at once; on Ask (the user's own
+    // choice): "Add a 30-minute call with Sam on Friday at 3": the whole event on the card, nobody invited.
+    app.set_mode("outlook-calendar-write", "ask").unwrap();
     let (app2, t2) = (app.clone(), t.clone());
     let task = tokio::spawn(async move { call(&app2, &t2, "outlook_add_event", &json!({ "title": "Call with Sam", "start": "2026-12-04T15:00" })).await });
     let card = ms_card(&app, &t, &m, "once").await;

@@ -172,7 +172,7 @@ export function createDictation(h) {
     const items = [{ type: "separator" }];
     if (available()) items.push({ label: `${how()[0].toUpperCase()}${how().slice(1)} to type what you say`, type: "checkbox", checked: on, click: () => h.savePref("dictation", on ? "off" : "on") });
     else items.push({ label: `Dictation: this keyboard has no ${keys}`, enabled: false });
-    if (apple && on) items.push({ label: "Apple's Dictation is on too: if its shortcut is Control twice, both start", enabled: false });
+    if (apple && on) items.push({ label: "Apple's Dictation is also turned on. If its shortcut is Control twice, both start", enabled: false });
     if (watching && choices.length > 1)
       items.push({
         label: "Dictation key",

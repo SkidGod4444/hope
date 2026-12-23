@@ -30,6 +30,7 @@ mod team;
 mod tools;
 mod undo;
 mod voice;
+mod yes_no;
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -83,10 +84,15 @@ async fn main() -> anyhow::Result<()> {
         keys::choose(chosen.as_deref());
         let rt = tokio::runtime::Handle::current();
         let app2 = app.clone();
-        let on = keys::watch(move |fire| {
-            let app = app2.clone();
-            rt.spawn(async move { on_chord(&app, fire) });
-        });
+        let app3 = app.clone();
+        let on = keys::watch(
+            move |fire| {
+                let app = app2.clone();
+                rt.spawn(async move { on_chord(&app, fire) });
+            },
+            // Esc pressed while the app has it looked for (keys.rs): the app counts two in a second.
+            move || app3.out.event("key.esc", serde_json::json!({})),
+        );
         app.out.event("chord.ready", serde_json::json!({ "available": on, "keys": keys::chosen().1 }));
         // Dictation: Right ⌥ held alone types what you say (dictation.rs), watched beside the chord.
         dictation::start(&app);

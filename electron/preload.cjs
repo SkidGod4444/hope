@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld("hope", {
     known: () => ipcRenderer.invoke("hope:known"),
     account: () => ipcRenderer.invoke("hope:account"),
     open: (kind) => ipcRenderer.invoke("hope:open", kind),
+    setTopUp: (dollars) => ipcRenderer.invoke("hope:top-up", dollars),
   },
   // macOS: Apple's own Dictation is on (its shortcut may be Control twice, as "⌃ twice" is).
   appleDictation: () => ipcRenderer.invoke("dictation:apple"),
@@ -88,6 +89,7 @@ contextBridge.exposeInMainWorld("hope", {
     ask: (what) => ipcRenderer.invoke("setup:ask", what),
     openSettings: (what) => ipcRenderer.send("setup:settings", what),
     fit: (height) => ipcRenderer.send("setup:fit", height),
+    open: () => ipcRenderer.send("setup:open"),
     finish: (done) => ipcRenderer.invoke("setup:finish", done),
   },
   bar: {
@@ -103,12 +105,16 @@ contextBridge.exposeInMainWorld("hope", {
     // ↑ in the empty bar: the last answer comes back beside the pointer.
     last: () => ipcRenderer.send("bar:last"),
     agents: () => ipcRenderer.invoke("bar:agents"),
+    // The chat whose card shows beside the pointer, or null: a spoken yes or no may answer its card.
+    cardChat: () => ipcRenderer.invoke("bar:card-chat"),
     onThread: listen("bar:thread"),
     onFocus: listen("bar:focus"),
   },
   caption: {
     hide: (n) => ipcRenderer.send("caption:hide", typeof n === "number" ? n : null), // the number of the card closing
     mouse: (on) => ipcRenderer.send("caption:mouse", !!on),
+    // The card as drawn (on Apple's glass the window is cut to it: main.mjs, caption:size).
+    size: (width, height) => ipcRenderer.send("caption:size", Number(width), Number(height)),
     onShow: latest("caption:show"),
     onHush: listen("caption:hush"),
     onNext: latest("caption:next"),
@@ -117,15 +123,19 @@ contextBridge.exposeInMainWorld("hope", {
     onPlace: latest("caption:place"),
     onMoving: latest("caption:moving"),
     settled: (on) => ipcRenderer.send("caption:settled", !!on),
+    // Nothing to say while Hope works: the window hides until there is (ui/src/cloudQuiet.ts).
+    quiet: (on) => ipcRenderer.send("caption:quiet", !!on),
     testShow: (threadId) => ipcRenderer.send("caption:test-show", String(threadId)),
   },
-  // Your agents on the screen's edge (electron/crew.mjs): the pointer on a character (the window
-  // takes clicks then), how many there are (its size), opening one, and which edge.
-  crew: {
-    mouse: (on) => ipcRenderer.send("crew:mouse", !!on),
-    size: (n, more, wide, rest) => ipcRenderer.send("crew:size", Number(n) || 0, !!more, !!wide, !!rest),
-    open: (id) => ipcRenderer.send("crew:open", typeof id === "string" ? id : null),
-    onEdge: latest("crew:edge"),
+  // Hope's pill at the top of the screen (electron/pill.mjs): whether there's something to show and
+  // how wide the pill is drawn, the pointer on it (the window takes clicks then), opening a chat (null:
+  // the list of agents), its Stop, and Undo after a stop.
+  pill: {
+    show: (visible, width) => ipcRenderer.send("pill:show", !!visible, Number(width) || 0),
+    mouse: (on) => ipcRenderer.send("pill:mouse", !!on),
+    open: (id) => ipcRenderer.send("pill:open", typeof id === "string" ? id : null),
+    stop: () => ipcRenderer.send("pill:stop"),
+    resume: (id) => ipcRenderer.send("pill:resume", typeof id === "string" ? id : ""),
   },
   // The highlight an agent points with when it teaches (electron/pointer.mjs): what to draw, and
   // "drawn" once it is (the window is shown only then).
@@ -133,6 +143,16 @@ contextBridge.exposeInMainWorld("hope", {
     onShow: listen("pointer:show"),
     onHide: listen("pointer:hide"),
     drawn: (gen) => ipcRenderer.send("pointer:drawn", Number(gen)),
+  },
+  // Hope's notes beside things on the screen (electron/notes.mjs): what to draw; a note's size once
+  // it's measured (it's placed by that) and "drawn" once it's in place (its window is shown only
+  // then); the pointer on its close button (the window takes a click then), and that button's click.
+  notes: {
+    onSet: latest("notes:set"),
+    size: (id, width, height) => ipcRenderer.send("notes:size", String(id), Number(width), Number(height)),
+    drawn: (id) => ipcRenderer.send("notes:drawn", String(id)),
+    close: (id) => ipcRenderer.send("notes:close", String(id)),
+    mouse: (id, on) => ipcRenderer.send("notes:mouse", String(id), !!on),
   },
 });
 

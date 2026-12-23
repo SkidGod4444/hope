@@ -80,14 +80,14 @@ export function DictationSetting() {
       <p className="mt-1.5 text-[13px] text-muted">
         {wayland
           ? "Wayland doesn't let apps see which keys are held, so dictation uses a shortcut of GNOME's: press it and talk, press it again, and what you said is typed where your text cursor is, in English. Add it in Set up Hope › Dictation key (GNOME; not yet on other Wayland desktops)."
-          : `${twice ? `Tap ${ctrl} once, then press it again and hold it` : `Hold ${chosen.label} on its own`} and talk; let go, and what you said is typed where your text cursor is, in any app, in English (speak Hindi and it types the English). It isn't sent to an agent or read aloud. Another key or a click while you hold it cancels, so ${twice ? `${ctrl} shortcuts` : mac ? "⌥ shortcuts and special characters" : "Ctrl shortcuts"} still work.${mac ? " Typing asks for Accessibility the first time." : platform === "win32" ? " It never types into an app run as administrator." : ""}`}
+          : `${twice ? `Tap ${ctrl}, then press and hold it` : `Hold ${chosen.label}`} and talk. Release to type what you said at the cursor, in English. Nothing is sent to an agent. Any other key or click cancels.${mac ? " Requires Accessibility the first time." : platform === "win32" ? " It never types into an app run as administrator." : ""}`}
       </p>
       {!wayland && (
         <div className="mt-3 flex items-center gap-4 border-t border-line pt-3">
           <span className="flex-1 text-[14px] font-medium">
             Dictation key
             <span className="block text-[13px] font-normal text-muted">
-              {`No ${choices[0].label} on your keyboard? Pick ${choices[1].label}: tap ${ctrl}, then hold it. Every keyboard has a ${ctrl}, and a ${ctrl} held without the tap does nothing.`}
+              {`No ${choices[0].label} key? Pick ${choices[1].label}: tap ${ctrl}, then hold it.`}
             </span>
           </span>
           <Segmented

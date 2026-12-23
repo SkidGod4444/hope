@@ -8,14 +8,14 @@
   window.hope.caption.testShow(t.id);
   await sleep(200);
   // On Windows every command asks under Auto, and a card waiting for an OK holds the card still:
-  // this step is about following, so commands run without asking for it (back to Auto after).
+  // this step is about following, so commands run without asking for it (on Ask after, for the card).
   await window.hope.call("settings.set", { action: "run-command", mode: "always" });
   await dm.send(t.id, "run sleep 2", true);
   let end = Date.now() + 3000;
   while (Date.now() < end && !dm.get().busy[t.id]) await sleep(20);
   end = Date.now() + 8000;
   while (Date.now() < end && dm.get().busy[t.id]) await sleep(100);
-  await window.hope.call("settings.set", { action: "run-command", mode: "auto" });
+  await window.hope.call("settings.set", { action: "run-command", mode: "ask" }); // cards show only on Ask (2026-12-17)
   await sleep(500);
   await dm.send(t.id, "run rm old-notes.txt", true);
   end = Date.now() + 8000;

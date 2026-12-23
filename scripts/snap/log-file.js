@@ -15,6 +15,7 @@
   end = Date.now() + 5000;
   while (Date.now() < end && !document.body.textContent.includes("About to crash.")) await sleep(50);
   const shown = document.body.textContent.includes("About to crash.");
+  await dm.typed(); // the cloud types its words out (ui/src/cloud.ts)
   // A short answer fades 4 s after its turn ends (Caption.tsx), and the picture is taken a while
   // after this script ends, later on a slower run. So the pointer rests on the card, as in
   // caption-hover.js: a card under the pointer stays, with its buttons under the words.

@@ -42,6 +42,7 @@
       await after(i + 1);
     }
   } catch {}
+  await dm.typed(); // the cloud types its words out (ui/src/cloud.ts)
   await new Promise((r) => setTimeout(r, 1200)); // the reply finishes appearing (smooth.ts)
   return res;
 })();

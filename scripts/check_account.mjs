@@ -195,7 +195,7 @@ win.destroy();
 // cancelled, so Clerk is never reached).
 const ses = session.fromPartition("hope-account-pages-check");
 ses.webRequest.onBeforeRequest({ urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] }, (_d, cb) => cb({ cancel: true }));
-ses.protocol.handle("hope", accountPages({ pages: path.join(root, "dist", "ui"), fapiHost: HOST }));
+ses.protocol.handle("hope", accountPages({ pages: path.join(root, "dist", "ui"), fapiHost: HOST, publishableKey: pk("test", `${HOST}$`) }));
 const status = async (url) => (await ses.fetch(url)).status;
 const page = await ses.fetch("hope://renderer/account.html");
 check("hope://renderer serves the sign-in page", page.status, 200);
@@ -218,6 +218,15 @@ for (let i = 0; i < 50 && !/Loading|Couldn't reach/.test(text); i++) {
 }
 check("the sign-in page's own script runs under its policy (Clerk unreachable: loading or can't reach)", /Loading|Couldn't reach/.test(text), true);
 check("…and its title", await pageWin.webContents.executeJavaScript("document.title"), "Hope account");
+// Google's sign-in comes back to hope://renderer/ with no ?pk=: the page still knows the key (the
+// page server writes it in), never "Sign-in unavailable".
+await pageWin.loadURL("hope://renderer/?rotating_token_nonce=made-up");
+text = "";
+for (let i = 0; i < 50 && !/Loading|Couldn't reach|Sign-in unavailable/.test(text); i++) {
+  await new Promise((r) => setTimeout(r, 100));
+  text = await pageWin.webContents.executeJavaScript("document.body.innerText");
+}
+check("Google's sign-in coming back (no ?pk=): the sign-in loads, not \"isn't set up\"", /Loading|Couldn't reach/.test(text), true);
 pageWin.destroy();
 bridge.cleanup();
 fs.writeFileSync(path.join(dir, "result.json"), JSON.stringify({ lines: electronLines, failed }));

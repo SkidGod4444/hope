@@ -3,8 +3,8 @@
 //! others), so it reads the same on macOS, Windows and Linux and starts no program of the system's.
 //!
 //! read_file has already ruled out the off-limits places and "Read a file" on Never; a document then
-//! has its own permission, "Read PDFs and Word files" (Ask by default: `gate`), whose card names the
-//! file and never shows its text. Documents come from anywhere, so a hostile one is expected: the file's
+//! has its own permission, "Read PDFs and Word files" (read at once by default since 2026-12-17; on
+//! Ask, a card that names the file and never shows its text: `gate`). Documents come from anywhere, so a hostile one is expected: the file's
 //! size is checked before it is opened, everything unpacked is capped, reading has a deadline, a
 //! reader that crashes is caught (and what it says kept out of the core's log), and the text goes to
 //! the agent fenced as data. The activity log and the core's log get counts, never the text.

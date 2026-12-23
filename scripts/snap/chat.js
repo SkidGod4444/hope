@@ -1,5 +1,5 @@
 // One short chat with the test agent (no AI, fixed text) that writes one file, so the chat's header
-// is drawn with its undo button.
+// is drawn with its undo button. Writing a file asks nothing (2026-12-17: its old copy is kept).
 (async () => {
   const dm = window.__dm;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -10,9 +10,6 @@
   await waitFor(() => replied() && !dm.get().busy[id]);
   await sleep(300);
   await dm.send(id, "write notes.md\nhello from the snapshot");
-  await waitFor(() => (dm.get().waiting[id] ?? 0) > 0);
-  const card = dm.get().messages[id].find((m) => m.role === "approval" && m.meta.status === "pending");
-  if (card) await window.hope.call("approvals.respond", { id: card.meta.approvalId, decision: "once" });
   await waitFor(() => !dm.get().busy[id]);
   await sleep(500);
 })();

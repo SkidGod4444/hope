@@ -15,6 +15,10 @@
  * @param {() => void} h.needAccess throws when the system won't let it
  * @param {(requestId: string) => boolean} h.cancelled
  * @param {() => any} h.stub a stand-in run: log, don't touch anything
+ * @param {(pid: number) => Promise<string>} [h.appOfPid] the program a process runs (macOS: `ps`)
+ * @param {(appDir: string) => Promise<string>} [h.bundleOf] an app's bundle id from its folder (macOS)
+ * @param {number} [h.hopePid] Hope's own process
+ * @param {() => number | null} [h.cameFrom] the app the user was in before Hope's bar took the keyboard
  */
 export function createInput(h) {
   const platform = h.platform ?? process.platform;
@@ -344,5 +348,44 @@ export function createInput(h) {
     return `keys ${shown}`;
   }
 
-  return { nativePoint, clickAt, scrollAt, dragFrom, typeText, pressKeys, keyCodeOf };
+  /** What's at a point, before a click (the core counts down Buy, Pay, Send…: policy::click_kind).
+   * Nothing moves and nothing is pressed; "" when unknown. */
+  async function elementOf({ x, y }) {
+    if (h.stub() || !mac) return { log: "what's at a point: not known here", note: "" };
+    return { log: "looked at what's at a point", note: await elementAt(nativePoint(x, y)) };
+  }
+
+  /** The app in front, "name|bundle id" ("Messages|com.apple.MobileSMS"; the id "" when unknown),
+   * before Return is pressed there (policy::keys_kind) and after a look at the screen
+   * (policy::screen_taint). Hope itself in front (its bar has the keyboard): the app the user came
+   * from. "" when unknown (other systems, or it doesn't answer quickly). */
+  async function frontApp() {
+    if (h.stub() || !mac) return { log: "front app: not known here", note: "" };
+    let pid = h.addon()?.frontmostPid?.();
+    if (pid > 0 && pid === h.hopePid) pid = h.cameFrom?.() ?? -1;
+    if (!(pid > 0) || typeof h.appOfPid !== "function") return { log: "front app: unknown", note: "" };
+    try {
+      const path = String((await Promise.race([h.appOfPid(pid), wait(1000).then(() => "")])) ?? "");
+      const dir = appDir(path);
+      const id = dir && typeof h.bundleOf === "function" ? String((await Promise.race([h.bundleOf(dir), wait(1000).then(() => "")])) ?? "").trim() : "";
+      return { log: "looked at the app in front", note: `${appName(path)}|${/^[\w.-]+$/.test(id) ? id : ""}` };
+    } catch {
+      return { log: "front app: unknown", note: "" };
+    }
+  }
+
+  return { nativePoint, clickAt, scrollAt, dragFrom, typeText, pressKeys, keyCodeOf, elementOf, frontApp };
+}
+
+/** An app's name from its program's path: the outermost `.app` ("/System/Applications/Messages.app/…"
+ * is Messages); "" for a program that isn't an app's. */
+export function appName(path) {
+  const m = /\/([^/]+)\.app\//.exec(path);
+  return m ? m[1] : "";
+}
+
+/** The outermost `.app` folder of a program's path ("/System/Applications/Messages.app"), or "". */
+export function appDir(path) {
+  const m = /^(.*?\/[^/]+\.app)\//.exec(path);
+  return m ? m[1] : "";
 }

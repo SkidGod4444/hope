@@ -68,7 +68,7 @@ async function main() {
   }
 
   // ---------- the window, with fakes ----------
-  function rig({ platform = "darwin", wayland = false, snapshot = false, ack = true } = {}) {
+  function rig({ platform = "darwin", wayland = false, snapshot = false, ack = true, frost } = {}) {
     const made = [];
     const handlers = {};
     const calls = [];
@@ -127,6 +127,7 @@ async function main() {
     const p = createPointer({
       BrowserWindow: FakeWindow, screen, ipcMain, pageUrl: (h) => `page#${h}`, webPreferences: { sandbox: true }, harden: () => {},
       platform, wayland, snapshot, log: (...a) => logs.push(a.join(" ")), call: async (method, params) => void calls.push([method, params]), hideMs: 1, drawnMs: 60,
+      ...(frost ? { frost } : {}),
     });
     let n = 0;
     /** The core asks (`input.do`) and waits for the answer (`input.result`). */
@@ -145,6 +146,25 @@ async function main() {
     const { took, answer } = await point();
     ok(took && made.length === 0, "Wayland: no window is ever made (the click guard would wait for it)");
     ok(/isn't available on this desktop/.test(answer?.error ?? "") && /in words/.test(answer.error), `Wayland: the agent hears it can't point there, and what to do (${answer?.error})`);
+  }
+  // The label's look: glass on a Mac (main says which, each time it's shown), plain elsewhere.
+  {
+    let now = "clear";
+    const { made, point } = rig({ platform: "darwin", frost: () => now });
+    await point();
+    const shows = () => made[0].sent.filter(([ch]) => ch === "pointer:show").map(([, m]) => m.frost);
+    ok(shows().join() === "clear", `the page is told the label is glass (${shows()})`);
+    now = "solid";
+    await point({ gen: 2 });
+    ok(shows().join() === "clear,solid", `Reduce transparency switched on meanwhile: the next label is solid (${shows()})`);
+    now = "none";
+    await point({ gen: 3 });
+    ok(shows()[2] === undefined, "no glass: nothing said, the label as before");
+  }
+  {
+    const { made, point } = rig({ platform: "win32" });
+    await point();
+    ok(!("frost" in made[0].sent.find(([ch]) => ch === "pointer:show")[1]), "Windows: nothing said about glass, the label as before");
   }
   {
     const { p, made, point, ask, logs } = rig({ platform: "darwin" });

@@ -8,6 +8,8 @@
   const NAME = "Hope test";
   const INPUT = "hello from Hope";
   const mask = (s) => String(s ?? "").replace(/[^\s@()"]+@[^\s@()"]+/g, "<email>");
+  // Only ours is let through on its card (a run counts down instead unless on Ask, 2026-12-17).
+  await call("settings.set", { action: "shortcuts-run", mode: "ask" });
   const t = await call("threads.create", { agent: "echo", cwd: "~" });
   const cards = [];
   const offCards = window.hope.onEvent((m) => {

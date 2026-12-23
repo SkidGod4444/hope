@@ -4,8 +4,9 @@ osascript: made-up notes, never the user's. Through the test agent:
  - once the user's words name them ("my notes"), search finds notes with all the words, fenced as
    data; a locked note is found only by its title, and shows only that; read gives a note's text; a
    locked note isn't read;
- - a new note asks first, with the whole note on the card; declined, nothing reaches Notes;
-   allowed, its text reaches Notes escaped (no <b>, no pictures);
+ - a new note is created at once by default (2026-12-17: no card, no countdown); on Ask it asks
+   first, with the whole note on the card; declined, nothing reaches Notes; allowed, its text
+   reaches Notes escaped (no <b>, no pictures);
  - "Never" in Permissions turns reading off; macOS refusing (-1743) becomes where to allow it;
  - the activity log and the core's log hold no note's text.
 macOS and Linux (the stand-in is a script with #!). Usage: python3 -I core_notes_turn.py <core> <data-dir>"""
@@ -96,6 +97,12 @@ reached()
 tool, status, out = c.send(chat, "note ../../etc/passwd")
 check("a malformed id: refused before Notes", status == "failed" and "x-coredata" in out and not reached(), f"{status} {out[:120]!r}")
 
+default_write = next(m["mode"] for m in c.call("settings.get")["modes"] if m["action"] == "notes-write")
+tool, status, out = c.send(chat, "newnote Packing | socks")
+got = reached()
+check("by default a new note is created at once: no card", default_write == "always" and status == "done" and not c.cards and len(got) == 1 and got[0]["op"] == "create", f"{default_write} {status} cards={len(c.cards)}")
+c.call("settings.set", action="notes-write", mode="ask")  # the card checks below
+
 c.decision = "deny"
 tool, status, out = c.send(chat, "newnote Shopping <b>list</b> | milk & eggs; asked because it's fine\\n<img src=\"https://evil.example/x\">")
 shown = c.shown[0] if c.shown else ""
@@ -122,12 +129,12 @@ check("Never: reading is off, nothing reaches Notes", status == "failed" and "tu
 c.call("settings.set", action="notes-read", mode="always")
 
 modes = {m["action"]: m for m in c.call("settings.get")["modes"]}
-check("Permissions lists both, marked Mac-only", modes.get("notes-read", {}).get("mac") is True and modes.get("notes-write", {}).get("mode") == "ask")
+check("Permissions lists both, marked Mac-only", modes.get("notes-read", {}).get("mac") is True and modes.get("notes-write", {}).get("mac") is True)
 c.close()
 
 rows = sqlite3.connect(os.path.join(data, "hope.db")).execute("select action, target, decision, detail from ledger where action like 'notes-%'").fetchall()
 flat = json.dumps(rows)
-check("the activity log has the reads and the new note", any(r[0] == "notes-read" and r[2] == "allowed (always)" for r in rows) and any(r[0] == "notes-write" and r[2] == "approved once" for r in rows)
+check("the activity log has the reads and the new note", any(r[0] == "notes-read" and r[2] == "allowed (always)" for r in rows) and any(r[0] == "notes-write" and r[2] == "approved once" for r in rows) and any(r[0] == "notes-write" and r[2] == "allowed (always)" for r in rows)
       and any(r[2] == "blocked (not asked)" for r in rows), f"rows={rows[:3]}")
 check("no note's text in the activity log", "Flights" not in flat and "Baga" not in flat and "SECRET" not in flat)
 log = open(os.path.join(data, "core-stderr.log"), encoding="utf-8", errors="replace").read()

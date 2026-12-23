@@ -37,6 +37,10 @@ const TOOLS: &[(&str, Option<&str>)] = &[
     // tools/teach.rs, clipboard.rs, selection.rs
     ("point_at", None),
     ("clear_pointer", None),
+    // tools/notes.rs
+    ("note_show", None),
+    ("note_clear", None),
+    ("cloud_style", None),
     ("read_clipboard", None),
     ("write_clipboard", None),
     ("read_selection", None),

@@ -9,6 +9,9 @@
   // check_calendar.mjs --add=event: the event alone (set in the copy it runs).
   const ONLY = null;
   const mask = (s) => String(s ?? "").replace(/[^\s@()"]+@[^\s@()"]+/g, "<email>");
+  // Only ours is let through on its card (additions are done at once unless on Ask, 2026-12-17).
+  await call("settings.set", { action: "apple-calendar-write", mode: "ask" });
+  await call("settings.set", { action: "reminders-write", mode: "ask" });
   const t = await call("threads.create", { agent: "echo", cwd: "~" });
   const cards = [];
   const offCards = window.hope.onEvent((m) => {

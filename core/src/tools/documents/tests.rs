@@ -412,8 +412,8 @@ async fn a_crash_a_hang_or_a_crowd_gets_a_plain_answer() {
 }
 
 /// read_file itself, as an agent calls it: a document has its own permission ("Read PDFs and Word
-/// files", Ask by default: one card naming the file, never its text; "for this chat" covers the
-/// rest), still under the file rules (the off-limits places, links into them, "Read a file" on
+/// files": read at once by default since 2026-12-17; on Ask, one card naming the file, never its
+/// text; "for this chat" covers the rest), still under the file rules (the off-limits places, links into them, "Read a file" on
 /// Never); a text file keeps "Read a file" alone. The activity log gets the path and the kind.
 #[tokio::test]
 async fn read_file_reads_documents_under_the_file_rules() {
@@ -439,10 +439,15 @@ async fn read_file_reads_documents_under_the_file_rules() {
         }
     };
     let cards = |app: &crate::app::App| app.db(|d| d.messages(&thread.id)).unwrap().into_iter().filter(|m| m.role == "approval").collect::<Vec<_>>();
-    // Ask by default: one card, naming the file, its kind and the pages, and nothing read until the OK.
+    // Read at once by default (2026-12-17): no card, nothing counted down.
     let settings = app.settings_json();
     let row = settings["modes"].as_array().unwrap().iter().find(|r| r["action"] == "documents-read").unwrap().clone();
-    assert_eq!((row["mode"].as_str(), row["beta"].as_bool(), row["mac"].as_bool()), (Some("ask"), Some(true), Some(false)), "{row}");
+    assert_eq!((row["mode"].as_str(), row["beta"].as_bool(), row["mac"].as_bool()), (Some("always"), Some(true), Some(false)), "{row}");
+    let (text, failed) = read(json!({ "path": "lease.pdf", "pages": "1" })).await;
+    assert!(!failed && text.contains("Signed in Pune.") && cards(&app).is_empty(), "{text}");
+    // On Ask (the user's own choice): one card, naming the file, its kind and the pages, and nothing
+    // read until the OK.
+    app.set_mode("documents-read", "ask").unwrap();
     for (answer, want) in [("deny", "declined"), ("chat", "Signed in Pune.")] {
         let pending = tokio::spawn(read(json!({ "path": "lease.pdf", "pages": "1" })));
         let mut card = None;

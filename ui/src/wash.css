@@ -1,0 +1,38 @@
+/* Hope's blue wash: the one colour Hope's pieces over other apps are drawn in: the pill at the top
+   of the screen (pill.css), the text cloud beside the pointer (styles.css, .dm-caption) and the
+   notes beside things (notes.css). In Hope's own blues (ui/src/mascot/hope.ts: his tile's light
+   blue, his fur's deep one). Written here once, so the three can't drift apart
+   (scripts/check_wash.ts holds them to it, and holds the words on it to 4.5:1).
+
+   On macOS 26+ each of them sits on Apple's own Liquid Glass (electron/main.mjs applyGlass: the
+   glass fills a window, so there the window is the piece itself), and the page washes that glass
+   blue and writes on it. Without that glass (older macOS, Windows, Linux, snapshots) the page draws
+   the piece, solid.
+
+   The numbers: the wash's colour; how much of it is painted over real glass (--wash-frost: the
+   rest is what's behind, through the glass); the words' colour; how strong quieter words are; a
+   box on it (a command, a quiet button: lighter in the light theme, deeper in the dark one, so
+   words in it read better than beside it); and the row under the cloud's words.
+   (The look "blue", cloud_style: the wash painted solid over the glass, data-wash="solid".) */
+/* wash:light */
+html { --wash: #c9d7f8; --wash-ink: #121212; --wash-frost: 0.7; --wash-quiet: 0.86; --wash-panel: rgba(255, 255, 255, 0.42); --wash-row: rgba(255, 255, 255, 0.22); }
+/* wash:end */
+@media (prefers-color-scheme: dark) {
+  /* wash:dark */
+  html { --wash: #0f2a66; --wash-ink: #ffffff; --wash-frost: 0.72; --wash-quiet: 0.86; --wash-panel: rgba(0, 0, 0, 0.3); --wash-row: rgba(0, 0, 0, 0.18); }
+  /* wash:end */
+}
+html {
+  --wash-fill: var(--wash); /* solid: no glass under it, or macOS's Reduce transparency */
+  --wash-muted: color-mix(in srgb, var(--wash-ink) calc(var(--wash-quiet) * 100%), transparent);
+  --wash-line: color-mix(in srgb, var(--wash-ink) 16%, transparent);
+  /* The lit edge of a piece of glass: light from above, a hairline round it. */
+  --wash-rim: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 0 0 0.5px rgba(255, 255, 255, 0.35);
+}
+@media (prefers-color-scheme: dark) {
+  html { --wash-rim: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14); }
+}
+html[data-material="glass"][data-frost="clear"]:not([data-wash="solid"]) { --wash-fill: color-mix(in srgb, var(--wash) calc(var(--wash-frost) * 100%), transparent); }
+@media (prefers-reduced-transparency: reduce) {
+  html[data-material="glass"][data-frost="clear"]:not([data-wash="solid"]) { --wash-fill: var(--wash); }
+}
