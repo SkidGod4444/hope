@@ -216,7 +216,8 @@ address and title in Safari and in any browser built on Chromium (Chrome, Arc, B
 Vivaldi, Aside and new ones: Hope looks for Chromium's own scripting commands in the app, not for a
 name on a list), through each browser's own scripting (macOS asks once per browser). Only once you
 point at it in the chat: "this", "current" or "my" with page, tab or site ("summarise this page"),
-or the browser named ("in Safari"); a bare "page" or "link" doesn't count. It reads the browser
+or the browser named ("in Safari"); a bare "page" or "link" doesn't count, nor does another app that
+opens web links, such as a terminal ("in Terminal"). It reads the browser
 named, else the one in front (asking from the bar gives the keyboard back to it), else your default
 browser if it's open, else the only one open; otherwise it asks. A default browser it can't read
 (Firefox) is said, never swapped for another. Never the page's text (that would need "Allow

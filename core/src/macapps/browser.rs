@@ -192,10 +192,11 @@ async fn tab(app: &App, thread: &Thread, args: &Value) -> Result<String, String>
     let mut all = None;
     if let Err(why) = asked::may_read_app(&thread.id, MacApp::Browser) {
         // "in Aside", "my Vivaldi tab": a name asked.rs doesn't know counts when it's a browser on
-        // this Mac. (Listing them asks no browser anything.)
+        // this Mac that Hope can read. Other apps open web addresses too, a terminal for one: "in
+        // Terminal" is no word about the page open in Chrome. (Listing them asks no browser anything.)
         let said = asked::maybe_browsers(&thread.id);
         let list = if said.is_empty() { vec![] } else { which().await.unwrap_or_default() };
-        if !list.iter().any(|b| said_as(&b.name).split(' ').next().is_some_and(|w| said.iter().any(|s| s == w))) {
+        if !list.iter().any(|b| b.kind != Kind::Unreadable && said_as(&b.name).split(' ').next().is_some_and(|w| said.iter().any(|s| s == w))) {
             app.ledger(&thread.id, Action::BrowserRead, target, "blocked (not asked)", &why);
             return Err(why);
         }

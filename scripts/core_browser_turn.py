@@ -4,6 +4,8 @@ playing the browsers (osascript_standin.py: made-up tabs, never the user's). Thr
    browser is asked; a bare "page" doesn't count;
  - once pointed at, the address and title come fenced as data, and the answer says the page itself
    isn't read;
+ - a browser named that Hope never heard of counts once it's one it can read; another app that opens
+   web addresses (a terminal) doesn't;
  - which browser: the one named, else the one in front, else the user's default, else the only one
    open; still unclear: refused, saying to ask; one named that isn't open: refused, never started;
  - Safari and any Chromium browser, known by what the app itself carries, not by a list of names
@@ -140,6 +142,16 @@ check("naming an app that's no browser here opens nothing", status == "failed" a
 browsers(safari(), nova(front=True), pages=ALL)
 tool, status, out = c.send(named, tab())
 check("\"in Nova\", with a browser of that name: read", status == "done" and "Nova, the front tab:" in out, f"{status} {out[:160]!r}")
+
+# An app that opens web addresses but isn't a browser Hope reads (a terminal does too) names nothing,
+# in front, the default or neither: "in Foxlike" is no word about the page open in Safari.
+other = c.chat()
+c.send(other, "run the tests in Foxlike")
+for what, apps in [("neither", [safari(front=True), fox()]), ("in front", [safari(), fox(front=True)]), ("the default", [safari(front=True), fox(default=True)])]:
+    browsers(*apps, pages=ALL)
+    tool, status, out = c.send(other, tab())
+    check(f"naming an app that opens web addresses but can't be read ({what}): no other browser is read", status == "failed" and "hasn't asked" in out
+          and "browser-front" not in asked() and "browser-page" not in asked(), f"{status} {out[:120]!r} {asked()}")
 
 # ---------- pointed at ----------
 browsers(safari(), pages=ALL)
