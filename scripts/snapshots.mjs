@@ -157,15 +157,16 @@ const SHOTS = [
     HOPE_SHORTCUTS_LOG: path.join(os.tmpdir(), "hope-snap-shortcuts.jsonl"),
     HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "approval-shortcut.js"),
   }]]),
-  // The card before a password manager's fill, in the chat and beside the pointer (macOS's tool).
-  ...(process.platform === "darwin" ? ["main", "caption"].map((view) => [view === "main" ? "approval-fill" : "caption-approval-fill", view, {
+  // The card before a password manager's fill, in the chat and beside the pointer (macOS's tool, so
+  // only in the Mac's own pages, not the other systems' pages a Mac draws).
+  ...(tag === "darwin" ? ["main", "caption"].map((view) => [view === "main" ? "approval-fill" : "caption-approval-fill", view, {
     HOPE_INPUT_STUB: "front:Google Chrome|com.google.Chrome|web",
     HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "approval-fill.js"),
   }]) : []),
   // Settings (bottom of the sidebar, or ⌘,): the look, keys, voice and updates; Permissions keeps every safety control.
   ["settings", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "settings.js") }],
-  // The password manager's row, on a Mac only (core/src/tools/fill.rs).
-  ...(process.platform === "darwin" ? [["permissions-fill", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "permissions-fill.js") }]] : []),
+  // The password manager's row, on a Mac's page only (core/src/tools/fill.rs).
+  ...(tag === "darwin" ? [["permissions-fill", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "permissions-fill.js") }]] : []),
   ["permissions-voice", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "permissions-voice.js") }],
   // Settings › Look: the other theme picked; the window's colours follow (drawn in the one picked).
   ["permissions-theme", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "permissions-theme.js") }],
