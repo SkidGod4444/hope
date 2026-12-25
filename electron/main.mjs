@@ -33,7 +33,8 @@ import { createEscStop, resumeTurn } from "./esc-stop.mjs";
 import { forCore as clipboardForCoreAnswer, waylandKind } from "./clipboard.mjs";
 import { OLD_APP_MESSAGE, oldAppRunning, refuseOldSettings } from "./old-app.mjs";
 import { barWindowOptions, keepOpen, reopen } from "./bar-window.mjs";
-import { watchCore } from "./core-process.mjs";
+import { isBrowser } from "./browsers.mjs";
+import { forWindows, watchCore } from "./core-process.mjs";
 import { answersNow, needsSetup as needsSetupFor } from "./setup-needed.mjs";
 import { afterAccountChange, gateSignedIn, launchGate } from "./sign-in-gate.mjs";
 import { trayItems } from "./tray-menu.mjs";
@@ -43,7 +44,7 @@ import { createVoiceStart } from "./voice-start.mjs";
 import { setupAccount } from "./account.mjs";
 import { hopeServer, serverUrlOf } from "./hope-server.mjs";
 import { ACCOUNT_PAGE, accountConfig, isAccountLink } from "./account-config.mjs";
-import { RELEASES, isNewer, newerRelease, parseVersion } from "./updates.mjs";
+import { isNewer, newerRelease, parseVersion, releasePage } from "./updates.mjs";
 import { place as placeCaption, corner as captionCorner, covers, inside, heading, cardWindow, PAD as CAPTION_PAD } from "./caption-place.mjs";
 import { cloudStyle, fitCard } from "./cloud-style.mjs";
 import { createNotes } from "./notes.mjs";
@@ -550,7 +551,7 @@ function startCore() {
       if (m.event === "apiAgent.stop") stopApiAgent(m);
       else startApiAgent(m, { keyFor: apiKeyFor, log, hope: hopeForAgent }).catch((e) => log(`api-agent: couldn't start (${e.message})`));
     } else if (m.event) {
-      broadcast(m);
+      if (forWindows(m)) broadcast(m);
       onCoreEvent(m);
     }
   });
@@ -640,7 +641,7 @@ ipcMain.handle("core:call", (e, method, params) => {
         if (params?.key === "look.theme") applyTheme();
         if (String(params?.key).startsWith("cloud.")) cloudLookChanged();
         if (params?.key === "crew" || params?.key === "setup.done") applyPill();
-        if (params?.key === "updates.check") scheduleUpdateChecks(5_000);
+        if (params?.key === "updates.check" || params?.key === "updates.beta") scheduleUpdateChecks(5_000);
         if (params?.key === "bar.place" && bar && !bar.isDestroyed() && bar.isVisible() && barOpenedByUser) placeBar(barPlace());
         broadcast({ event: "prefs.updated", prefs: r.prefs });
         refreshTray();
@@ -2219,9 +2220,9 @@ function refuseKeyboard() {
     );
 }
 
-/** Whether Hope may use the mouse and keyboard here. macOS: the Accessibility switch (off: the
+/** Whether Hope may use the mouse and keyboard here (`toDo`: what for, in the words the agent is told). macOS: the Accessibility switch (off: the
  * list opens for the user, the first time with macOS's box). Linux: X11 only. */
-function needAccess() {
+function needAccess(toDo = "use the mouse or keyboard") {
   const addon = inputAddon;
   // Wayland: GNOME asks in its own box when the helper first opens (electron/wayland.mjs).
   if (wl) return;
@@ -2233,7 +2234,7 @@ function needAccess() {
   addon.postEventAccess(true);
   shell.openExternal(ACCESSIBILITY_PANE);
   throw new Error(
-    "Hope can't use the mouse or keyboard yet: macOS needs Hope turned on in System Settings → Privacy & Security → Accessibility (open on the user's screen now). Ask the user to turn it on, then try again.",
+    `Hope can't ${toDo} yet: macOS needs Hope turned on in System Settings → Privacy & Security → Accessibility (open on the user's screen now). Ask the user to turn it on, then try again.`,
   );
 }
 
@@ -2365,12 +2366,13 @@ const input = createInput({
         resolve(err ? "" : String(out).trim()),
       ),
     ),
+  isBrowser: (dir) => isBrowser(dir, async () => (await app.getApplicationInfoForProtocol("https://")).path),
   hopePid: process.pid,
   cameFrom: () => barCameFrom,
 });
 const nativePoint = (x, y) => input.nativePoint(x, y);
-// "element" and "front" only look (before a click, before Return): the core counts down Buy, Send…
-const INPUTS = { click: input.clickAt, scroll: input.scrollAt, drag: input.dragFrom, type: input.typeText, keys: input.pressKeys, element: input.elementOf, front: input.frontApp };
+// "element", "front" and "safari" only look (before a click, before Return, before a tab is read).
+const INPUTS = { click: input.clickAt, scroll: input.scrollAt, drag: input.dragFrom, type: input.typeText, keys: input.pressKeys, element: input.elementOf, front: input.frontApp, safari: input.safariWindows };
 
 // Hope's steps on the screen run one at a time, in the order asked: an agent can ask for a click and
 // typing at once, and run together the click's glide read as the user taking the mouse (serial.mjs).
@@ -2378,7 +2380,7 @@ const onScreen = createSerial();
 
 async function inputForCore(m) {
   try {
-    if (m.kind !== "element" && m.kind !== "front") wl?.begin(); // looking needs no remote-desktop session
+    if (!["element", "front", "safari"].includes(m.kind)) wl?.begin(); // looking needs no remote-desktop session
     const run = INPUTS[m.kind];
     if (!run) throw new Error(`Hope can't do "${m.kind}".`);
     const nums = ["x", "y", "x1", "y1", "x2", "y2"].filter((k) => k in m);
@@ -2573,7 +2575,7 @@ async function checkForUpdate() {
   if (!checksUpdates()) return;
   let found;
   try {
-    found = (await newerRelease(net.fetch, app.getVersion())) ?? "";
+    found = (await newerRelease(net.fetch, app.getVersion(), { betas: prefs["updates.beta"] === "on" })) ?? "";
   } catch (e) {
     log(`updates: couldn't ask GitHub (${e.message})`);
     return;
@@ -2585,7 +2587,7 @@ async function checkForUpdate() {
   broadcast({ event: "prefs.updated", prefs });
   refreshTray();
   // Once per version: the menu keeps saying so until it's installed.
-  if (found && found !== before) notify(`Hope ${found} is available`, "Click to download.", () => shell.openExternal(`${RELEASES}/latest`));
+  if (found && found !== before) notify(`Hope ${found} is available`, "Click to download.", () => shell.openExternal(releasePage(found)));
 }
 
 /** The next check in `ms`, then one a day; none while checks are off (Settings › Updates). */
@@ -2797,7 +2799,7 @@ function refreshTray() {
     stop: () => stopAgents("the tray"),
     open: () => openMain("chat"),
     settings: () => openMain("settings"),
-    update: () => shell.openExternal(`${RELEASES}/latest`),
+    update: () => shell.openExternal(releasePage(newerKnown())),
     quit: () => app.quit(),
   };
   const items = trayItems({

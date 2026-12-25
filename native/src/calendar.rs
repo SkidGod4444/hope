@@ -57,7 +57,7 @@ static STORE: Mutex<usize> = Mutex::new(0);
 static FRESH: Mutex<bool> = Mutex::new(false);
 
 fn store(slot: &mut usize) -> Result<*mut AnyObject, String> {
-    let fresh = std::mem::take(&mut *FRESH.lock().unwrap());
+    let fresh = std::mem::take(&mut *crate::locked(&FRESH));
     if *slot == 0 || fresh {
         let cls = class(c"EKEventStore")?;
         let obj: *mut AnyObject = unsafe { msg_send![cls, new] };
@@ -91,12 +91,12 @@ pub fn request(kind: &str) -> Result<(), String> {
             let d: *mut NSString = unsafe { msg_send![error, localizedDescription] };
             format!("error: {}", text(d as *mut AnyObject))
         } else if granted.as_bool() {
-            *FRESH.lock().unwrap() = true;
+            *crate::locked(&FRESH) = true;
             "granted".into()
         } else {
             "declined".into()
         };
-        ANSWER.lock().unwrap()[e] = Some(what);
+        crate::locked(&ANSWER)[e] = Some(what);
     });
     let full = if e == 0 { Sel::register(c"requestFullAccessToEventsWithCompletion:") } else { Sel::register(c"requestFullAccessToRemindersWithCompletion:") };
     let has_full: Bool = unsafe { msg_send![st, respondsToSelector: full] };
@@ -116,7 +116,7 @@ pub fn request(kind: &str) -> Result<(), String> {
 
 pub fn answer(kind: &str) -> Option<String> {
     let e = entity(kind).ok()?;
-    ANSWER.lock().unwrap()[e].take()
+    crate::locked(&ANSWER)[e].take()
 }
 
 // ---------- small helpers over Objective-C objects ----------

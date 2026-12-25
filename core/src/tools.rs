@@ -197,6 +197,7 @@ pub fn list() -> Value {
     tools.as_array_mut().expect("a list").extend(notes::list());
     tools.as_array_mut().expect("a list").extend(clipboard::list());
     tools.as_array_mut().expect("a list").extend(selection::list());
+    tools.as_array_mut().expect("a list").extend(fill::list());
     tools
 }
 
@@ -209,6 +210,8 @@ pub mod notes;
 pub mod clipboard;
 /// The text the user has selected in the app they're in (tools/selection.rs).
 mod selection;
+/// Signing in with the user's password manager: fill_login (tools/fill.rs).
+pub mod fill;
 
 /// The text of PDFs and Word, PowerPoint and OpenDocument files, for read_file (tools/documents.rs);
 /// lookonly.rs asks it what a command's files are.
@@ -252,6 +255,7 @@ pub async fn call(app: &Arc<App>, thread: &Thread, name: &str, args: &Value) -> 
         "press_keys" => press_keys(app, thread, args).await,
         _ if clipboard::owns(name) => clipboard::call(app, thread, name, args).await,
         _ if selection::owns(name) => selection::read(app, thread).await,
+        fill::NAME => fill::call(app, thread).await,
         // The user's accounts (connectors/): each read only when the user asked for it in this chat.
         _ if crate::connectors::owns(name) => crate::connectors::call(app, thread, name, args).await,
         // Apple Notes (macapps/): read only when the user asked for their notes in this chat.
@@ -507,12 +511,15 @@ async fn front_app(app: &App) -> String {
     front_app_and_id(app).await.0
 }
 
-/// The app in front and its bundle id ("Messages", "com.apple.MobileSMS"); "" for what isn't known.
-async fn front_app_and_id(app: &App) -> (String, String) {
+/// The app in front, its bundle id ("Messages", "com.apple.MobileSMS"; "" for what isn't known) and
+/// whether the app says it's a web browser (electron/browsers.mjs).
+async fn front_app_and_id(app: &App) -> (String, String, bool) {
     let note = app.input(json!({ "kind": "front" }), 3).await.unwrap_or_default();
-    // "name|bundle id" (the note's control characters are taken out on the way in; ids have no |).
-    let (name, id) = note.rsplit_once('|').unwrap_or((note.as_str(), ""));
-    (name.trim().to_string(), id.trim().to_string())
+    // "name|bundle id" or "name|bundle id|web" (the note's control characters are taken out on the
+    // way in; ids have no |).
+    let (note, web) = note.strip_suffix("|web").map_or((note.as_str(), false), |n| (n, true));
+    let (name, id) = note.rsplit_once('|').unwrap_or((note, ""));
+    (name.trim().to_string(), id.trim().to_string(), web)
 }
 
 async fn type_text(app: &App, thread: &Thread, args: &Value) -> Result<String, String> {
@@ -611,19 +618,17 @@ fn parse_keys_on(raw: &str, mac: bool) -> Result<(Vec<&'static str>, String), St
     Ok((mods, key))
 }
 
-async fn press_keys(app: &App, thread: &Thread, args: &Value) -> Result<String, String> {
-    let raw = args.get("keys").and_then(Value::as_str).unwrap_or("");
-    let (mods, key) = parse_keys(raw)?;
-    let times = args.get("times").and_then(Value::as_u64).unwrap_or(1).clamp(1, 20);
-    let key_shown = if key.len() == 1 { key.to_uppercase() } else { key.clone() };
-    let shown = if cfg!(target_os = "macos") {
+/// A shortcut as the keyboard shows it: ⇧⌘T on macOS, Ctrl+Shift+T elsewhere.
+fn keys_shown(mods: &[&'static str], key: &str) -> String {
+    let key = if key.len() == 1 { key.to_uppercase() } else { key.to_string() };
+    if cfg!(target_os = "macos") {
         let sign = |m: &str| match m {
             "ctrl" => "⌃",
             "option" => "⌥",
             "shift" => "⇧",
             _ => "⌘",
         };
-        format!("{}{key_shown}", mods.iter().map(|m| sign(m)).collect::<String>())
+        format!("{}{key}", mods.iter().map(|m| sign(m)).collect::<String>())
     } else {
         let name = |m: &str| match m {
             "ctrl" => "Ctrl",
@@ -631,8 +636,18 @@ async fn press_keys(app: &App, thread: &Thread, args: &Value) -> Result<String, 
             "shift" => "Shift",
             _ => "Win",
         };
-        mods.iter().map(|m| format!("{}+", name(m))).collect::<String>() + &key_shown
-    };
+        mods.iter().map(|m| format!("{}+", name(m))).collect::<String>() + &key
+    }
+}
+
+async fn press_keys(app: &App, thread: &Thread, args: &Value) -> Result<String, String> {
+    let raw = args.get("keys").and_then(Value::as_str).unwrap_or("");
+    let (mods, key) = parse_keys(raw)?;
+    let times = args.get("times").and_then(Value::as_u64).unwrap_or(1).clamp(1, 20);
+    if let Some(why) = fill::refused(app, thread, &mods, &key) {
+        return Err(why);
+    }
+    let shown = keys_shown(&mods, &key);
     let shown = if times > 1 { format!("{shown} ×{times}") } else { shown };
     let what = what_of(args, "");
     // Return (or ⌘Return, ⌘⇧D) with Messages or Mail in front sends: that counts down (policy::keys_kind).
@@ -664,8 +679,9 @@ async fn look_at_screen(app: &App, thread: &Thread) -> Result<(String, Value), S
     }
     let scale = dw / iw;
     // A browser, Mail or Messages in front: what the picture shows can carry orders (policy::screen_taint).
-    let (front, id) = front_app_and_id(app).await;
-    if let Some(t) = policy::screen_taint(&front, &id) {
+    // The app knows a browser this list doesn't name.
+    let (front, id, web) = front_app_and_id(app).await;
+    if let Some(t) = policy::screen_taint(&front, &id).or(web.then_some(policy::Taint::ScreenWeb)) {
         app.taint(&thread.id, t);
     }
     app.shots.lock().unwrap().insert(thread.id.clone(), Shot { x: dx, y: dy, width: iw, height: ih, scale, at: Instant::now() });

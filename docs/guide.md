@@ -157,6 +157,9 @@ typing and steps that can't be undone ask first, and the card says why.
 | Find where you are | **Always** (the system asks once: macOS Location Services, Windows' location setting, the Linux desktop's box) |
 | Click, scroll and drag on your screen | **Always** (macOS asks once for Accessibility; Linux: X11, or on Wayland through the desktop's box, asked once; tried on GNOME) |
 | Type and press keys | **Always** (the same Accessibility switch on macOS; Linux: X11, or Wayland as above) |
+| Fill logins from your password manager (Mac, Beta) | **Ask**, every time: it presses your manager's own shortcut on the sign-in page in front, and Hope never sees the password |
+
+On the web, agents use your default browser unless you name another.
 
 What Auto counts as risky, and the limits nothing can lift, are under [Safety](safety.md).
 

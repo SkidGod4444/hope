@@ -18,6 +18,7 @@
  * @param {(pid: number) => Promise<string>} [h.appOfPid] the program a process runs (macOS: `ps`)
  * @param {(appDir: string) => Promise<string>} [h.bundleOf] an app's bundle id from its folder (macOS)
  * @param {number} [h.hopePid] Hope's own process
+ * @param {(dir: string) => Promise<boolean>} [h.isBrowser] whether the app in that folder is a web browser (browsers.mjs)
  * @param {() => number | null} [h.cameFrom] the app the user was in before Hope's bar took the keyboard
  */
 export function createInput(h) {
@@ -355,12 +356,14 @@ export function createInput(h) {
     return { log: "looked at what's at a point", note: await elementAt(nativePoint(x, y)) };
   }
 
-  /** The app in front, "name|bundle id" ("Messages|com.apple.MobileSMS"; the id "" when unknown),
+  /** The app in front, "name|bundle id" ("Messages|com.apple.MobileSMS"; the id "" when unknown), and
+   * "|web" after it when it's a web browser,
    * before Return is pressed there (policy::keys_kind) and after a look at the screen
    * (policy::screen_taint). Hope itself in front (its bar has the keyboard): the app the user came
    * from. "" when unknown (other systems, or it doesn't answer quickly). */
   async function frontApp() {
-    if (h.stub() || !mac) return { log: "front app: not known here", note: "" };
+    // A stand-in run can say what's in front (HOPE_INPUT_STUB=front:<name>|<bundle id>|web); it presses nothing.
+    if (h.stub() || !mac) return { log: "front app: not known here", note: /^front:(.+)$/.exec(String(h.stub() || ""))?.[1] ?? "" };
     let pid = h.addon()?.frontmostPid?.();
     if (pid > 0 && pid === h.hopePid) pid = h.cameFrom?.() ?? -1;
     if (!(pid > 0) || typeof h.appOfPid !== "function") return { log: "front app: unknown", note: "" };
@@ -368,13 +371,24 @@ export function createInput(h) {
       const path = String((await Promise.race([h.appOfPid(pid), wait(1000).then(() => "")])) ?? "");
       const dir = appDir(path);
       const id = dir && typeof h.bundleOf === "function" ? String((await Promise.race([h.bundleOf(dir), wait(1000).then(() => "")])) ?? "").trim() : "";
-      return { log: "looked at the app in front", note: `${appName(path)}|${/^[\w.-]+$/.test(id) ? id : ""}` };
+      const web = dir && typeof h.isBrowser === "function" && (await Promise.race([h.isBrowser(dir).catch(() => false), wait(1000).then(() => false)])) === true;
+      return { log: "looked at the app in front", note: `${appName(path)}|${/^[\w.-]+$/.test(id) ? id : ""}${web ? "|web" : ""}` };
     } catch {
       return { log: "front app: unknown", note: "" };
     }
   }
 
-  return { nativePoint, clickAt, scrollAt, dragFrom, typeText, pressKeys, keyCodeOf, elementOf, frontApp };
+  /** How many normal (not private) Safari windows on the screen have exactly this name, asked before
+   * Safari's front tab is read (macapps/browser.rs safari_is_normal). Only the count goes back. */
+  async function safariWindows({ title }) {
+    h.needAccess("tell a private Safari window from a normal one");
+    const f = h.addon()?.safariNormalWindows;
+    const n = typeof f === "function" ? await Promise.race([f(String(title ?? "")), wait(3000).then(() => -1)]) : -1;
+    if (!Number.isInteger(n) || n < 0) throw new Error("Hope can't tell whether Safari's window is private right now, so it wasn't read. Ask the user to paste the address.");
+    return { log: "counted Safari's normal windows", note: String(n) };
+  }
+
+  return { nativePoint, clickAt, scrollAt, dragFrom, typeText, pressKeys, keyCodeOf, elementOf, frontApp, safariWindows };
 }
 
 /** An app's name from its program's path: the outermost `.app` ("/System/Applications/Messages.app/…"

@@ -260,6 +260,7 @@ const FAILED: Record<string, string> = {
   type_text: "Couldn't type",
   press_keys: "Couldn't press keys",
   read_selection: "Couldn't read what you selected",
+  fill_login: "Didn't fill in your login",
 };
 
 /** What a failed step was, for "Teach a fix" (kept with the fix; the chat doesn't show steps). */
@@ -296,6 +297,7 @@ const ASK: Record<string, string> = {
   "outlook-mail-write": "save this draft in Outlook (not sent)",
   "outlook-calendar-write": "add or change this Outlook event",
   "selection-read": "read the text you've selected",
+  "password-fill": "fill in your login here",
 };
 
 const ALL_IN_CHAT: Record<string, string> = {

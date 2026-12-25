@@ -1,33 +1,64 @@
-//! The front tab of the user's browser (Safari, Chrome or Brave on this Mac): its address and
-//! title, never the page itself. Only once the user says "this page", "this tab", "this site" or
-//! names the browser in the chat (asked.rs; the user's choice, 2026-12-02).
+//! The front tab of the user's browser on this Mac: its address and title, never the page itself.
+//! Only once the user says "this page", "this tab", "this site" or names the browser in the chat
+//! (asked.rs; the user's choice, 2026-12-02).
+//!
+//! Safari, and any browser built on Chromium (the user's choice, 2026-12-25: "so it will support most
+//! of the new browsers incoming"). There is no list of names: macOS says which apps open web
+//! addresses, and a Chromium one is known by the scripting description it carries (`is_chromium`).
 //!
 //! Through each browser's own scripting (osascript, JavaScript for Automation), so macOS asks once
 //! per browser ("Hope wants to control Safari"). Page text would need "Allow JavaScript from
-//! Apple Events" in Chrome and Brave, which Hope never turns on, and Safari's text wasn't tried
+//! Apple Events" in Chromium browsers, which Hope never turns on, and Safari's text wasn't tried
 //! (the user skipped that check), so none of them gives text.
 //!
-//! Which browser: the one named, else the one in front (asking from the bar gives the keyboard
-//! back to the app the user was in, so their browser is in front), else the only one open. Two
-//! open and neither in front: the agent asks. A browser that isn't open is never started. Chrome
-//! and Brave say when a window is incognito, and those are refused; Safari doesn't say whether a
-//! window is private (unmeasured), which Permissions tells the user.
+//! Which browser (`pick`): the one named, else the one in front (asking from the bar gives the
+//! keyboard back to the app the user was in, so their browser is in front), else the user's default,
+//! else the only one open. Otherwise the agent asks. A browser that isn't open is never started.
+//!
+//! Private windows are never read. A Chromium window says what it is, and only "normal" is read:
+//! incognito, a guest's, or no answer is refused here, not in the script. Safari's scripting doesn't
+//! say (measured 2026-12-25), but its windows on the screen differ: a normal one has a tab group
+//! button (or a new tab group one, with the sidebar open) and is titled exactly as scripting names
+//! it; a private one has none of these. So the app counts
+//! the normal windows with the front window's name (`input.do` "safari"), and the tab is asked for
+//! only when that's every window scripting has of that name: whichever of them is in front, it's normal.
 //!
 //! The address can carry a sign-in token, so it reaches only the agent: never the activity log,
 //! the core's log.
 
+use std::path::Path;
+
 use serde_json::{json, Value};
 
 use super::{fenced, jxa_as, notes::one_line};
-use crate::{app::App, asked::MacApp, policy::Action, store::Thread};
+use crate::{app::App, asked, asked::MacApp, policy::Action, store::Thread};
 
 pub const TAB: &str = "read_browser_tab";
 
-/// (key, the name the user knows, bundle id).
-const BROWSERS: [(&str, &str, &str); 3] = [("safari", "Safari", "com.apple.Safari"), ("chrome", "Chrome", "com.google.Chrome"), ("brave", "Brave", "com.brave.Browser")];
-
+const SAFARI: &str = "com.apple.Safari";
 const MAX_URL: usize = 2_000;
 const MAX_TITLE: usize = 300;
+/// A scripting description bigger than this isn't read (Chrome's is 20 KB).
+const MAX_SDEF: u64 = 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    Safari,
+    Chromium,
+    /// It opens web addresses, but doesn't say which of its windows are private.
+    Unreadable,
+}
+
+/// An app that opens web addresses, as macOS lists it.
+#[derive(Clone, Debug, PartialEq)]
+struct Browser {
+    id: String,
+    name: String,
+    kind: Kind,
+    open: bool,
+    front: bool,
+    default: bool,
+}
 
 pub fn owns(name: &str) -> bool {
     name == TAB
@@ -36,11 +67,11 @@ pub fn owns(name: &str) -> bool {
 pub fn tools() -> Vec<Value> {
     vec![json!({
         "name": TAB,
-        "description": "The address and title of the front tab in the user's web browser on this Mac (Safari, Chrome or Brave), never the page's text. Only when the user asked about \"this page\", \"this tab\", \"this site\" or named the browser in this conversation; otherwise it's refused and you say how to ask. Without `browser`: the browser in front, else the only one open; if two are open, ask the user which. Never reads an incognito window in Chrome or Brave. Safari doesn't say whether a window is private, so a private Safari window's tab can be read: don't tell the user otherwise. Never opens a browser. To know what the page says, ask the user to paste it, or fetch the address yourself if it's a public page.",
+        "description": "The address and title of the front tab in the user's web browser on this Mac (Safari, or any browser built on Chromium: Chrome, Brave, Edge and newer ones), never the page's text. Only when the user asked about \"this page\", \"this tab\", \"this site\" or named the browser in this conversation; otherwise it's refused and you say how to ask. Leave `browser` out unless the user named one: it reads the browser in front, else their default browser, else the only one open; if it still can't tell, ask the user which. Never reads a private or incognito window. Never opens a browser. To know what the page says, ask the user to paste it, or fetch the address yourself if it's a public page.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "browser": { "type": "string", "enum": ["Safari", "Chrome", "Brave"], "description": "Which browser (optional)" }
+                "browser": { "type": "string", "description": "The browser the user named, as they said it (\"Safari\", \"Edge\"), or \"default\" for their default one (optional)" }
             }
         }
     })]
@@ -53,60 +84,152 @@ pub async fn call(app: &App, thread: &Thread, name: &str, args: &Value) -> Resul
     }
 }
 
-fn name_of(key: &str) -> &'static str {
-    BROWSERS.iter().find(|b| b.0 == key).map(|b| b.1).unwrap_or("the browser")
+/// Whether an app's scripting description is the one Chromium gives every browser built on it: its
+/// suite and tab codes, and windows that say their mode and active tab.
+fn is_chromium(sdef: &str) -> bool {
+    ["code=\"CrSu\"", "code=\"CrTb\"", "name=\"mode\"", "name=\"active tab\""].iter().all(|w| sdef.contains(w))
 }
 
-/// The browser named by the agent, as a key.
-fn key_of(named: &str) -> Result<Option<&'static str>, String> {
-    let n = named.trim().to_lowercase();
-    if n.is_empty() {
-        return Ok(None);
+/// The scripting description an app names in its Info.plist, read from its own Resources.
+fn sdef_of(app: &str, file: &str) -> Option<String> {
+    if app.is_empty() || file.is_empty() || file.contains('/') || file.starts_with('.') {
+        return None;
     }
-    let n = n.trim_start_matches("google ").trim_end_matches(" browser");
-    BROWSERS.iter().find(|b| b.0 == n).map(|b| Some(b.0)).ok_or_else(|| "Hope reads only Safari, Chrome and Brave: give one of those, or leave browser out.".into())
+    let path = Path::new(app).join("Contents/Resources").join(file);
+    if std::fs::metadata(&path).ok().filter(|m| m.is_file())?.len() > MAX_SDEF {
+        return None;
+    }
+    std::fs::read(&path).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 
-/// Which browser to read: the one named (it must be open), else the one in front, else the only
-/// one open. Refusals name only browsers, never a page.
-fn pick(named: Option<&'static str>, running: &[String], front: Option<&str>) -> Result<&'static str, String> {
-    let open = |k: &str| running.iter().any(|r| r == k);
-    if let Some(k) = named {
-        return if open(k) { Ok(k) } else { Err(format!("{} isn't open, and Hope doesn't open it. Ask the user to.", name_of(k))) };
+/// The apps that open web addresses, from the script's answer.
+fn browsers(which: &Value) -> Vec<Browser> {
+    let list = which.get("apps").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut all: Vec<Browser> = Vec::new();
+    for a in &list {
+        let s = |k: &str| a.get(k).and_then(Value::as_str).unwrap_or("");
+        let is = |k: &str| a.get(k).and_then(Value::as_bool) == Some(true);
+        let (id, name) = (s("id").to_string(), one_line(s("name"), 60));
+        if id.is_empty() || name.is_empty() || all.iter().any(|b| b.id == id) {
+            continue;
+        }
+        let kind = match id.as_str() {
+            SAFARI => Kind::Safari,
+            _ if sdef_of(s("path"), s("sdef")).is_some_and(|d| is_chromium(&d)) => Kind::Chromium,
+            _ => Kind::Unreadable,
+        };
+        all.push(Browser { id, name, kind, open: is("open"), front: is("front"), default: is("default") });
     }
-    if let Some(f) = front.and_then(|f| BROWSERS.iter().find(|b| b.0 == f)).filter(|b| open(b.0)) {
-        return Ok(f.0);
+    all
+}
+
+/// A browser's name as people say it: "Google Chrome" → "chrome", "Brave Browser" → "brave".
+fn said_as(name: &str) -> String {
+    let n = name.trim().to_lowercase();
+    let n = ["google ", "microsoft ", "apple "].iter().find_map(|m| n.strip_prefix(m)).unwrap_or(&n);
+    n.strip_suffix(" browser").unwrap_or(n).trim().to_string()
+}
+
+fn readable(b: &Browser) -> Result<&Browser, String> {
+    if b.kind == Kind::Unreadable {
+        return Err(format!(
+            "{} can't tell Hope which windows are private, so Hope doesn't read it (it reads Safari and browsers built on Chromium, such as Chrome). Ask the user to paste the address; if they meant another browser, pass browser.",
+            b.name
+        ));
     }
-    let all: Vec<&'static str> = BROWSERS.iter().filter(|b| open(b.0)).map(|b| b.0).collect();
-    match all.as_slice() {
-        [] => Err("No browser Hope can read is open (Safari, Chrome or Brave). Ask the user to open the page there.".into()),
+    Ok(b)
+}
+
+/// Which browser to read: the one named (it must be open), else the one in front, else the user's
+/// default, else the only one open. A default that can't be read is said, never swapped for another.
+/// Refusals name only browsers, never a page.
+fn pick<'a>(named: &str, all: &'a [Browser]) -> Result<&'a Browser, String> {
+    let default = all.iter().find(|b| b.default);
+    let as_said = named;
+    let named = said_as(named);
+    if !named.is_empty() {
+        let found = if named == "default" { default } else { all.iter().find(|b| said_as(&b.name) == named) };
+        let Some(b) = found else {
+            return Err(format!("There's no browser called \"{}\" on this Mac. Leave browser out, or ask the user which they mean.", one_line(as_said, 40)));
+        };
+        if !b.open {
+            return Err(format!("{} isn't open, and Hope doesn't open it. Ask the user to.", b.name));
+        }
+        return readable(b);
+    }
+    // (An app in front that opens web addresses but can't be read may be no browser at all, such as
+    // a terminal: only the user's default is surely one.)
+    if let Some(b) = all.iter().find(|b| b.open && b.front && (b.default || b.kind != Kind::Unreadable)) {
+        return readable(b);
+    }
+    if let Some(b) = default.filter(|b| b.open) {
+        return readable(b);
+    }
+    let open: Vec<&Browser> = all.iter().filter(|b| b.open && b.kind != Kind::Unreadable).collect();
+    match open.as_slice() {
+        [] => Err("No browser Hope can read is open (Safari, or one built on Chromium such as Chrome). Ask the user to open the page there.".into()),
         [one] => Ok(one),
         many => Err(format!(
-            "{} are open and neither is in front, so Hope can't tell which the user means. Ask them, then pass browser.",
-            many.iter().map(|k| name_of(k)).collect::<Vec<_>>().join(" and ")
+            "{} are open and none is in front, so Hope can't tell which the user means. Ask them, then pass browser.",
+            many.iter().map(|b| b.name.as_str()).collect::<Vec<_>>().join(" and ")
         )),
     }
 }
 
+/// Whether the front Safari window is a normal one: the app counted `normal` windows on the screen
+/// with its name, and scripting has `same` of that name. Equal, and every one of them is normal.
+fn safari_is_normal(same: u64, normal: &str) -> bool {
+    same > 0 && normal.trim().parse::<u64>() == Ok(same)
+}
+
+async fn which() -> Result<Vec<Browser>, String> {
+    Ok(browsers(&jxa_as("your browser", SCRIPT, &json!({ "op": "browser-which" })).await?))
+}
+
 async fn tab(app: &App, thread: &Thread, args: &Value) -> Result<String, String> {
-    let named = key_of(args.get("browser").and_then(Value::as_str).unwrap_or(""))?;
+    let named = args.get("browser").and_then(Value::as_str).unwrap_or("");
     let target = "Browser: the front tab";
-    if let Err(why) = crate::asked::may_read_app(&thread.id, MacApp::Browser) {
-        app.ledger(&thread.id, Action::BrowserRead, target, "blocked (not asked)", &why);
-        return Err(why);
+    let mut all = None;
+    if let Err(why) = asked::may_read_app(&thread.id, MacApp::Browser) {
+        // "in Aside", "my Vivaldi tab": a name asked.rs doesn't know counts when it's a browser on
+        // this Mac. (Listing them asks no browser anything.)
+        let said = asked::maybe_browsers(&thread.id);
+        let list = if said.is_empty() { vec![] } else { which().await.unwrap_or_default() };
+        if !list.iter().any(|b| said_as(&b.name).split(' ').next().is_some_and(|w| said.iter().any(|s| s == w))) {
+            app.ledger(&thread.id, Action::BrowserRead, target, "blocked (not asked)", &why);
+            return Err(why);
+        }
+        all = Some(list);
     }
     app.gate(&thread.id, Action::BrowserRead, target, "its address and title").await?;
-    let which = jxa_as("your browser", SCRIPT, &json!({ "op": "browser-which" })).await?;
-    let running: Vec<String> = which.get("running").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
-    let front = which.get("front").and_then(Value::as_str);
-    let key = pick(named, &running, front)?;
-    let name = name_of(key);
-    let got = jxa_as(name, SCRIPT, &json!({ "op": "browser-page", "browser": key })).await?;
-    if got.get("private").and_then(Value::as_bool) == Some(true) {
-        return Err(format!("The front {name} window is incognito: Hope never reads those."));
+    let all = match all {
+        Some(list) => list,
+        None => which().await?,
+    };
+    let b = pick(named, &all)?;
+    let name = b.name.as_str();
+    let none = |v: &Value| v.get("none").and_then(Value::as_bool) == Some(true);
+    let mut ask = json!({ "op": "browser-page", "id": b.id, "kind": if b.kind == Kind::Safari { "safari" } else { "chromium" } });
+    if b.kind == Kind::Safari {
+        let front = jxa_as(name, SCRIPT, &json!({ "op": "browser-front", "id": b.id })).await?;
+        if none(&front) {
+            return Err(format!("{name} has no window open."));
+        }
+        let title = front.get("name").and_then(Value::as_str).unwrap_or("");
+        let normal = app.input(json!({ "kind": "safari", "title": title }), 5).await?;
+        if !safari_is_normal(front.get("same").and_then(Value::as_u64).unwrap_or(0), &normal) {
+            return Err(format!(
+                "The front {name} window is private, or Hope can't tell that it isn't: Hope never reads those. If it's a normal window, ask the user to bring it to the front (not minimised or on another desktop), or to paste the address."
+            ));
+        }
+        ask["window"] = front.get("window").cloned().unwrap_or(Value::Null);
     }
-    if got.get("none").and_then(Value::as_bool) == Some(true) {
+    let got = jxa_as(name, SCRIPT, &ask).await?;
+    if none(&got) {
         return Err(format!("{name} has no window open."));
+    }
+    if b.kind == Kind::Chromium && got.get("mode").and_then(Value::as_str) != Some("normal") {
+        return Err(format!("The front {name} window is private (incognito or a guest's), or doesn't say: Hope never reads those."));
     }
     let s = |k: &str| got.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     let (title, url) = (one_line(&s("title"), MAX_TITLE), s("url").chars().filter(|c| !c.is_control()).take(MAX_URL).collect::<String>());
@@ -114,39 +237,61 @@ async fn tab(app: &App, thread: &Thread, args: &Value) -> Result<String, String>
     Ok(format!("{}\nHope reads only a tab's address and title, never the page.", fenced(MacApp::Browser, &body)))
 }
 
-/// The script osascript runs. Which browsers are open, and which app is in front, come from
-/// AppKit (no Apple events, so nothing is started and nothing is asked); then only the browser
-/// picked is asked for its front tab. Errors start "HOPE: " (mod.rs `why_as`).
+/// The script osascript runs. Which apps open web addresses, which are open and which is in front
+/// come from AppKit (no Apple events, so nothing is started and nothing is asked); then only the
+/// browser picked is asked. It decides nothing about private windows: a Chromium window's mode goes
+/// back as the browser says it (its tab is asked for only when that's "normal"), and Safari's tab is
+/// asked for by the window that was checked. Errors start "HOPE: " (mod.rs `why_as`).
 const SCRIPT: &str = r#"
 function run(argv) {
   const input = JSON.parse(argv[0]);
   ObjC.import("AppKit");
-  const IDS = { safari: "com.apple.Safari", chrome: "com.google.Chrome", brave: "com.brave.Browser" };
-  const isOpen = (k) => $.NSRunningApplication.runningApplicationsWithBundleIdentifier(IDS[k]).count > 0;
+  const isOpen = (id) => $.NSRunningApplication.runningApplicationsWithBundleIdentifier(id).count > 0;
   if (input.op === "browser-which") {
-    let id = "";
-    try { id = ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier) || ""; } catch (e) {}
-    return JSON.stringify({ running: Object.keys(IDS).filter(isOpen), front: Object.keys(IDS).find((k) => IDS[k] === id) || null });
+    const ws = $.NSWorkspace.sharedWorkspace;
+    const web = $.NSURL.URLWithString("https://example.com");
+    const text = (v) => { try { return ObjC.unwrap(v) || ""; } catch (e) { return ""; } };
+    let front = "", usual = "";
+    try { front = text(ws.frontmostApplication.bundleIdentifier); } catch (e) {}
+    try { usual = text($.NSBundle.bundleWithURL(ws.URLForApplicationToOpenURL(web)).bundleIdentifier); } catch (e) {}
+    const urls = ws.URLsForApplicationsToOpenURL(web);
+    const apps = [];
+    for (let i = 0; i < urls.count; i++) {
+      const path = text(urls.objectAtIndex(i).path);
+      const b = $.NSBundle.bundleWithPath(path);
+      const id = text(b.bundleIdentifier);
+      if (!id) continue;
+      const name = text($.NSFileManager.defaultManager.displayNameAtPath(path)).replace(/\.app$/, "");
+      apps.push({ id, name, path, sdef: String(text(b.objectForInfoDictionaryKey("OSAScriptingDefinition"))), open: isOpen(id), front: id === front, default: id === usual });
+    }
+    return JSON.stringify({ apps });
+  }
+  if (!isOpen(input.id)) throw new Error("HOPE: That browser isn't open, and Hope doesn't open it.");
+  const b = Application(input.id);
+  const wins = b.windows;
+  if (input.op === "browser-front") {
+    const names = [];
+    let front = null;
+    for (let i = 0; i < wins.length; i++) {
+      try { if (!wins[i].currentTab()) continue; } catch (e) { continue; }
+      const name = wins[i].name() || "";
+      names.push(name);
+      if (!front) front = { name, window: wins[i].id() };
+    }
+    if (!front) return JSON.stringify({ none: true });
+    return JSON.stringify({ name: front.name, window: front.window, same: names.filter((n) => n === front.name).length });
+  }
+  if (input.op === "browser-page" && input.kind === "safari") {
+    const t = wins.byId(input.window).currentTab();
+    return JSON.stringify({ title: t.name() || "", url: t.url() || "" });
   }
   if (input.op === "browser-page") {
-    const k = input.browser;
-    if (!IDS[k]) throw new Error("HOPE: Hope reads only Safari, Chrome and Brave.");
-    if (!isOpen(k)) throw new Error("HOPE: That browser isn't open, and Hope doesn't open it.");
-    const b = Application(IDS[k]);
-    const wins = b.windows;
-    if (k === "safari") {
-      for (let i = 0; i < wins.length; i++) {
-        let t = null;
-        try { t = wins[i].currentTab(); } catch (e) { continue; }
-        return JSON.stringify({ title: t.name() || "", url: t.url() || "" });
-      }
-      return JSON.stringify({ none: true });
-    }
     if (!wins.length) return JSON.stringify({ none: true });
-    const w = wins[0];
-    if (w.mode() === "incognito") return JSON.stringify({ private: true });
+    const w = wins.byId(wins[0].id());
+    const mode = w.mode();
+    if (mode !== "normal") return JSON.stringify({ mode });
     const t = w.activeTab();
-    return JSON.stringify({ title: t.title() || "", url: t.url() || "" });
+    return JSON.stringify({ mode, title: t.title() || "", url: t.url() || "" });
   }
   throw new Error("HOPE: unknown request");
 }
@@ -156,26 +301,70 @@ function run(argv) {
 mod tests {
     use super::*;
 
-    fn run(r: &[&str]) -> Vec<String> {
-        r.iter().map(|s| s.to_string()).collect()
+    fn b(name: &str, kind: Kind, state: &str) -> Browser {
+        Browser { id: name.into(), name: name.into(), kind, open: state.contains('o'), front: state.contains('f'), default: state.contains('d') }
+    }
+    fn got(named: &str, all: &[Browser]) -> Result<String, String> {
+        pick(named, all).map(|b| b.name.clone())
     }
 
     #[test]
-    fn the_browser_named_in_front_or_the_only_one() {
-        assert_eq!(pick(Some("chrome"), &run(&["safari", "chrome"]), Some("safari")), Ok("chrome"));
-        assert!(pick(Some("brave"), &run(&["safari"]), None).unwrap_err().contains("Brave isn't open"));
-        assert_eq!(pick(None, &run(&["safari", "chrome"]), Some("chrome")), Ok("chrome"));
-        assert_eq!(pick(None, &run(&["brave"]), None), Ok("brave"));
-        assert!(pick(None, &run(&[]), None).unwrap_err().contains("No browser"));
-        let two = pick(None, &run(&["safari", "chrome"]), None).unwrap_err();
-        assert!(two.contains("Safari and Chrome are open") && two.contains("Ask them"), "{two}");
+    fn named_then_front_then_default_then_the_only_one() {
+        use Kind::*;
+        let (safari, chrome) = (b("Safari", Safari, "o"), b("Google Chrome", Chromium, "of"));
+        let new = b("Something New", Chromium, "od");
+        assert_eq!(got("safari", &[safari.clone(), chrome.clone(), new.clone()]), Ok("Safari".into()));
+        assert_eq!(got("", &[safari.clone(), chrome, new.clone()]), Ok("Google Chrome".into()));
+        assert_eq!(got("", &[safari.clone(), b("Google Chrome", Chromium, "o"), new]), Ok("Something New".into()));
+        assert_eq!(got("", &[safari.clone(), b("Google Chrome", Chromium, "d")]), Ok("Safari".into()));
+        let two = got("", &[safari, b("Google Chrome", Chromium, "o")]).unwrap_err();
+        assert!(two.contains("Safari and Google Chrome are open") && two.contains("Ask them"), "{two}");
+        assert!(got("", &[]).unwrap_err().contains("No browser"));
     }
 
     #[test]
-    fn browser_names() {
-        assert_eq!(key_of("Google Chrome"), Ok(Some("chrome")));
-        assert_eq!(key_of("Brave Browser"), Ok(Some("brave")));
-        assert_eq!(key_of(""), Ok(None));
-        assert!(key_of("Firefox").is_err());
+    fn an_app_in_front_that_cant_be_read_counts_only_as_the_default() {
+        use Kind::*;
+        // A terminal opens web addresses too: in front, it's not the browser the user means.
+        assert_eq!(got("", &[b("Terminal", Unreadable, "of"), b("Safari", Safari, "o")]), Ok("Safari".into()));
+        assert!(got("", &[b("Foxlike", Unreadable, "ofd"), b("Safari", Safari, "o")]).unwrap_err().contains("Foxlike can't tell"));
+    }
+
+    #[test]
+    fn names_as_people_say_them() {
+        for (name, said) in [("Google Chrome", "chrome"), ("Brave Browser", "brave"), ("Microsoft Edge", "edge"), ("Aside", "aside"), ("Google Chrome for Testing", "chrome for testing")] {
+            assert_eq!(said_as(name), said);
+        }
+    }
+
+    #[test]
+    fn chromium_is_known_by_its_own_description() {
+        let sdef = |mode: &str| format!("<suite code=\"CrSu\"><class code=\"cwin\"><property {mode}/><property name=\"active tab\"/></class><class code=\"CrTb\"/></suite>");
+        assert!(is_chromium(&sdef("name=\"mode\"")));
+        assert!(!is_chromium(&sdef("name=\"kind\"")), "windows that don't say their mode");
+        assert!(!is_chromium("<suite code=\"core\"/>"));
+        // Only a file in the app's own Resources is read.
+        for file in ["../../../../etc/hosts", "/etc/hosts", ".hidden", ""] {
+            assert!(sdef_of("/Applications/Safari.app", file).is_none(), "{file}");
+        }
+    }
+
+    #[test]
+    fn a_safari_window_is_normal_only_when_every_one_of_its_name_is() {
+        assert!(safari_is_normal(1, "1") && safari_is_normal(2, "2"));
+        for (same, normal) in [(1, "0"), (2, "1"), (1, "2"), (0, "0"), (1, ""), (1, "yes"), (1, "-1")] {
+            assert!(!safari_is_normal(same, normal), "{same} {normal}");
+        }
+    }
+
+    /// The script against this Mac's own apps: AppKit's list only, so no browser is asked or started.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn this_macs_browsers_are_listed() {
+        let out = std::process::Command::new("/usr/bin/osascript").args(["-l", "JavaScript", "-e", SCRIPT, "{\"op\":\"browser-which\"}"]).output().unwrap();
+        let all = browsers(&serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stderr))));
+        let safari = all.iter().find(|b| b.id == SAFARI).expect("Safari is on every Mac");
+        assert!(safari.kind == Kind::Safari && safari.name == "Safari", "{safari:?}");
+        assert_eq!(all.iter().filter(|b| b.default).count(), 1, "one default: {all:?}");
     }
 }

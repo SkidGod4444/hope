@@ -43,21 +43,28 @@ MAIL = {
 
 op = req.get("op")
 # The browser (macapps/browser.rs): HOPE_STANDIN_BROWSER names a JSON file the test rewrites between
-# turns: {"running": ["safari", …], "front": "chrome" | null, "pages": {"safari": {"title", "url"} |
-# {"private": true} | {"none": true}}, "denied": "safari"} (macOS refusing Hope control of it).
-if op in ("browser-which", "browser-page"):
+# turns: {"apps": [{"id", "name", "path", "sdef", "open", "front", "default"}], "pages": {id: for a
+# Chromium browser {"mode", "title", "url"}, for Safari {"name", "same", "title", "url"}, or
+# {"none": true}}, "denied": id} (macOS refusing Hope control of it).
+if op in ("browser-which", "browser-front", "browser-page"):
     state = json.load(open(os.environ["HOPE_STANDIN_BROWSER"], encoding="utf-8"))
     if op == "browser-which":
-        print(json.dumps({"running": state.get("running", []), "front": state.get("front")}))
+        print(json.dumps({"apps": state.get("apps", [])}))
         sys.exit(0)
-    k = req.get("browser")
-    if k not in ("safari", "chrome", "brave"):
-        fail("HOPE: Hope reads only Safari, Chrome and Brave.", -2700)
-    if k not in state.get("running", []):
+    k = req.get("id")
+    if not any(a["id"] == k and a.get("open") for a in state.get("apps", [])):
         fail("HOPE: That browser isn't open, and Hope doesn't open it.", -2700)
     if state.get("denied") == k:
         fail("Not authorized to send Apple events to the browser.", -1743)
-    print(json.dumps(state.get("pages", {}).get(k, {"none": True})))
+    page = state.get("pages", {}).get(k, {"none": True})
+    if page.get("none"):
+        print(json.dumps(page))
+    elif op == "browser-front":  # Safari: which window is in front, before its tab is asked for
+        print(json.dumps({"name": page["name"], "same": page.get("same", 1), "window": 7}))
+    elif req.get("kind") == "safari" and req.get("window") != 7:
+        fail("HOPE: not the window that was checked", -2700)
+    else:
+        print(json.dumps({x: page[x] for x in ("mode", "title", "url") if x in page}))
     sys.exit(0)
 # HOPE_STANDIN_MAIL_CLOSED: Mail was closed and is slow to load (the core's wait is shortened);
 # opened on the first request, still loading on the next.

@@ -60,7 +60,7 @@ pub struct Bot {
 
 impl Bot {
     pub fn may(&self, a: Action) -> bool {
-        self.may.iter().any(|k| k == a.key())
+        !a.own_chats_only() && self.may.iter().any(|k| k == a.key())
     }
 }
 
@@ -140,6 +140,7 @@ fn doing(a: Action) -> &'static str {
         Action::OutlookMailWrite => "draft or change email in Outlook",
         Action::OutlookCalendarWrite => "add or change Outlook calendar events",
         Action::SelectionRead => "read the text the user selected",
+        Action::PasswordFill => "fill logins from the password manager",
     }
 }
 
@@ -176,6 +177,7 @@ fn action_of(tool: &str) -> Option<Action> {
         "write_clipboard" => Action::ClipboardWrite,
         crate::remind::SET | crate::remind::LIST | crate::remind::CANCEL => Action::QuickReminders,
         "read_selection" => Action::SelectionRead,
+        crate::tools::fill::NAME => Action::PasswordFill,
         _ => return None,
     })
 }
@@ -229,6 +231,9 @@ pub fn save(app: &App, p: &Value) -> anyhow::Result<Bot> {
             for k in keys {
                 let k = k.as_str().unwrap_or("");
                 let a = Action::from_key(k).ok_or_else(|| anyhow!("unknown action \"{k}\""))?;
+                if a.own_chats_only() {
+                    bail!("\"{}\" is only for your own chats: no bot can have it.", a.label());
+                }
                 chosen.push(a);
             }
             Action::ALL.iter().filter(|a| chosen.contains(a)).map(|a| a.key().to_string()).collect()
@@ -826,6 +831,7 @@ mod tests {
             (json!({ "name": "B", "role": "x", "engine": id }), "not on another bot"),
             (json!({ "name": "B", "role": "x", "engine": "rm -rf" }), "engine"),
             (json!({ "name": "B", "role": "x", "engine": "echo", "may": ["sudo"] }), "unknown action"),
+            (json!({ "name": "B", "role": "x", "engine": "echo", "may": ["read-file", "password-fill"] }), "no bot can"),
             (json!({ "name": "B".repeat(41), "role": "x", "engine": "echo" }), "under 40"),
         ] {
             let e = r.call("bots.save", bad.clone()).await.unwrap_err();
@@ -1390,7 +1396,7 @@ mod tests {
         assert!(theirs.contains("doesn't let you create or change files; look inside folders;") && theirs.contains("; find where the computer is;"), "{theirs}");
         // Notes only where its tools exist (macOS).
         if crate::macapps::available() {
-            assert!(theirs.contains("; post on X; read notes; create notes; read Mail; draft emails in Mail; read Messages; read Apple Calendar; add events to Apple Calendar; read Reminders; add reminders; see Shortcuts; run Shortcuts; read the browser's front tab; read the clipboard; copy to the clipboard; set quick reminders; read PDF and Word files; draft or change email in Outlook; add or change Outlook calendar events; or read the text the user selected:"), "{theirs}");
+            assert!(theirs.contains("; post on X; read notes; create notes; read Mail; draft emails in Mail; read Messages; read Apple Calendar; add events to Apple Calendar; read Reminders; add reminders; see Shortcuts; run Shortcuts; read the browser's front tab; read the clipboard; copy to the clipboard; set quick reminders; read PDF and Word files; draft or change email in Outlook; add or change Outlook calendar events; read the text the user selected; or fill logins from the password manager:"), "{theirs}");
         } else {
             assert!(theirs.contains("; post on X; read the clipboard; copy to the clipboard; set quick reminders; read PDF and Word files; draft or change email in Outlook; add or change Outlook calendar events; or read the text the user selected:") && !theirs.contains("notes:"), "{theirs}");
         }

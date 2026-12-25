@@ -4,6 +4,7 @@ import { Segmented, PageShell } from "./ui";
 import { Connectors, isConnectorAction } from "./Connectors";
 import { BETA_NOTE, BetaPill } from "./Beta";
 import { BotsSettings } from "./BotsSettings";
+import { FillKeys } from "./FillKeys";
 
 const MODES = [
   ["auto", "Auto"],
@@ -121,8 +122,16 @@ export function Permissions() {
           )}
           {r.action === "browser-read" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">
-              The address and title of the front tab in Safari, Chrome or Brave, only when you refer to it in a chat. Never the page itself, and never an incognito window in Chrome or Brave. Private Safari windows can be read, because Safari doesn't report them. Never for a schedule or another bot.
+              The address and title of the front tab in Safari, Chrome and every browser built on Chromium (Arc, Brave, Edge, Vivaldi…), only when you refer to it in a chat. Your default browser unless you name another or it's in front. Never the page itself, and never a private or incognito window. Safari also needs Accessibility, to tell its private windows from the rest. Never for a schedule or another bot.
             </p>
+          )}
+          {r.action === "password-fill" && r.mode !== "never" && (
+            <>
+              <p className="mt-1.5 text-[13px] text-muted">
+                Presses your password manager's own shortcut on the sign-in page in front, so Hope never sees a password. Asks every time, and only works in a web browser. Never for a schedule or a bot. Clicks and commands can still reach your manager's own windows while it's unlocked.
+              </p>
+              <FillKeys />
+            </>
           )}
           {r.action === "clipboard-read" && r.mode !== "never" && (
             <p className="mt-1.5 text-[13px] text-muted">

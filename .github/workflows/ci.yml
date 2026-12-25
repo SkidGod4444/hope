@@ -77,7 +77,9 @@ jobs:
           python3 -I scripts/core_messages_turn.py core/target/debug/hope-core "$(mktemp -d)"
           python3 -I scripts/core_shortcuts_turn.py core/target/debug/hope-core "$(mktemp -d)"
           python3 -I scripts/core_browser_turn.py core/target/debug/hope-core "$(mktemp -d)"
+          python3 -I scripts/core_fill_turn.py core/target/debug/hope-core "$(mktemp -d)"
           python3 -I scripts/core_quit_turn.py core/target/debug/hope-core "$(mktemp -d)"
+          python3 -I scripts/core_agent_log_turn.py core/target/debug/hope-core "$(mktemp -d)"
       - name: Pages
         run: bunx tsc --noEmit -p . && bun run account && bunx vite build
       # Sign-in (Clerk): only Clerk's keys in its token file, Hope's page keeps its strict policy and no

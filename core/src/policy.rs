@@ -69,10 +69,13 @@ pub enum Action {
     OutlookCalendarWrite,
     /// The text the user has selected in the app they're in (tools/selection.rs): every system.
     SelectionRead,
+    /// Pressing the user's password manager's own fill shortcut (tools/fill.rs). A card before every
+    /// one (the user's choice, 2026-12-01), only in the user's own chats; Hope never sees a password.
+    PasswordFill,
 }
 
 impl Action {
-    pub const ALL: [Action; 34] = [
+    pub const ALL: [Action; 35] = [
         Action::RunCommand,
         Action::WriteFile,
         Action::ReadFile,
@@ -107,6 +110,7 @@ impl Action {
         Action::OutlookMailWrite,
         Action::OutlookCalendarWrite,
         Action::SelectionRead,
+        Action::PasswordFill,
     ];
 
     pub fn key(self) -> &'static str {
@@ -145,6 +149,7 @@ impl Action {
             Action::OutlookMailWrite => "outlook-mail-write",
             Action::OutlookCalendarWrite => "outlook-calendar-write",
             Action::SelectionRead => "selection-read",
+            Action::PasswordFill => "password-fill",
         }
     }
 
@@ -184,11 +189,13 @@ impl Action {
             Action::OutlookMailWrite => "Draft or change email in Outlook",
             Action::OutlookCalendarWrite => "Add or change Outlook calendar events",
             Action::SelectionRead => "Read what you've selected",
+            Action::PasswordFill => "Fill logins from your password manager",
         }
     }
 
     /// Nothing asks by default (the user's choice, 2026-12-17): "Always" does it, and a step that
     /// can't be undone counts down first (`decide`). "Ask" is the user's own choice in Permissions.
+    /// Except a fill from the password manager, which always asks.
     pub fn default_mode(self) -> Mode {
         match self {
             // The user chose Auto for commands (2026-11-16; "only risky ones ask" 2026-11-17; risky
@@ -231,7 +238,23 @@ impl Action {
             Action::DocumentsRead => Mode::Always,
             // Drafts and events with nobody invited: nothing is sent (microsoft.rs).
             Action::OutlookMailWrite | Action::OutlookCalendarWrite => Mode::Always,
+            Action::PasswordFill => Mode::Ask,
         }
+    }
+
+    /// The settings it can have, as Permissions shows them. The core takes no other, and a saved one
+    /// that isn't here counts for nothing (App::mode).
+    pub fn choices(self) -> &'static [&'static str] {
+        match self {
+            Action::RunCommand => &["auto", "ask", "always", "never"],
+            Action::PasswordFill => &["ask", "never"],
+            _ => &["ask", "always", "never"],
+        }
+    }
+
+    /// Never a bot's, whatever its list says (and never a schedule's: tools/fill.rs).
+    pub fn own_chats_only(self) -> bool {
+        self == Action::PasswordFill
     }
 
     /// A change in one of the user's accounts (sending, posting, editing in Slack, Gmail, Notion,
@@ -256,7 +279,7 @@ impl Action {
     /// Beta (the user's choice, 2026-12-02): new, and so far tried only on test machines (CI's),
     /// not on a real computer. Permissions marks these rows "Beta". Each new feature adds its
     /// actions here; one comes off when it has been tried for real.
-    pub const BETA: &'static [Action] = &[Action::ClipboardRead, Action::ClipboardWrite, Action::QuickReminders, Action::DocumentsRead, Action::OutlookMailWrite, Action::OutlookCalendarWrite, Action::SelectionRead];
+    pub const BETA: &'static [Action] = &[Action::ClipboardRead, Action::ClipboardWrite, Action::QuickReminders, Action::DocumentsRead, Action::OutlookMailWrite, Action::OutlookCalendarWrite, Action::SelectionRead, Action::PasswordFill];
 
     pub fn beta(self) -> bool {
         Self::BETA.contains(&self)
@@ -278,19 +301,20 @@ impl Action {
                 | Action::ShortcutsRead
                 | Action::ShortcutsRun
                 | Action::BrowserRead
+                | Action::PasswordFill
         )
     }
 
     /// What a new bot starts without: changes in the user's accounts, their Messages, running
-    /// their Shortcuts (which may do either), and their PDFs and Word files.
+    /// their Shortcuts (which may do either), their PDFs and Word files, and fills (no bot's ever).
     pub fn new_bots_lack(self) -> bool {
-        self.is_account_change() || matches!(self, Action::MessagesRead | Action::ShortcutsRun | Action::DocumentsRead)
+        self.is_account_change() || self.own_chats_only() || matches!(self, Action::MessagesRead | Action::ShortcutsRun | Action::DocumentsRead)
     }
 
     /// Never "for this chat" on its card (the user's choice for Shortcuts, 2026-12-01: Hope can't see
-    /// what one does). On "Always" every run counts down (`Kind::of`).
+    /// what one does). On "Always" every run counts down (`Kind::of`). And a fill, which always asks.
     pub fn once_only(self) -> bool {
-        self == Action::ShortcutsRun
+        matches!(self, Action::ShortcutsRun | Action::PasswordFill)
     }
 
     /// Whether this system has the tools that use it (a bot's instructions name only those).
@@ -532,7 +556,7 @@ pub fn screen_taint(name: &str, bundle: &str) -> Option<Taint> {
     const BROWSERS: &[&str] = &[
         "com.apple.Safari", "com.google.Chrome", "org.chromium.", "company.thebrowser.", "org.mozilla.", "com.microsoft.edgemac",
         "com.brave.Browser", "com.operasoftware.", "com.vivaldi.", "com.kagi.kagimacOS", "app.zen-browser.", "com.duckduckgo.macos.browser",
-        "ai.perplexity.comet", "org.torproject.", "com.sigmaos.", "net.waterfox.", "io.aside.", "com.aside.",
+        "ai.perplexity.comet", "org.torproject.", "com.sigmaos.", "net.waterfox.", "at.studio.AsideBrowser",
     ];
     // By name when the bundle id isn't known.
     const NAMES: &[&str] = &[
@@ -1245,10 +1269,10 @@ mod tests {
         assert_eq!(decide(Action::RunCommand, Mode::Auto, &Kind::Undoable, true), Verdict::Ask);
         assert_eq!(decide(Action::NotesWrite, Mode::Always, &Kind::Undoable, true), Verdict::Do);
 
-        // No card by default for anything any more, but Messages stays off until turned on.
-        for a in Action::ALL {
-            assert_ne!(a.default_mode(), Mode::Ask, "{a:?} asks by default");
-        }
+        // No card by default for anything any more, except a fill from the password manager (the
+        // user's choice, 2026-12-01: a card before every one). Messages stays off until turned on.
+        let asks: Vec<&str> = Action::ALL.iter().filter(|a| a.default_mode() == Mode::Ask).map(|a| a.key()).collect();
+        assert_eq!(asks, ["password-fill"]);
         assert_eq!(Action::MessagesRead.default_mode(), Mode::Never);
         let _ = std::fs::remove_dir_all(&data);
         let _ = std::fs::remove_dir_all(&outside);

@@ -25,8 +25,17 @@
   };
   const off = await pick("Off", "off");
   const on = await pick("On", "on");
+  // The second switch in the card: betas, off until turned on.
+  const betaSwitch = async (label, want) => {
+    const group = card.querySelector('[aria-label="Tell me about betas"]');
+    [...(group?.querySelectorAll("button") ?? [])].find((b) => b.textContent === label)?.click();
+    const by = Date.now() + 5000;
+    while (Date.now() < by && dm.get().prefs["updates.beta"] !== want) await sleep(50);
+    return dm.get().prefs["updates.beta"] ?? null;
+  };
+  const betas = [dm.get().prefs["updates.beta"] ?? null, await betaSwitch("On", "on"), await betaSwitch("Off", "off")];
   card.scrollIntoView({ block: "center" });
   await sleep(300);
   const line = outLine();
-  return { found: true, before, off, on, line: line?.textContent ?? null, link: line?.querySelector("a")?.getAttribute("href") ?? null };
+  return { found: true, before, off, on, betas, line: line?.textContent ?? null, link: line?.querySelector("a")?.getAttribute("href") ?? null };
 })();

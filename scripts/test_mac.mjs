@@ -63,7 +63,9 @@ const SUITES = [
   ["messages", "standin", py("core_messages_turn.py"), 300],
   ["shortcuts", "standin", py("core_shortcuts_turn.py"), 300],
   ["browser", "standin", py("core_browser_turn.py"), 300],
+  ["fill", "standin", py("core_fill_turn.py"), 120],
   ["quit", "standin", py("core_quit_turn.py"), 120],
+  ["agent-log", "standin", py("core_agent_log_turn.py"), 120],
   // The API agent (own key) with stand-ins for Anthropic's and OpenAI's APIs: the bundled agent first.
   ["api-agent", "standin", ["sh", "-c", `bun run agent-host >/dev/null && python3 -I scripts/core_api_agent_turn.py "${core}" dist/agent-host/host.mjs "${tmp("core_api_agent_turn")}"`], 300],
   // Every chat history file the core checks above wrote compiles as MDX (escaping).

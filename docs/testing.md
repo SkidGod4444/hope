@@ -32,7 +32,9 @@ python3 -I scripts/core_calendar_turn.py core/target/debug/hope-core "$(mktemp -
 python3 -I scripts/core_shortcuts_turn.py core/target/debug/hope-core "$(mktemp -d)"
                                       # Shortcuts with a stand-in shortcuts command (macOS, Linux)
 python3 -I scripts/core_browser_turn.py core/target/debug/hope-core "$(mktemp -d)"
-                                      # the browser tab, the stand-in osascript playing three browsers
+                                      # the browser tab, the stand-in osascript playing the browsers
+python3 -I scripts/core_fill_turn.py core/target/debug/hope-core "$(mktemp -d)"
+                                      # filling a login, the script playing the app (macOS, Linux)
 python3 -I scripts/core_quit_turn.py core/target/debug/hope-core "$(mktemp -d)"
                                       # quitting mid-command stops the command (macOS, Linux)
 cargo test --manifest-path native/Cargo.toml --lib

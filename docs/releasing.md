@@ -8,6 +8,6 @@
    then the same with `HOPE_ARCH=x64` and `HOPE_CODEMAX_BIN=<codemax-darwin-x64>`.
 4. Publish the draft once every download is there.
 
-A beta is a GitHub pre-release: `/releases/latest` keeps pointing at the last full release, and the menu bar's new-version notice skips betas. Number the next release above the last one, beta or not.
+A beta is a GitHub pre-release: `/releases/latest` keeps pointing at the last full release, and the menu bar's new-version notice skips betas unless the user turned on "Tell me about betas" in Settings › Updates. Number the next release above the last one, beta or not.
 
 Signing and notarizing on a Mac: [Package it](development.md#package-it). Windows signing: [code-signing.md](code-signing.md).

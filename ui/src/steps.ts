@@ -22,6 +22,8 @@ const WORDS: Record<string, Words> = {
   list_quick_reminders: { now: "Looking at your reminders", done: "Looked at your reminders", failed: "Couldn't see your reminders" },
   cancel_quick_reminder: { now: "Cancelling a reminder", done: "Cancelled a reminder", failed: "Couldn't cancel the reminder" },
   read_selection: { now: "Reading what you selected", done: "Read what you selected", failed: "Couldn't read what you selected" },
+  // It can't tell whether the manager filled anything (core/src/tools/fill.rs).
+  fill_login: { now: "Filling in your login", done: "Asked your password manager to fill it", failed: "Didn't fill in your login" },
 };
 
 /** A shortcut as the keyboard shows it: ⇧⌘T on macOS, Ctrl+Shift+T elsewhere (where cmd means Ctrl). */

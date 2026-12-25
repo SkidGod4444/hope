@@ -85,7 +85,7 @@ Each download has a `.sha256` file next to it. To check one, compare the file's 
 
 **Updates:** once a day Hope asks GitHub whether a newer full release is out and says so in the
 menu bar (the tray) and once as a notification. It never downloads or installs anything by itself,
-and it doesn't announce betas. Settings › Updates turns the check off.
+and it announces betas only if you turn that on. Settings › Updates has both switches.
 
 ## First launch and permissions
 
@@ -101,7 +101,7 @@ On macOS:
 | Notifications | In setup | Quick reminders, and cards waiting for your OK |
 | Desktop, Documents, Downloads | In setup | The agent's file tools |
 | Screen Recording | Last in setup; macOS answers it in System Settings, then asks to reopen Hope | `look_at_screen` |
-| Accessibility | The first time an agent clicks or types for you, you dictate, or it reads the selected text | The mouse, keyboard and selection |
+| Accessibility | The first time an agent clicks or types for you, you dictate, or it reads the selected text or Safari's front tab | The mouse, keyboard and selection, and telling Safari's private windows apart |
 | Notes, Mail, browsers (Automation); Calendar, Reminders | The first time you ask about them | Those apps |
 | Location Services | The first time an agent needs where you are | `find_location` |
 | Full Disk Access | Never asked: you give it, only to turn on reading Messages | Messages' history |
@@ -154,6 +154,7 @@ as does outside text read in that turn ([Safety](docs/safety.md#a-card-after-out
 | Look at your screen | **Always** (macOS asks once for Screen Recording) |
 | Find where you are | **Always** (the system asks once) |
 | Click, scroll, drag, type and press keys | **Always** (macOS asks once for Accessibility) |
+| Fill logins from your password manager | **Ask**, every time (Beta; Mac). There is no Always |
 | Your Mac's apps, accounts, clipboard and selection | Read only when your own words name them; adding a note, draft, event or reminder is done at once; sending, posting or deleting in an account waits 3 seconds in the pill |
 
 Some things no setting lifts: the file tools never touch SSH keys, logins, keychains, browser

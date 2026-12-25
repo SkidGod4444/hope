@@ -3,6 +3,13 @@
 // A write to it after it's gone (EPIPE) is logged, not thrown: an uncaught 'error' is Electron's
 // "JavaScript error in the main process" box. Checked by scripts/check_core_process.mjs.
 
+// What the core asks of the app itself, which answers it: typed and dictated text, a new event's
+// title, the selection, the place to look. No page draws from these, so no window is sent them.
+const FOR_THE_APP = new Set(["input.do", "input.cancel", "calendar.request", "selection.request", "location.request", "screen.capture"]);
+
+/** Whether an event from the core goes to the windows too (the app always gets it). */
+export const forWindows = (m) => !FOR_THE_APP.has(m?.event);
+
 /** `gone(why)`: the exit code, the signal, or the error's message. */
 export function watchCore(child, gone, log) {
   let ended = false;

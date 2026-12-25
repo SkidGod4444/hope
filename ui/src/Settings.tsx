@@ -90,13 +90,15 @@ function PillSettings() {
   );
 }
 
-/** The releases page, where a new version is downloaded (the app never installs one itself). */
-const RELEASES = "https://github.com/SkidGod4444/hope/releases/latest";
+/** Each version's own page, where it's downloaded (the app never installs one itself). The "latest"
+ *  page never shows a beta. */
+const RELEASES = "https://github.com/SkidGod4444/hope/releases/tag/v";
 
 /** Whether Hope asks GitHub once a day for a newer version (electron/updates.mjs). Off sends nothing. */
 function UpdateSettings() {
   const prefs = useStore((s) => s.prefs);
   const on = prefs["updates.check"] !== "off";
+  const betas = prefs["updates.beta"] === "on";
   const latest = prefs["updates.latest"];
   return (
     <div className="rounded-2xl border border-line px-4 py-3.5">
@@ -115,10 +117,24 @@ function UpdateSettings() {
       <p className="mt-1.5 text-[13px] text-muted">
         Checks GitHub once a day. No personal data is sent, and nothing downloads automatically.
       </p>
+      {on && (
+        <div className="mt-3 flex items-center gap-4">
+          <span className="flex-1 text-[15px] font-medium">Tell me about betas</span>
+          <Segmented
+            label="Tell me about betas"
+            value={betas ? "on" : "off"}
+            options={[
+              ["on", "On"],
+              ["off", "Off"],
+            ] as const}
+            onChange={(value) => savePref("updates.beta", value)}
+          />
+        </div>
+      )}
       {latest && (
         <p className="mt-1.5 text-[13px] text-ink">
           Hope {latest} is available.{" "}
-          <a href={RELEASES} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+          <a href={RELEASES + latest} target="_blank" rel="noreferrer" className="underline underline-offset-2">
             Download
           </a>
         </p>
