@@ -533,7 +533,7 @@ mod through_server {
         let e = call("voice.say", json!({ "text": "नमस्ते" })).await.unwrap_err();
         assert_eq!(e.to_string(), OUT_OF_CREDITS);
         assert_eq!((server.seen().len(), asked.load(Ordering::SeqCst)), (before + 1, tokens));
-        // Dictation while it holds: this computer's model doesn't listen instead; the server's words.
+        // Dictation while it holds: the server's words.
         let a = app.clone();
         let speech: Vec<f32> = (0..32_000).map(|i| ((i as f32) * 0.05).sin() * if (i / 8_000) % 2 == 0 { 0.3 } else { 0.001 }).collect();
         let heard = tokio::task::spawn_blocking(move || crate::voice::transcribe(&a, &speech, 16_000, crate::sarvam::Words::AsSaid)).await.unwrap().unwrap();
@@ -577,5 +577,12 @@ mod through_server {
         while let Ok(v) = events.try_recv() {
             assert!(!v.to_string().contains("tok-"), "{v}");
         }
+
+        // The server out of reach: what was said isn't turned into text here instead; it says why.
+        call("hope.voice", json!({ "url": "http://127.0.0.1:9", "signedIn": true })).await.unwrap();
+        let a = app.clone();
+        let speech: Vec<f32> = (0..32_000).map(|i| ((i as f32) * 0.05).sin() * if (i / 8_000) % 2 == 0 { 0.3 } else { 0.001 }).collect();
+        let heard = tokio::task::spawn_blocking(move || crate::voice::transcribe(&a, &speech, 16_000, crate::sarvam::Words::AsSaid)).await.unwrap();
+        assert!(!heard.unwrap_err().to_string().is_empty());
     }
 }

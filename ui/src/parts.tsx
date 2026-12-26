@@ -2,8 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { Reply, Typing, TypingLine } from "./reply";
 import { useSmoothText, type StreamStats } from "./smooth";
 import { Check, ChevronDown, ShieldAlert, ShieldCheck, ShieldX, Trash2, Wrench } from "lucide-react";
-import { AGENT_LOOK, agentName, answer, call, errorText, toast, type Message } from "./store";
-import { botLook } from "./bots";
+import { agentName, answer, call, errorText, toast, type Message } from "./store";
 import { drawHope } from "./mascot/art";
 import type { AgentState as MascotState, Fur } from "./mascot/hope";
 import { savedLook } from "./mascot/saved";
@@ -186,21 +185,6 @@ export function MascotAvatar({ id, fur, state = "idle", main, size = 36, dot }: 
     <span className="relative inline-block shrink-0" style={{ width: size, height: size }}>
       <span aria-hidden className="block" dangerouslySetInnerHTML={{ __html: svg }} />
       {dot && <span className={`absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-side ${DOT_LOOK[dot]}`} />}
-    </span>
-  );
-}
-
-/** An engine (Claude, Codex…): its initials on a dark tile. */
-export function AgentAvatar({ id, size = 36, dot }: { id: string; size?: number; dot?: Dot }) {
-  const look = AGENT_LOOK[id] ?? botLook(id) ?? { short: id.slice(0, 2) };
-  return (
-    <span className="relative inline-grid shrink-0 place-items-center bg-[#3a3a3c] text-[#fff]" style={{ width: size, height: size, borderRadius: size * 0.3 }}>
-      <span className="font-pixel leading-none" style={{ fontSize: size * 0.46 }}>{look.short}</span>
-      {dot && (
-        <span
-          className={`absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-side ${DOT_LOOK[dot]}`}
-        />
-      )}
     </span>
   );
 }

@@ -26,7 +26,7 @@ fn tidy(text: &str, max: usize) -> String {
     out
 }
 
-pub fn add(app: &Arc<App>, thread_id: Option<&str>, failure: &str, detail: Option<&str>, fix: &str) -> anyhow::Result<Fix> {
+fn checked(fix: &str) -> anyhow::Result<&str> {
     let fix = fix.trim();
     if fix.is_empty() {
         bail!("Write the fix first.");
@@ -34,6 +34,21 @@ pub fn add(app: &Arc<App>, thread_id: Option<&str>, failure: &str, detail: Optio
     if fix.chars().count() > MAX_FIX {
         bail!("Keep a fix under {MAX_FIX} characters.");
     }
+    Ok(fix)
+}
+
+/// Changes a fix's words. New chats read them; one that has read the old ones isn't told again.
+pub fn edit(app: &Arc<App>, id: i64, fix: &str) -> anyhow::Result<()> {
+    let fix = checked(fix)?;
+    if !app.db(|d| d.fix_edit(id, fix))? {
+        bail!("That fix was deleted.");
+    }
+    let _ = app.db(|d| d.ledger_add(None, "fix", fix, "changed", ""));
+    Ok(())
+}
+
+pub fn add(app: &Arc<App>, thread_id: Option<&str>, failure: &str, detail: Option<&str>, fix: &str) -> anyhow::Result<Fix> {
+    let fix = checked(fix)?;
     let failure = tidy(if failure.trim().is_empty() { "Added by you" } else { failure }, MAX_FAILURE);
     let detail = detail.map(|d| tidy(d, 300)).filter(|d| !d.is_empty());
     let saved = app.db(|d| d.fix_add(thread_id, &failure, detail.as_deref(), fix))?;

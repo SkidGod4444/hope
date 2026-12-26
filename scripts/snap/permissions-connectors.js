@@ -7,6 +7,16 @@
   const end = Date.now() + 5000;
   while (Date.now() < end && !dm.get().modes.length) await sleep(100);
   dm.set({ view: "permissions" });
+  // Permissions shows one part at a time (This computer, Apps on a Mac, Connectors, Bots): open one by its tab.
+  const part = async (name) => {
+    const by = Date.now() + 5000;
+    let tab;
+    while (Date.now() < by && !(tab = [...document.querySelectorAll("main [role=tab]")].find((b) => b.textContent === name))) await sleep(50);
+    tab?.click();
+    await sleep(200);
+    return !!tab;
+  };
+  await part("Connectors");
   const rowOf = (label) => [...document.querySelectorAll("span")].find((s) => s.textContent === label)?.closest("div.px-4");
   const until = Date.now() + 12000;
   let row;
@@ -14,7 +24,7 @@
   [...(row?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Connect")?.click();
   let input;
   while (Date.now() < until && !(input = document.querySelector('input[placeholder="Client ID"]'))) await sleep(100);
-  const heading = [...document.querySelectorAll("h2")].find((h) => h.textContent === "Connectors");
+  const heading = document.querySelector("main [role=tablist]");
   // Held still until it stays put for 500 ms (a part above it can draw late).
   const settle = Date.now() + 4000;
   let last = NaN, since = Date.now();

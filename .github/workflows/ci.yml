@@ -27,7 +27,7 @@ jobs:
         with:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
-      # Built C++ (whisper.cpp) remembers the compiler's full path, which changes with the runner image:
+      # Built C (SQLite) remembers the compiler's full path, which changes with the runner image:
       # a cache from an older image fails to build, so each image keeps its own.
       - name: Runner image, for the build cache
         shell: bash
@@ -180,6 +180,13 @@ jobs:
           bun scripts/check_bar_chat.ts
           bun scripts/check_pill.ts
           bun scripts/check_mascot.ts
+          bun scripts/check_ai.ts
+          bun scripts/check_activity.ts
+          bun scripts/check_cloud_quiet.ts
+          bun scripts/check_notes.ts
+          bun scripts/check_wash.ts
+          node scripts/check_cover.mjs
+          node scripts/check_serial.mjs
           node scripts/check_window_calls.mjs
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1440x900x24" bun scripts/check_reply_live.ts
           else bun scripts/check_reply_live.ts; fi
@@ -308,7 +315,7 @@ jobs:
           # The binary itself (the package may otherwise fetch it only when first started through it).
           node node_modules/electron/install.js
           test -x node_modules/electron/dist/electron
-      # The clipboard on this desktop (one screen is enough): the core, without voice (no whisper.cpp).
+      # The clipboard on this desktop (one screen is enough): the core, without the microphone.
       - name: The core, for the clipboard check
         if: matrix.name == 'one-screen'
         run: cargo build --manifest-path core/Cargo.toml --no-default-features

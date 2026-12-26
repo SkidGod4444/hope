@@ -15,7 +15,19 @@
   const byKey = title();
   side("Permissions")?.click();
   await sleep(300);
-  const permissions = { title: title(), sections: sections(), theme: [...document.querySelectorAll("main span")].some((s) => s.textContent === "Theme") };
+  // Permissions' parts are tabs, one shown at a time: the tabs, This computer's sections, and that
+  // Connectors and Bots each open (no Theme on any of them).
+  const tabs = () => [...document.querySelectorAll("main [role=tab]")];
+  const hasTheme = () => [...document.querySelectorAll("main span")].some((s) => s.textContent === "Theme");
+  const permissions = { title: title(), tabs: tabs().map((b) => b.textContent), sections: sections(), theme: hasTheme(), opens: {} };
+  for (const [name, mark] of [["Connectors", "[data-connectors]"], ["Bots", "[data-bots]"]]) {
+    tabs().find((b) => b.textContent === name)?.click();
+    await sleep(300);
+    permissions.opens[name] = !!document.querySelector(`main [role=tabpanel] ${mark}`);
+    permissions.theme = permissions.theme || hasTheme();
+  }
+  tabs()[0]?.click();
+  await sleep(200);
   side("Settings")?.click();
   await sleep(500);
   const settings = { title: title(), sections: sections(), active: side("Settings")?.getAttribute("aria-current") === "page" };

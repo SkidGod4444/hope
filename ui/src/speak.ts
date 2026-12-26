@@ -1,15 +1,13 @@
 /**
- * Reading answers aloud: with Sarvam AI's voice when a key is saved (Settings › Voice), else the
- * system's own voice (the browser's speechSynthesis: macOS and Windows voices, speech-dispatcher on
- * Linux when it's installed). Only the words are spoken: no Markdown, reply tags, code, links or
- * paths. A reply is spoken a sentence at a time while it arrives, up to a few sentences; the caption
- * shows the rest.
+ * Reading answers aloud with Hope's voices (Sarvam AI, and Deepgram for English), through the core.
+ * Only the words are spoken: no Markdown, reply tags, code, links or paths. A reply is spoken a
+ * sentence at a time while it arrives, up to a few sentences; the caption shows the rest.
  *
- * With Sarvam, a reply streams: one voice is opened (via the core) while the answer is on its way,
- * each sentence goes to it the moment it's complete, and its audio plays as it arrives (~0.4 s after
- * a sentence, instead of 1–3 s for the whole sentence). If the stream can't, each sentence is fetched
- * whole (the next one is ready while this one plays); if Sarvam can't at all, the system voice reads
- * the rest of that reply.
+ * A reply streams: one voice is opened while the answer is on its way, each sentence goes to it the
+ * moment it's complete, and its audio plays as it arrives (~0.4 s after a sentence, instead of 1–3 s
+ * for the whole sentence). If the stream can't, each sentence is fetched whole (the next one is ready
+ * while this one plays). If one can't be fetched either, the rest of that reply isn't read: the
+ * caption has it, and this computer's own voice never takes over.
  */
 
 /** What a reply sounds like: its words without Markdown, tags, code or paths. */
@@ -46,15 +44,14 @@ export function sentenceEnds(text: string, from: number, final: boolean): number
   return out;
 }
 
-let lastCancel = -1e9;
 const MAX_SENTENCES = 3;
 const MAX_CHARS = 360;
 
 /** For the log: numbers only, never words. */
 export type SpeechStats = {
-  queued: number; started: number; ended: number; timedOut: number; errors: string[]; voices: number;
-  /** How many sentences Sarvam read, and how many it couldn't (the system voice read those). */
-  sarvam: number; fallbacks: number;
+  queued: number; started: number; ended: number; timedOut: number; errors: string[];
+  /** How many sentences were read, and how many couldn't be (they stay on the card). */
+  sarvam: number; unread: number;
   /** Sentences read by the streaming voice; ms from the first sentence to its first sound (-1: none). */
   streamed: number; firstSoundMs: number;
   /** Times the streamed sound ran out and waited for more (between sentences, or the network was late). */
@@ -104,8 +101,8 @@ const fetchSarvam: SarvamFetch = (words) =>
   ]).catch(() => null);
 
 /** With Hope's server: what the account allows, as last heard (null: no server; undefined: not
- * heard yet). Voice comes with Hope's AI there, so without it nothing is read aloud, and this
- * computer's voice doesn't stand in (core/src/hope_gate.rs refuses Hope's voices). */
+ * heard yet). Voice comes with Hope's AI there, so without it nothing is read aloud
+ * (core/src/hope_gate.rs). */
 const bridge = typeof window === "undefined" ? undefined : window.hope;
 let account: HopeKnown | null | undefined = bridge?.server ? undefined : null;
 bridge?.server
@@ -131,8 +128,6 @@ export class Speaker {
   static trace: string[] | null = null;
   /** Called once per reply when it has been spoken (or stopped). */
   static onStats?: (s: SpeechStats) => void;
-  /** Whether to try Sarvam first (off when Settings › Voice says "this computer"). */
-  static sarvam = true;
   static fetchSarvam: SarvamFetch = fetchSarvam;
   /** The streaming voice (null: sentences are fetched whole). */
   static stream: VoiceStream | null = coreStream;
@@ -148,7 +143,7 @@ export class Speaker {
   };
   /** Opens a streaming voice now, so the next reply's first sentence doesn't wait for the connection. */
   static prewarm() {
-    if (!Speaker.sarvam || !Speaker.stream) return;
+    if (!Speaker.stream) return;
     if (warm && performance.now() - warm.at < WARM_MS) return;
     const old = warm;
     warm = { at: performance.now(), id: Speaker.stream.open() };
@@ -163,10 +158,11 @@ export class Speaker {
   }
   /** Tests replace it: plays an MP3 (a blob URL) and settles when it has finished. */
   static makeAudio = (url: string) => new Audio(url);
-  private stats: SpeechStats = { queued: 0, started: 0, ended: 0, timedOut: 0, errors: [], voices: 0, sarvam: 0, fallbacks: 0, streamed: 0, firstSoundMs: -1, dry: 0 };
-  private useSarvam = Speaker.sarvam;
+  private stats: SpeechStats = { queued: 0, started: 0, ended: 0, timedOut: 0, errors: [], sarvam: 0, unread: 0, streamed: 0, firstSoundMs: -1, dry: 0 };
+  /** A sentence couldn't be read: no more of this reply is. */
+  private quiet = false;
   // The streaming voice for this reply (see the top of this file).
-  private streaming = Speaker.sarvam && !!Speaker.stream;
+  private streaming = !!Speaker.stream;
   private sid: string | null = null;
   private sidReady: Promise<string | null> | null = null;
   private sendChain: Promise<unknown> = Promise.resolve();
@@ -192,9 +188,6 @@ export class Speaker {
   private playing = false;
   private stopped = false;
   private current: { audio: HTMLAudioElement; url: string } | null = null;
-  /** Held until each is done: Chromium can drop the events of an utterance nothing else refers to. */
-  private live = new Set<SpeechSynthesisUtterance>();
-  private waiting = 0; // characters queued that haven't started yet
   private reported = false;
   private at = 0; // how far into the reply has been handed to the voice
   private sentences = 0;
@@ -211,16 +204,11 @@ export class Speaker {
     return this.stats.queued > 0;
   }
 
-  static available() {
-    return typeof speechSynthesis !== "undefined" && typeof SpeechSynthesisUtterance !== "undefined";
-  }
-
   /** The reply so far; `final` once it has all arrived. `parts`: where each of the turn's messages
    * starts in `text` (a first line like "Sure, checking that now", then the answer): each part gets
    * its own few sentences, so a first line never uses up the answer's. */
   feed(text: string, final: boolean, parts: number[] = [0]) {
     if (accountStopsVoice()) return this.done(final);
-    if (!this.useSarvam && !Speaker.available()) return this.done(final);
     for (const end of sentenceEnds(text, this.at, final)) {
       const part = parts.filter((p) => p <= this.at).length - 1;
       if (part > this.part) {
@@ -234,8 +222,7 @@ export class Speaker {
       this.sentences++;
       this.chars += words.length;
       if (this.streaming && !this.streamOver) this.streamSay(words);
-      else if (this.useSarvam) this.fetch(words);
-      else this.say(words);
+      else this.fetch(words);
     }
     this.done(final);
   }
@@ -421,8 +408,9 @@ export class Speaker {
 
   /** Sarvam: asks for this sentence now, plays it after the ones before it. */
   private fetch(words: string) {
-    this.pending++;
     this.stats.queued++;
+    if (this.quiet) return void this.stats.unread++;
+    this.pending++;
     this.onChange?.(true);
     Speaker.trace?.push(`${Math.round(performance.now())} sarvam-fetch ${words.length}`);
     this.queue.push({ words, audio: Speaker.fetchSarvam(words) });
@@ -437,13 +425,13 @@ export class Speaker {
     const b64 = await item.audio;
     await this.streamQuiet();
     if (this.stopped) return; // stopped while it was being fetched: stays quiet
-    if (!b64) return this.fallBack(item);
+    if (!b64) return this.giveUp();
     let url = "";
     try {
       const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
       url = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
     } catch {
-      return this.fallBack(item);
+      return this.giveUp();
     }
     const audio = Speaker.makeAudio(url);
     audio.volume = Speaker.volume;
@@ -464,7 +452,7 @@ export class Speaker {
       if (this.stopped) return;
       if (how === "ended") this.stats.ended++;
       if (how === "timeout") this.stats.timedOut++;
-      if (how === "error" && !began) return this.fallBack(item);
+      if (how === "error" && !began) return this.giveUp();
       this.playing = false;
       this.pending = Math.max(0, this.pending - 1);
       if (!this.pending && this.finished) this.over();
@@ -496,105 +484,21 @@ export class Speaker {
     }
   }
 
-  /** Sarvam couldn't read `item`: the system voice reads it and the rest of this reply. */
-  private fallBack(item: { words: string }) {
-    const rest = [item, ...this.queue];
+  /** A sentence couldn't be read: it and the rest of this reply stay on the card only. */
+  private giveUp() {
+    const left = 1 + this.queue.length;
     this.queue = [];
     this.playing = false;
-    this.useSarvam = false;
-    this.stats.fallbacks += rest.length;
-    // Their places move to the system voice's own count.
-    this.pending -= rest.length;
-    this.stats.queued -= rest.length;
-    // Refused by the Hope account: this computer's voice doesn't read it instead.
-    if (!Speaker.available() || accountStopsVoice()) {
-      if (!this.pending && this.finished) this.over();
-      return;
-    }
-    for (const r of rest) this.say(r.words);
-  }
-
-  private say(words: string) {
-    const u = new SpeechSynthesisUtterance(words);
-    u.rate = 1.05;
-    u.volume = Speaker.volume;
-    this.live.add(u);
-    this.pending++;
-    this.stats.queued++;
-    this.onChange?.(true);
-    // Some systems have no voice and never end an utterance: give up after its reading time. Until it
-    // starts, that includes the time to read every sentence waiting before it.
-    let over = false;
-    let began = false;
-    let timer = 0;
-    let extended = 0;
-    const arm = (ms: number) => {
-      window.clearTimeout(timer);
-      this.timers.delete(timer);
-      timer = window.setTimeout(() => {
-        // After a cancel, Chromium on macOS can play an utterance without sending its events: while
-        // the voice says it's still speaking, wait a little longer before giving up on it.
-        if (speechSynthesis.speaking && extended < 2) {
-          extended++;
-          return arm(ms);
-        }
-        this.stats.timedOut++;
-        end();
-      }, ms);
-      this.timers.add(timer);
-    };
-    const end = () => {
-      if (over) return;
-      over = true;
-      window.clearTimeout(timer);
-      this.timers.delete(timer);
-      this.live.delete(u);
-      if (!began) this.waiting -= words.length;
-      this.pending = Math.max(0, this.pending - 1);
-      if (!this.pending && this.finished) this.over();
-    };
-    this.waiting += words.length;
-    arm(3000 + this.waiting * 90);
-    const tr = (what: string) => Speaker.trace?.push(`${Math.round(performance.now())} ${what} ${words.length}`);
-    tr("queue");
-    u.onstart = () => {
-      tr("start");
-      if (over || began) return;
-      began = true;
-      this.waiting -= words.length;
-      this.stats.started++;
-      arm(2500 + words.length * 90);
-    };
-    u.onend = () => {
-      tr("end");
-      if (!over) this.stats.ended++;
-      end();
-    };
-    u.onerror = (e) => {
-      tr(`error:${e.error}`);
-      if (!over) this.stats.errors.push(e.error);
-      end();
-    };
-    // Chromium drops an utterance queued in the same moment as a cancel (a new answer right after
-    // the last was stopped), so a fresh one waits a moment after a cancel.
-    const wait = Math.max(0, lastCancel + 120 - performance.now());
-    if (!wait) {
-      tr("speak");
-      return speechSynthesis.speak(u);
-    }
-    const later = window.setTimeout(() => {
-      this.timers.delete(later);
-      tr("speak-later");
-      speechSynthesis.speak(u);
-    }, wait);
-    this.timers.add(later); // a stop before then cancels it too
+    this.quiet = true;
+    this.stats.unread += left;
+    this.pending -= left;
+    if (!this.pending) this.finished ? this.over() : this.onChange?.(false);
   }
 
   private over() {
     this.onChange?.(false);
     if (this.reported || !this.stats.queued) return;
     this.reported = true;
-    this.stats.voices = Speaker.available() ? speechSynthesis.getVoices().length : 0;
     Speaker.onStats?.(this.stats);
   }
 
@@ -615,15 +519,8 @@ export class Speaker {
       URL.revokeObjectURL(this.current.url);
       this.current = null;
     }
-    if (Speaker.available() && this.pending && !this.useSarvam) {
-      Speaker.trace?.push(`${Math.round(performance.now())} cancel (speaking=${speechSynthesis.speaking} pending=${speechSynthesis.pending})`);
-      speechSynthesis.cancel();
-      lastCancel = performance.now();
-    }
     for (const t of this.timers) window.clearTimeout(t);
     this.timers.clear();
-    this.live.clear();
-    this.waiting = 0;
     const was = this.pending > 0;
     this.pending = 0;
     this.finished = true;

@@ -1,6 +1,7 @@
 // Reading aloud with Sarvam (ui/src/speak.ts), with a stand-in Sarvam and audio (nothing is sent or
 // heard): sentences are fetched as soon as they're complete and played in order; a stop while one is
-// being fetched stays quiet; when Sarvam can't, the system voice reads the rest of that reply.
+// being fetched stays quiet; when Sarvam can't read one, the rest of that reply isn't read either (the
+// card shows it), and this computer's own voice is never used.
 // Usage: bun scripts/check_speech_sarvam.ts
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const g = globalThis as any;
@@ -54,7 +55,7 @@ const reset = () => { played = []; playedAt = []; spoken = []; log = []; fetched
 async function until(f: () => boolean, ms = 3000) { const end = Date.now() + ms; while (!f() && Date.now() < end) await sleep(5); }
 
 // 1. In order, and the next is already fetched while one plays.
-reset(); Speaker.sarvam = true;
+reset();
 let s = new Speaker();
 s.feed("Slow first one. Second one", false);
 s.feed("Slow first one. Second one. Third one.", true);
@@ -62,7 +63,7 @@ await until(() => stats !== null);
 eq("three sentences played in order", played, ["Slow first one.", "Second one.", "Third one."]);
 eq("all fetched before the first finished playing", log.indexOf("fetch:Third one.") < log.indexOf("end:Slow first one."), true);
 eq("nothing went to the system voice", spoken, []);
-eq("counts", [stats.queued, stats.started, stats.ended, stats.sarvam, stats.fallbacks], [3, 3, 3, 3, 0]);
+eq("counts", [stats.queued, stats.started, stats.ended, stats.sarvam, stats.unread], [3, 3, 3, 3, 0]);
 
 // 2. Stopped while the first is being fetched: nothing is ever heard.
 reset();
@@ -82,30 +83,25 @@ s.stop();
 await sleep(200);
 eq("stopped while playing: paused, nothing after", [played, log.includes("pause")], [["One here."], true]);
 
-// 4. Sarvam can't read the second: the system voice reads it and the rest.
+// 4. Sarvam can't read the second: quiet from there on, never in another voice.
 reset();
 fail = (w) => w.startsWith("Two");
 s = new Speaker();
 s.feed("One here. Two here. Three here.", true);
 await until(() => stats !== null);
 eq("Sarvam read the first", played, ["One here."]);
-eq("the system voice read the rest, in order", spoken, ["Two here.", "Three here."]);
-eq("counts after falling back", [stats.queued, stats.ended, stats.sarvam, stats.fallbacks], [3, 3, 1, 2]);
+eq("the rest isn't read, by this computer's voice either", spoken, []);
+eq("counts with the rest not read", [stats.queued, stats.ended, stats.sarvam, stats.unread], [3, 1, 1, 2]);
 
-// 5. A later reply tries Sarvam again; with Settings on this computer, Sarvam isn't asked.
+// 5. A later reply tries Sarvam again.
 reset();
 s = new Speaker();
 s.feed("Back again.", true);
 await until(() => stats !== null);
 eq("the next reply is Sarvam's again", played, ["Back again."]);
-reset(); Speaker.sarvam = false;
-s = new Speaker();
-s.feed("Local only.", true);
-await until(() => stats !== null);
-eq("this computer's voice: Sarvam not asked", [fetched.length, spoken], [0, ["Local only."]]);
 
 // 6. Only a few sentences of a long reply are read (the card shows the rest).
-reset(); Speaker.sarvam = true;
+reset();
 s = new Speaker();
 s.feed("A one. B two. C three. D four. E five.", true);
 await until(() => stats !== null);
@@ -150,7 +146,7 @@ Speaker.makeContext = () => ({
 const resetStream = () => { reset(); streamLog = []; samples = 0; sounds = 0; stoppedSources = 0; soundEnds = 0; openFails = false; silent = false; errorAfter = -1; said = 0; refuseHindi = false; };
 
 // 7. Streamed: sentences go to one stream in order as they complete; its sound plays as it arrives.
-resetStream(); Speaker.sarvam = true;
+resetStream();
 s = new Speaker();
 s.feed("First one. Second", false);
 s.feed("First one. Second one. Third one.", true);
@@ -158,7 +154,7 @@ await until(() => stats !== null, 6000);
 eq("one stream, sentences in order, then closed", streamLog, ["open", "say:s1:First one.", "say:s1:Second one.", "say:s1:Third one.", "close:s1"]);
 eq("its sound played; nothing fetched whole or spoken by the system", [sounds, fetched.length, spoken.length], [6, 0, 0]);
 eq("a sample split across two chunks isn't lost", samples, Math.floor((chunkBytes * 6) / 2));
-eq("streamed counts", [stats.queued, stats.sarvam, stats.streamed, stats.fallbacks, stats.firstSoundMs >= 0], [3, 3, 3, 0, true]);
+eq("streamed counts", [stats.queued, stats.sarvam, stats.streamed, stats.unread, stats.firstSoundMs >= 0], [3, 3, 3, 0, true]);
 
 // 8. Opened ahead: the reply uses that stream (no second open, no wait for it).
 resetStream();
@@ -177,7 +173,7 @@ s = new Speaker();
 s.feed("One here. Two here.", true);
 await until(() => stats !== null, 6000);
 eq("no stream: fetched whole and played", played, ["One here.", "Two here."]);
-eq("counts", [stats.sarvam, stats.streamed, stats.fallbacks], [2, 0, 0]);
+eq("counts", [stats.sarvam, stats.streamed, stats.unread], [2, 0, 0]);
 
 // 10. Silent stream: after 3 s with no sound, the sentences are fetched whole.
 resetStream(); silent = true;
@@ -228,6 +224,6 @@ eq("the Hindi sentence was refused by the stream", streamLog.filter((x) => x.sta
 eq("the late English sound still played", sounds, 4);
 eq("the Hindi is read whole", played, ["आज मौसम अच्छा है।"]);
 eq("the Hindi starts after the English sound ends", playedAt[0] >= soundEnds - 25, true);
-eq("counts with a refused sentence", [stats.queued, stats.streamed, stats.sarvam, stats.fallbacks], [3, 2, 3, 0]);
+eq("counts with a refused sentence", [stats.queued, stats.streamed, stats.sarvam, stats.unread], [3, 2, 3, 0]);
 console.log(failed ? `${failed} FAILED` : "ALL PASS");
 process.exit(failed ? 1 : 0);

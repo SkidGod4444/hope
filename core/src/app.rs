@@ -42,13 +42,12 @@ fn min_read_time() -> Duration {
     Duration::from_millis(ms)
 }
 
-/// `setup.done`: the first-run setup (permissions, speech model) was finished.
+/// `setup.done`: the first-run setup (permissions) was finished.
 /// `setup.folders`: what macOS answered for Desktop/Documents/Downloads ("Desktop:granted,…").
 /// `setup.asked`: what macOS has answered for the mic and notifications ("mic:granted,…"): setup opens
 /// again only if it forgets one of those (electron/setup-needed.mjs).
 /// `bar.place`: where the bar opens when you ask for it ("bottom", "top", "pointer").
 /// `voice.speak`: "1" reads answers aloud (the text cloud's speaker button); unset or "0" is silent.
-/// `voice.engine`: "local" listens and reads aloud on this computer even when a Sarvam key is saved.
 /// `keys.chord`: the keys that tap/hold on macOS ("opt-cmd" ⌥⌘ by default, "ctrl-opt", "ctrl-cmd", "right-cmd").
 /// `dictation`: "off" stops Right ⌥ held alone from typing what you say (macOS; unset is on).
 /// `look.theme`: Hope's colours: unset is dark; "light", or "system" to follow the computer.
@@ -58,7 +57,7 @@ fn min_read_time() -> Duration {
 /// `updates.latest`: the newer version GitHub last named ("0.2.0"), "" when there's none.
 /// `crew`: Hope's pill at the top of the screen: "off" is off, anything else on. ("right" and "left"
 /// are from when your agents stood on the screen's edge; the app saves "right" for on.)
-pub const PREFS: [&str; 21] = [
+pub const PREFS: [&str; 20] = [
     "agent",
     "agent.anthropicModel",
     "agent.openaiModel",
@@ -68,7 +67,6 @@ pub const PREFS: [&str; 21] = [
     "setup.asked",
     "bar.place",
     "voice.speak",
-    "voice.engine",
     "keys.chord",
     crate::dictation::PREF,
     "look.theme",
@@ -520,6 +518,59 @@ impl App {
         Ok(m)
     }
 
+    /// The AI Hope runs on: the one picked in Settings (the only place to pick one), else the plan's
+    /// (hope_gate.rs follow_plan). In a build with Hope's server that's Hope's own, whatever the
+    /// account allows (asking it says what's missing); on the own-agent plan, and with no server,
+    /// the one on this Mac. The pages hear it as the pref "agent" (settings_json).
+    pub fn ai(&self) -> String {
+        self.db(|d| d.get_setting("pref.agent"))
+            .ok()
+            .flatten()
+            .filter(|a| !a.is_empty() && !crate::team::is_bot(a))
+            .unwrap_or_else(|| {
+                if self.hope_gate.on() && !crate::hope_gate::on_own_agent_plan(self) {
+                    return crate::api_agent::HOPE_ENGINE.into();
+                }
+                self.db(|d| d.get_setting(AI_HERE)).ok().flatten().unwrap_or_else(|| "claude".into())
+            })
+    }
+
+    /// The AIs found on this Mac (`agents.list`): the first one that's ready is the one used when
+    /// Hope's own isn't, until it's gone. A look that failed says nothing.
+    pub async fn agents_here(self: &Arc<Self>, list: &Value) {
+        let ready: Vec<&str> = list["agents"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|a| a["installed"] == true)
+            .filter_map(|a| a["id"].as_str())
+            .filter(|id| *id != crate::agent::ECHO && *id != crate::api_agent::HOPE_ENGINE)
+            .collect();
+        let was = self.db(|d| d.get_setting(AI_HERE)).ok().flatten().unwrap_or_else(|| "claude".into());
+        if ready.is_empty() || ready.contains(&was.as_str()) || self.db(|d| d.set_setting(AI_HERE, ready[0])).is_err() {
+            return;
+        }
+        if crate::hope_gate::on_own_agent_plan(self) {
+            self.main_to_ai().await;
+            self.out.event("prefs.updated", json!({ "prefs": self.settings_json()["prefs"] }));
+        }
+    }
+
+    /// The main agent moves to the AI Hope runs on now, once it's done working. One of the user's
+    /// bots stays that bot.
+    pub async fn main_to_ai(self: &Arc<Self>) {
+        let (Some(main), ai) = (self.main_thread(), self.ai()) else { return };
+        if crate::team::is_bot(&main.agent) || main.agent == ai {
+            return;
+        }
+        if self.busy.lock().unwrap().contains(&main.id) {
+            return self.move_engine_when_free(&main.id, &main.agent, &ai);
+        }
+        if let Err(e) = self.move_engine(&main.id, &ai).await {
+            eprintln!("hope-core: the main agent stays on its AI: {e}");
+        }
+    }
+
     /// The agent ⌥⌘ talks to: the one set (`set`: an agent the user started, not one filed under
     /// another), else the one kept, else a new one on the default engine.
     pub fn main_agent(&self, set: Option<&str>) -> anyhow::Result<Thread> {
@@ -541,8 +592,7 @@ impl App {
         if let Some(t) = kept.and_then(|id| self.db(|d| d.get_thread(&id)).ok()) {
             return Ok(self.view(t));
         }
-        let engine = self.db(|d| d.get_setting("pref.agent"))?.filter(|s| !s.is_empty()).unwrap_or_else(|| "claude".into());
-        let t = self.create_thread(&engine, "Main", None)?;
+        let t = self.create_thread(&self.ai(), "Main", None)?;
         self.db(|d| d.set_setting(MAIN_AGENT, &t.id))?;
         self.thread_changed(&t.id);
         Ok(self.view(t))
@@ -777,28 +827,40 @@ impl App {
             let v = self.db(|d| d.get_setting(&format!("pref.{k}"))).ok().flatten();
             prefs.insert(k.to_string(), v.map(Value::String).unwrap_or(Value::Null));
         }
+        // The AI in use, picked or not: the pages show it as it is, never working one out themselves.
+        prefs.insert("agent".into(), json!(self.ai()));
+        // Not a saved one: Settings › Voice offers to turn the online voice on.
+        prefs.insert("voice.asks".into(), if self.voice_asks() { json!("1") } else { Value::Null });
         json!({ "modes": modes, "prefs": prefs })
     }
 
-    /// Whether voice goes through Sarvam: a key was handed over and Settings doesn't say "local".
-    pub fn sarvam_on(&self) -> bool {
-        self.sarvam.usable() && !self.voice_local()
+    /// "This computer" was picked for voice in an older Hope, which promised that nothing said leaves
+    /// it. That voice is gone: nothing is sent to the online one, whatever keys are saved or plan is
+    /// paid, until the user agrees in Settings › Voice (`voice_agree`). Unreadable settings count as it.
+    pub fn voice_asks(&self) -> bool {
+        self.db(|d| d.get_setting(OLD_VOICE_PICK)).map_or(true, |v| v.as_deref() == Some("local"))
     }
 
-    /// Sarvam will listen: its key is in, or the app is still unlocking it (sarvam.rs), and the user
-    /// didn't pick this computer's voice.
+    /// The user's yes to the online voice.
+    pub fn voice_agree(&self) -> anyhow::Result<()> {
+        self.db(|d| d.set_setting(OLD_VOICE_PICK, ""))?;
+        self.out.event("prefs.updated", json!({ "prefs": self.settings_json()["prefs"] }));
+        Ok(())
+    }
+
+    /// Whether voice goes through Sarvam: a key was handed over, or Hope's server is there for it.
+    pub fn sarvam_on(&self) -> bool {
+        self.sarvam.usable() && !self.voice_asks()
+    }
+
+    /// Sarvam will listen: its key is in, or the app is still unlocking it (sarvam.rs).
     pub fn sarvam_may_listen(&self) -> bool {
-        (self.sarvam.usable() || (!self.sarvam.via_hope() && self.sarvam.keys_pending())) && !self.voice_local()
+        (self.sarvam.usable() || (!self.sarvam.via_hope() && self.sarvam.keys_pending())) && !self.voice_asks()
     }
 
     /// Deepgram's American voice reads English answers (deepgram.rs).
     pub fn deepgram_on(&self) -> bool {
-        self.deepgram.usable() && !self.voice_local()
-    }
-
-    /// Settings › Voice on "This computer": nothing goes to Sarvam or Deepgram.
-    fn voice_local(&self) -> bool {
-        self.db(|d| d.get_setting("pref.voice.engine")).ok().flatten().as_deref() == Some("local")
+        self.deepgram.usable() && !self.voice_asks()
     }
 
     /// The mascots kept so far (ui/src/mascot/saved.ts), by id: what the windows draw from.
@@ -1203,6 +1265,10 @@ impl App {
 
 /// The setting naming the main agent (not a pref: set through `threads.main`, which checks it).
 const MAIN_AGENT: &str = "main.agent";
+/// The AI on this Mac that Hope runs on when its own isn't the default (`agents_here`).
+const AI_HERE: &str = "ai.here";
+/// Who listened and read aloud in an older Hope ("local": this computer). Only read now (`voice_asks`).
+const OLD_VOICE_PICK: &str = "pref.voice.engine";
 
 /// A chat's own state: asking for an OK, working, or how its last turn ended if the user hasn't
 /// looked since ("done", "failed"); else idle. Stopped by the user is idle.

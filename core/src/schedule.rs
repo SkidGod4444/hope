@@ -47,7 +47,8 @@ pub fn next_after(after_ms: i64, every: &str, at: i64, weekday: i64) -> Option<i
     None
 }
 
-pub fn add(app: &Arc<App>, p: &Value) -> anyhow::Result<Schedule> {
+/// What the user asked for, checked: a schedule not saved yet.
+fn wanted(app: &App, p: &Value) -> anyhow::Result<Schedule> {
     let text = |k: &str| p.get(k).and_then(Value::as_str).map(str::trim).unwrap_or("");
     let prompt = text("prompt");
     if prompt.is_empty() {
@@ -61,7 +62,8 @@ pub fn add(app: &Arc<App>, p: &Value) -> anyhow::Result<Schedule> {
         bail!("\"every\" must be one of {}", EVERY.join(", "));
     }
     let agent = text("agent");
-    if agent.is_empty() || !agent.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    // None named: whichever AI is in Settings when it runs (App::ai).
+    if !agent.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         bail!("bad agent id");
     }
     let at = p.get("at").and_then(Value::as_i64).unwrap_or(9 * 60);
@@ -88,13 +90,27 @@ pub fn add(app: &Arc<App>, p: &Value) -> anyhow::Result<Schedule> {
     };
     let now = now_ms();
     let next_run = next_after(now, every, at, weekday).ok_or_else(|| anyhow::anyhow!("couldn't work out the next time"))?;
-    let mut s = Schedule {
+    Ok(Schedule {
         id: 0, title, prompt: prompt.into(), agent: agent.into(), cwd, every: every.into(), at, weekday,
         enabled: true, next_run, last_run: None, last_thread: None, created_at: now,
-    };
+    })
+}
+
+pub fn add(app: &Arc<App>, p: &Value) -> anyhow::Result<Schedule> {
+    let mut s = wanted(app, p)?;
     s.id = app.db(|d| d.schedule_add(&s))?;
     let _ = app.db(|d| d.ledger_add(None, "schedule", &s.title, "added", &s.prompt));
     Ok(s)
+}
+
+/// Changes what one does and when, by the same rules as a new one. It stays on or off, and keeps its
+/// past runs and who runs it.
+pub fn edit(app: &Arc<App>, id: i64, p: &Value) -> anyhow::Result<Schedule> {
+    let was = app.db(|d| d.schedule_get(id))?;
+    let s = Schedule { id, agent: was.agent, ..wanted(app, p)? };
+    app.db(|d| d.schedule_edit(&s))?;
+    let _ = app.db(|d| d.ledger_add(None, "schedule", &s.title, "changed", &s.prompt));
+    Ok(app.db(|d| d.schedule_get(id))?)
 }
 
 pub fn set(app: &Arc<App>, id: i64, enabled: bool) -> anyhow::Result<Schedule> {
@@ -114,9 +130,10 @@ pub async fn run(app: &Arc<App>, s: &Schedule) -> anyhow::Result<Value> {
         bail!("The last run is still going (it may be waiting for your OK).");
     }
     // Refused by the user's Hope account: no empty chat; the ledger says why (run_due).
-    let engine = crate::team::engine(app, &s.agent).map_err(|e| anyhow::anyhow!(e))?;
+    let agent = if s.agent.is_empty() { app.ai() } else { s.agent.clone() };
+    let engine = crate::team::engine(app, &agent).map_err(|e| anyhow::anyhow!(e))?;
     agent::gate(app, &engine, crate::asked::Origin::Schedule, None).await?;
-    let t = app.create_thread(&s.agent, &s.title, s.cwd.as_deref())?;
+    let t = app.create_thread(&agent, &s.title, s.cwd.as_deref())?;
     app.db(|d| d.scheduled_add(&t.id, s.id))?;
     app.db(|d| d.schedule_ran(s.id, &t.id))?;
     let _ = app.db(|d| d.ledger_add(Some(&t.id), "schedule", &s.title, "started", &s.prompt));

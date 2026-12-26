@@ -14,11 +14,9 @@ serde_json = "1.0.154"
 tokio = { version = "1.54.1", features = ["full"] }
 uuid = { version = "1.29.2", features = ["v4"] }
 
-# Push-to-talk: microphone capture and on-device speech-to-text (whisper.cpp).
-# Cross-builds without a C++ toolchain/ALSA: --no-default-features.
+# Push-to-talk: the microphone. Cross-builds without ALSA: --no-default-features.
 cpal = { version = "0.18", optional = true }
-whisper-rs = { version = "0.16", optional = true }
-# Sarvam voice (every build: reading aloud needs no microphone) and the speech model download.
+# Sarvam voice (every build: reading aloud needs no microphone).
 ureq = "3"
 # Sarvam's streaming text-to-speech (a WebSocket): audio starts while a sentence is still being made.
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
@@ -35,19 +33,10 @@ quick-xml = { version = "0.42", default-features = false }
 [target.'cfg(target_os = "linux")'.dependencies]
 libloading = "0.8"
 
-[target.'cfg(target_os = "macos")'.dependencies]
-whisper-rs = { version = "0.16", optional = true, features = ["metal"] }
-
 [features]
 default = ["voice"]
-voice = ["dep:cpal", "dep:whisper-rs"]
+voice = ["dep:cpal"]
 
-
-# whisper.cpp is far too slow unoptimised, even in dev builds.
-[profile.dev.package.whisper-rs-sys]
-opt-level = 3
-[profile.dev.package.whisper-rs]
-opt-level = 3
 
 # macOS 27 won't load a library whose name table isn't 8-byte aligned, and Rust 1.97 and older leave
 # it 4-byte aligned when they strip one. Release builds strip build-time code (proc macros, build

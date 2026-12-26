@@ -101,9 +101,9 @@ pub(crate) async fn handle(app: &Arc<App>, method: &str, p: &Value) -> anyhow::R
         // Every chat as an agent: its state, and what it's filed under (app.rs `views`).
         "threads.list" => json!(app.views()?),
         "threads.create" => {
-            let agent = p.get("agent").and_then(Value::as_str).unwrap_or("claude");
+            let agent = p.get("agent").and_then(Value::as_str).map_or_else(|| app.ai(), str::to_string);
             let title = p.get("title").and_then(Value::as_str).unwrap_or("New chat");
-            json!(app.create_thread(agent, title, p.get("cwd").and_then(Value::as_str))?)
+            json!(app.create_thread(&agent, title, p.get("cwd").and_then(Value::as_str))?)
         }
         "threads.get" => {
             let id = s(p, "id")?;
@@ -217,8 +217,12 @@ pub(crate) async fn handle(app: &Arc<App>, method: &str, p: &Value) -> anyhow::R
             }
             app.settings_json()
         }
+        // The user's yes to the online voice, after "This computer" in an older Hope (App::voice_asks).
+        "voice.agree" => {
+            app.voice_agree()?;
+            app.settings_json()
+        }
         "voice.status" => crate::voice::status(app),
-        "voice.prepare" => crate::voice::prepare(app),
         "voice.test" => {
             let app = app.clone();
             tokio::task::spawn_blocking(move || crate::voice::test(&app)).await??
@@ -320,7 +324,7 @@ pub(crate) async fn handle(app: &Arc<App>, method: &str, p: &Value) -> anyhow::R
         "hope.tokenResult" => app.hope_voice.answer(p)?,
         "hope.accessResult" => {
             let r = app.hope_gate.answer(p);
-            crate::hope_gate::select_at_first(app, p).await;
+            crate::hope_gate::follow_plan(app, p).await;
             r?
         }
         "voice.streamOpen" => {
@@ -358,7 +362,11 @@ pub(crate) async fn handle(app: &Arc<App>, method: &str, p: &Value) -> anyhow::R
             })
             .await??
         }
-        "agents.list" => agent::list_agents().await,
+        "agents.list" => {
+            let list = agent::list_agents().await;
+            app.agents_here(&list).await;
+            list
+        }
         // The app says which API keys are saved (never the keys: they stay in the app).
         "apiAgents.status" => crate::api_agent::set_status(p),
         // The user's bots (team.rs): picked like agents, each with a role and the engine it runs on.
@@ -398,6 +406,10 @@ pub(crate) async fn handle(app: &Arc<App>, method: &str, p: &Value) -> anyhow::R
             let on = p.get("enabled").and_then(Value::as_bool).ok_or_else(|| anyhow::anyhow!("missing \"enabled\""))?;
             json!(crate::schedule::set(app, id, on)?)
         }
+        "schedules.edit" => {
+            let id = p.get("id").and_then(Value::as_i64).ok_or_else(|| anyhow::anyhow!("missing \"id\""))?;
+            json!(crate::schedule::edit(app, id, p)?)
+        }
         "schedules.delete" => {
             let id = p.get("id").and_then(Value::as_i64).ok_or_else(|| anyhow::anyhow!("missing \"id\""))?;
             app.db(|d| d.schedule_delete(id))?;
@@ -418,6 +430,11 @@ pub(crate) async fn handle(app: &Arc<App>, method: &str, p: &Value) -> anyhow::R
             let id = p.get("id").and_then(Value::as_i64).ok_or_else(|| anyhow::anyhow!("missing \"id\""))?;
             let on = p.get("enabled").and_then(Value::as_bool).ok_or_else(|| anyhow::anyhow!("missing \"enabled\""))?;
             app.db(|d| d.fix_set(id, on))?;
+            json!({ "ok": true })
+        }
+        "fixes.edit" => {
+            let id = p.get("id").and_then(Value::as_i64).ok_or_else(|| anyhow::anyhow!("missing \"id\""))?;
+            crate::fixes::edit(app, id, s(p, "fix")?)?;
             json!({ "ok": true })
         }
         "fixes.delete" => {

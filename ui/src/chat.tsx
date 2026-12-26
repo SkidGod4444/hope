@@ -1,12 +1,13 @@
 import { composerButton } from "./composer";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, ChevronDown, FolderOpen, FolderPlus, Monitor, RotateCcw, Square, Star, Trash2, Undo2 } from "lucide-react";
-import { agentName, call, errorText, isOwnAgent, loadAgents, openThread, send, startChat, startFresh, toast, useStore, type Message, type Thread } from "./store";
+import { ArrowUp, ChevronDown, FolderOpen, FolderPlus, RotateCcw, Square, Star, Trash2, Undo2 } from "lucide-react";
+import { agentName, call, errorText, isOwnAgent, loadAgents, openThread, send, set, startChat, startFresh, toast, useStore, type Message, type Thread } from "./store";
 import { when } from "./format";
-import { AgentAvatar, ApprovalCard, MascotAvatar, AssistantBubble, Confirm, Mascot, TeachFix, ThinkingBubble, UserBubble, failureOf } from "./parts";
+import { ApprovalCard, MascotAvatar, AssistantBubble, Confirm, Mascot, TeachFix, ThinkingBubble, UserBubble, failureOf } from "./parts";
 import { useStickToBottom } from "./stick";
 import { furOf, jobOf, JOBS, otherJob, type Job } from "./jobs";
 import { isSendKey } from "./ui";
+import { HOPE_AI, currentAi } from "./ai";
 
 function shortPath(p: string) {
   const m = p.match(/(?:^|[\\/])workspaces[\\/][0-9a-f]{32}$/);
@@ -274,7 +275,7 @@ export function ThreadView() {
             {isOwnAgent(thread) && !thread.main && <JobMenu id={id} job={jobOf(thread)} moved={!!thread.jobMoved} />}
             <span className="truncate">
               <Filed t={thread} />
-              {agentName(thread.agent)} · {shortPath(thread.cwd)}
+              {agentName(thread.agent)} · <span title={`Works in ${thread.cwd}`}>{shortPath(thread.cwd)}</span>
             </span>
           </div>
         </div>
@@ -282,9 +283,6 @@ export function ThreadView() {
           <UndoChanges id={id} busy={busy} />
           {isOwnAgent(thread) && !thread.main && <MakeMain id={id} />}
           {isOwnAgent(thread) && <FreshButton id={id} busy={busy} />}
-          <span title={`Works in ${thread.cwd}`} className="grid size-8 place-items-center rounded-lg text-muted">
-            <Monitor size={18} />
-          </span>
           <DeleteChat id={id} title={thread.title} main={thread.main} />
         </div>
       </header>
@@ -414,16 +412,24 @@ const SUGGESTIONS = [
 export function NewChat() {
   const agents = useStore((s) => s.agents);
   const problem = useStore((s) => s.agentsProblem);
-  const [agent, setAgent] = useState<string | null>(null);
+  const pref = useStore((s) => s.prefs.agent);
   const [folder, setFolder] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [starting, setStarting] = useState(false);
   const ref = useAutosize(text);
-  const ready = (agents ?? []).filter((a) => a.installed);
-  const picked = agent ?? ready.find((a) => a.id !== "echo")?.id ?? ready[0]?.id ?? null;
+  // The AI from Settings › AI, the only place to pick one. Hope's own, ready: nothing to say about it.
+  const picked = currentAi(agents, pref);
+  const row = agents?.find((a) => a.id === picked);
+  const quiet = picked === HOPE_AI && !!row?.installed;
+  const why = row?.note ?? row?.problem ?? (row ? "" : problem) ?? "";
+  const toSettings = (label: string) => (
+    <button type="button" className="font-medium text-ink underline underline-offset-2" onClick={() => set({ view: "settings" })}>
+      {label}
+    </button>
+  );
 
   const start = async () => {
-    if (!picked || starting) return;
+    if (!picked || starting || !text.trim()) return;
     setStarting(true);
     try {
       await startChat(picked, folder, text);
@@ -433,6 +439,7 @@ export function NewChat() {
       setStarting(false);
     }
   };
+  const works = (on: boolean) => `flex h-9 max-w-full items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium ${on ? "border-ink text-ink ring-1 ring-ink" : "border-line text-ink/75 hover:border-muted/50 hover:text-ink"}`;
 
   return (
     <>
@@ -441,66 +448,13 @@ export function NewChat() {
         <div className="mx-auto max-w-[680px] px-6 pt-4 pb-12">
           <Mascot size={52} />
           <h1 className="mt-5 font-pixel text-[34px] leading-[1.1]">New agent</h1>
-          <p className="mt-1.5 text-[15px] text-muted">Choose an engine and where it works. Approval rules are in Permissions.</p>
+          <p className="mt-1.5 text-[15px] text-muted">Tell it what to do and where it works. Approval rules are in Permissions.</p>
 
-          <h2 className="mt-8 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Engine</h2>
-          {!agents ? (
-            <p data-loading className="text-[14px] text-muted">Looking for engines…</p>
-          ) : (
-            // As many columns as fit this window (the screen's width gave 3 cut-off names at 760).
-            <div role="group" aria-label="Engine" className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-2">
-              {agents.map((a) => (
-                <button
-                  key={a.id}
-                  disabled={!a.installed}
-                  onClick={() => setAgent(a.id)}
-                  aria-pressed={picked === a.id}
-                  title={a.problem}
-                  className={`flex items-center gap-2.5 rounded-2xl border bg-white px-3 py-2.5 text-left transition ${
-                    picked === a.id ? "border-ink ring-1 ring-ink" : "border-line hover:border-muted/50"
-                  } disabled:opacity-45`}
-                >
-                  <AgentAvatar id={a.id} size={30} />
-                  <span className="min-w-0">
-                    <span className="block truncate text-[14px] font-semibold">{a.name.replace(/\s*\(test, no AI\)/, "")}</span>
-                    <span className="block truncate text-[12px] text-muted">{a.id === "echo" ? "Test, no AI" : a.installed ? "Ready" : (a.note ?? "Not installed")}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-          {problem && (
-            <p className="mt-2 text-[12.5px] text-ink">
-              {/[.!?]$/.test(problem.trim()) ? problem.trim() : `${problem.trim()}.`}{" "}
-              <button className="underline" onClick={loadAgents}>
-                Check again
-              </button>
-            </p>
-          )}
-
-          <h2 className="mt-7 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Works in</h2>
-          <div role="group" aria-label="Works in" className="flex flex-wrap gap-2">
-            <button onClick={() => setFolder(null)} aria-pressed={!folder} className={`flex h-10 items-center gap-2 rounded-full border px-4 text-[14px] font-medium ${!folder ? "border-ink ring-1 ring-ink" : "border-line hover:border-muted/50"}`}>
-              <FolderPlus size={16} /> Its own folder
-            </button>
-            <button
-              onClick={async () => {
-                const f = await window.hope.pickFolder();
-                if (f) setFolder(f);
-              }}
-              aria-pressed={!!folder}
-              title={folder ?? undefined}
-              className={`flex h-10 max-w-full items-center gap-2 rounded-full border px-4 text-[14px] font-medium ${folder ? "border-ink ring-1 ring-ink" : "border-line hover:border-muted/50"}`}
-            >
-              <FolderOpen size={16} className="shrink-0" />
-              <span className="truncate">{folder ? shortPath(folder) : "Choose a folder…"}</span>
-            </button>
-          </div>
-
-          <div className="mt-7 rounded-[24px] border border-line bg-white p-2 shadow-[0_1px_4px_rgba(0,0,0,.05)] focus-within:border-muted/50">
+          <div className="mt-6 rounded-[24px] border border-line bg-white p-2 shadow-[0_1px_4px_rgba(0,0,0,.05)] focus-within:border-muted/50">
             <textarea
               ref={ref}
-              rows={2}
+              rows={3}
+              autoFocus
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
@@ -513,12 +467,60 @@ export function NewChat() {
               placeholder="Tell it what to do…"
               className="block max-h-[200px] w-full resize-none bg-transparent px-3 py-2 text-[15px] leading-[1.45] outline-none select-text"
             />
-            <div className="flex justify-end px-1 pb-0.5">
-              <button onClick={start} disabled={!picked || starting} className="h-10 rounded-full bg-ink px-5 text-[14.5px] font-semibold text-white hover:bg-black disabled:bg-muted/40">
+            <div className="flex flex-wrap items-center gap-2 px-1 pb-0.5">
+              <div role="group" aria-label="Works in" className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                <span className="pl-2 text-[12.5px] text-muted">Works in</span>
+                <button type="button" onClick={() => setFolder(null)} aria-pressed={!folder} className={works(!folder)}>
+                  <FolderPlus size={15} className="shrink-0" /> Its own folder
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const f = await window.hope.pickFolder();
+                    if (f) setFolder(f);
+                  }}
+                  aria-pressed={!!folder}
+                  title={folder ?? undefined}
+                  className={works(!!folder)}
+                >
+                  <FolderOpen size={15} className="shrink-0" />
+                  <span className="truncate">{folder ? shortPath(folder) : "Choose a folder…"}</span>
+                </button>
+              </div>
+              <button onClick={start} disabled={!picked || starting || !text.trim()} className="ml-auto h-10 shrink-0 rounded-full bg-ink px-5 text-[14.5px] font-semibold text-white hover:bg-black disabled:bg-muted/40">
                 {starting ? "Starting…" : "Start agent"}
               </button>
             </div>
           </div>
+
+          {/* Which AI, only when it isn't Hope's own, ready: Settings is where it's picked. */}
+          {!agents ? (
+            <p data-loading data-runs-on className="mt-3 px-3 text-[13px] text-muted">Getting ready…</p>
+          ) : !picked ? (
+            <p data-runs-on className="mt-3 px-3 text-[13px] text-ink">
+              No AI is set up yet. {toSettings("Set one up in Settings")}
+              {problem && (
+                <>
+                  {" "}
+                  <button type="button" className="underline underline-offset-2" onClick={loadAgents}>
+                    Check again
+                  </button>
+                </>
+              )}
+            </p>
+          ) : quiet ? null : !row?.installed ? (
+            // Not ready, or picked and no longer on this computer: why, when that's known.
+            <p data-runs-on className="mt-3 px-3 text-[13px] text-ink">
+              {agentName(picked)} isn't ready{why ? `: ${why.trim().replace(/[.!?]$/, "")}` : ""}. {toSettings("Open Settings")}{" "}
+              <button type="button" className="underline underline-offset-2" onClick={loadAgents}>
+                Check again
+              </button>
+            </p>
+          ) : (
+            <p data-runs-on className="mt-3 px-3 text-[13px] text-muted">
+              Runs on {agentName(picked)}. {toSettings("Change it in Settings")}
+            </p>
+          )}
 
           <h2 className="mt-8 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Try</h2>
           <div className="grid gap-2 sm:grid-cols-2">

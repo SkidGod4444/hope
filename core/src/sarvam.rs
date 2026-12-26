@@ -1,6 +1,7 @@
 #![cfg_attr(not(feature = "voice"), allow(dead_code))]
 //! Sarvam AI voice (the user's own key): what you say becomes text with `saaras:v4`, and answers are
-//! read aloud with `bulbul:v4-flash`. Used only while a key is saved and Settings › Voice says Sarvam.
+//! read aloud with `bulbul:v4-flash`. Used only while a key is saved, and never for someone who had picked this
+//! computer's voice in an older Hope until they agree (App::voice_asks).
 //!
 //! What leaves this computer: the recording of what you said after you let go (only when it has
 //! speech in it; silence and a blocked mic never go), and the words of an answer to be read aloud.

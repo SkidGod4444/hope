@@ -1,15 +1,10 @@
 //! Push-to-talk. While you hold the chord (or the bar's mic button) the default microphone is
-//! recorded into memory; on release the audio is turned into text. With a Sarvam key saved (and
-//! Settings › Voice on Sarvam) it goes to Sarvam AI (sarvam.rs); otherwise, or if Sarvam doesn't
-//! answer, it's turned into text on this computer with whisper.cpp (English; the model is downloaded
-//! once). Audio is never saved, and silence or a blocked mic is never sent anywhere.
+//! recorded into memory; on release the audio goes to Sarvam AI (sarvam.rs), through Hope's server
+//! or with your own key, and comes back as text. Nothing on this computer listens instead. Audio is
+//! never saved, and silence or a blocked mic is never sent anywhere.
 
 use std::time::Duration;
 
-pub const MODEL_FILE: &str = "ggml-small.en-q5_1.bin";
-pub const MODEL_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin";
-pub const MODEL_SHA256: &str = "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30";
-pub const MODEL_BYTES: u64 = 190_098_681;
 /// A recording stops by itself after this (in case a key release is missed).
 pub const MAX_RECORDING: Duration = Duration::from_secs(60);
 pub const RATE: u32 = 16_000;
@@ -78,7 +73,7 @@ pub enum Heard {
     TooShort,
 }
 
-/// Whisper invents words for silence ("Thank you."), so only audio with enough loud-enough
+/// Speech models invent words for silence ("Thank you."), so only audio with enough loud-enough
 /// 30 ms frames goes to it. Expects 16 kHz mono.
 pub fn check_speech(s: &[f32]) -> Heard {
     if s.len() < (RATE as usize) * 4 / 10 {
@@ -97,7 +92,7 @@ pub fn check_speech(s: &[f32]) -> Heard {
     if loud * frame >= (RATE as usize) * 25 / 100 { Heard::Speech } else { Heard::Silence }
 }
 
-/// Tidies whisper output: drops "[BLANK_AUDIO]", "(music)" and the like, joins whitespace.
+/// Tidies what was heard: drops "[BLANK_AUDIO]", "(music)" and the like, joins whitespace.
 pub fn clean(text: &str) -> String {
     let mut out = String::new();
     let mut depth = 0i32;
@@ -150,19 +145,12 @@ mod engine {
     use anyhow::{anyhow, bail};
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use serde_json::json;
-    use sha2::{Digest, Sha256};
-    use std::io::{Read, Write};
-    use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+    use std::sync::atomic::Ordering;
     use std::sync::{Arc, Mutex, mpsc};
-    use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
     #[derive(Default)]
     pub struct Voice {
         rec: Mutex<Option<Recording>>,
-        model: Mutex<Option<Arc<WhisperContext>>>,
-        downloading: AtomicBool,
-        progress: AtomicU8,
     }
 
     struct Recording {
@@ -176,22 +164,17 @@ mod engine {
 
     static RECORDINGS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
-    pub(super) fn model_path(app: &App) -> PathBuf {
-        app.data_dir.join("models").join(MODEL_FILE)
+    pub fn status(app: &App) -> serde_json::Value {
+        json!({ "available": true, "ready": app.sarvam_may_listen(), "recording": app.voice.rec.lock().unwrap().is_some() })
     }
 
-    pub fn status(app: &App) -> serde_json::Value {
-        let v = &app.voice;
-        let sarvam = app.sarvam_on();
-        json!({
-            "available": true,
-            "ready": model_path(app).exists(),
-            "downloading": v.downloading.load(Ordering::SeqCst),
-            "progress": v.progress.load(Ordering::SeqCst),
-            "recording": v.rec.lock().unwrap().is_some(),
-            "engine": if sarvam { "sarvam" } else { "local" },
-            "language": if sarvam { "Indian languages and English" } else { "English" },
-        })
+    /// Why nothing can listen: the online voice wasn't agreed to, no Sarvam key, or Hope's server isn't
+    /// there for it yet.
+    fn cant_listen(app: &App) -> &'static str {
+        if app.voice_asks() {
+            return "This computer's own voice is gone from Hope. Settings › Voice turns on the online one.";
+        }
+        if app.sarvam.via_hope() { "Voice isn't ready yet. Try again in a moment." } else { "Talking to Hope needs a Sarvam key. Add one in Settings › Voice." }
     }
 
     fn state(app: &App, state: &str, extra: serde_json::Value) {
@@ -200,14 +183,6 @@ mod engine {
             o.extend(e.clone());
         }
         app.out.event("voice.state", v);
-    }
-
-    /// Starts getting the speech model if it isn't here yet (setup does this up front).
-    pub fn prepare(app: &Arc<App>) -> serde_json::Value {
-        if !model_path(app).exists() {
-            download(app.clone());
-        }
-        status(app)
     }
 
     /// Setup's check: opens the mic for about a second and reports whether any sound reached us.
@@ -232,23 +207,11 @@ mod engine {
         Ok(json!({ "heard": peak > 0.0, "peak": peak, "samples": samples.len() }))
     }
 
-    /// This computer's model is what will listen: no Sarvam key, and none on its way (the app hands
-    /// the keys over while the mic already records, sarvam.rs).
-    pub(super) fn listens_here(app: &App) -> bool {
-        !app.sarvam_may_listen()
-    }
-
-    fn getting_ready(app: &App) -> String {
-        format!("Getting voice ready: downloading the English speech model (190 MB, one time). {}% so far.", app.voice.progress.load(Ordering::SeqCst))
-    }
-
-    /// Starts recording. Without Sarvam, if the speech model isn't on this computer yet, starts
-    /// getting it instead. A Sarvam key still being unlocked counts as Sarvam: the first hold after
-    /// launch records (with the model missing it used to start the download and fail, 2026-11-21).
+    /// Starts recording. A Sarvam key still being unlocked counts (the app hands the keys over while
+    /// the mic already records, sarvam.rs): the first hold after launch records.
     pub fn start(app: &Arc<App>, source: &str) -> anyhow::Result<u64> {
-        if listens_here(app) && !model_path(app).exists() {
-            download(app.clone());
-            bail!("{}", getting_ready(app));
+        if !app.sarvam_may_listen() {
+            bail!(cant_listen(app));
         }
         let mut rec = app.voice.rec.lock().unwrap();
         if let Some(r) = rec.as_mut() {
@@ -282,13 +245,6 @@ mod engine {
         *rec = Some(Recording { stop: stop_tx, done: done_rx, source: source.to_string(), n });
         drop(rec);
         state(app, "listening", json!({ "source": source }));
-        // Load the model while you talk, so the text is ready sooner (not when Sarvam will listen).
-        if listens_here(app) {
-            let app3 = app.clone();
-            tokio::task::spawn_blocking(move || {
-                let _ = model(&app3);
-            });
-        }
         Ok(n)
     }
 
@@ -467,11 +423,6 @@ mod engine {
                     if waited.as_millis() >= 300 {
                         eprintln!("hope-core: voice: waited {:.1} s for the voice keys", waited.as_secs_f32());
                     }
-                    // The key didn't come (the keychain said no), and this computer has no model yet.
-                    if !app.sarvam_on() && !model_path(&app).exists() {
-                        download(app.clone());
-                        return Err(getting_ready(&app));
-                    }
                     transcribe(&app, &samples, rate, crate::dictation::words_for(&rec.source)).map_err(|e| e.to_string())
                 });
             match result {
@@ -504,11 +455,10 @@ mod engine {
         }
     }
 
-    /// Returns the text, or "" and a note saying why there's none. `words`: as said, or English (dictation;
-    /// this computer's model is English-only, so its text is English either way).
+    /// Returns the text, or "" and a note saying why there's none. `words`: as said, or English (dictation).
     pub fn transcribe(app: &App, samples: &[f32], rate: u32, words: crate::sarvam::Words) -> anyhow::Result<(String, Option<&'static str>)> {
-        // Voice comes with Hope's AI in a build with Hope's server, this computer's model too
-        // (hope_gate.rs): the start just asked, so its answer is what counts here.
+        // Voice comes with Hope's AI in a build with Hope's server (hope_gate.rs): the start just
+        // asked, so its answer is what counts here.
         if let Err(r) = app.hope_gate.allows_now(crate::hope_gate::Need::Voice) {
             app.hope_gate.tell(r, "user", None);
             return Ok((String::new(), Some(r.sentence())));
@@ -523,40 +473,20 @@ mod engine {
             Heard::TooShort => return Ok((String::new(), Some("Hold the keys while you talk."))),
         }
         // Only speech gets here: silence and a blocked mic were turned back above, before any upload.
-        if app.sarvam_on() {
-            let t0 = std::time::Instant::now();
-            match app.sarvam.transcribe(&audio, words) {
-                Ok((text, lang)) => {
-                    // Numbers only, never words.
-                    eprintln!("hope-core: sarvam: {:.1} s of {lang} speech in {:.1} s", audio.len() as f32 / RATE as f32, t0.elapsed().as_secs_f32());
-                    crate::speak_stream::hint(app);
-                    let text = clean(&text);
-                    let note = if text.is_empty() { Some("Didn't catch that.") } else { None };
-                    return Ok((text, note));
-                }
-                // Refused by Hope's server (no credits, no plan, signed out): this computer's model
-                // doesn't listen instead; voice comes with Hope's AI. The server's words say why.
-                Err(e) if crate::hope_voice::is_refusal(&e) => return Ok((String::new(), Some(refusal_note(&e)))),
-                Err(e) if model_path(app).exists() => eprintln!("hope-core: sarvam: {e}; this computer's model listened instead"),
-                Err(e) => bail!("{e}"),
-            }
+        // (No key: the keychain said no while you talked.)
+        if !app.sarvam_on() {
+            bail!(cant_listen(app));
         }
-        let ctx = model(app)?;
-        let mut st = ctx.create_state().map_err(|e| anyhow!("speech model: {e}"))?;
-        let mut p = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-        p.set_language(Some("en"));
-        p.set_n_threads(std::thread::available_parallelism().map(|n| n.get().min(6) as i32).unwrap_or(4));
-        p.set_no_context(true);
-        p.set_no_timestamps(true);
-        p.set_suppress_blank(true);
-        p.set_suppress_nst(true);
-        p.set_temperature(0.0);
-        p.set_print_special(false);
-        p.set_print_progress(false);
-        p.set_print_realtime(false);
-        p.set_print_timestamps(false);
-        st.full(p, &audio).map_err(|e| anyhow!("speech recognition failed: {e}"))?;
-        let text: String = st.as_iter().filter_map(|seg| seg.to_str_lossy().ok().map(|c| c.into_owned())).collect::<Vec<_>>().join(" ");
+        let t0 = std::time::Instant::now();
+        let (text, lang) = match app.sarvam.transcribe(&audio, words) {
+            Ok(heard) => heard,
+            // Refused by Hope's server (no credits, no plan, signed out): its own words say why.
+            Err(e) if crate::hope_voice::is_refusal(&e) => return Ok((String::new(), Some(refusal_note(&e)))),
+            Err(e) => return Err(e),
+        };
+        // Numbers only, never words.
+        eprintln!("hope-core: sarvam: {:.1} s of {lang} speech in {:.1} s", audio.len() as f32 / RATE as f32, t0.elapsed().as_secs_f32());
+        crate::speak_stream::hint(app);
         let text = clean(&text);
         let note = if text.is_empty() { Some("Didn't catch that.") } else { None };
         Ok((text, note))
@@ -578,87 +508,6 @@ mod engine {
         s
     }
 
-    /// `hope-core --transcribe <file.wav>`: the same path as push-to-talk, from a file (tests).
-    pub fn cli(app: &Arc<App>, file: &str) -> anyhow::Result<()> {
-        let path = model_path(app);
-        if !path.exists() {
-            fetch(app, &path)?;
-        }
-        let (samples, rate) = read_wav(&std::fs::read(file)?)?;
-        let t0 = std::time::Instant::now();
-        let (text, note) = transcribe(app, &samples, rate, crate::sarvam::Words::AsSaid)?;
-        println!("{}", json!({ "transcript": text, "note": note, "rate": rate, "secs": t0.elapsed().as_secs_f32() }));
-        Ok(())
-    }
-
-    fn model(app: &App) -> anyhow::Result<Arc<WhisperContext>> {
-        let mut slot = app.voice.model.lock().unwrap();
-        if let Some(m) = slot.as_ref() {
-            return Ok(m.clone());
-        }
-        let path = model_path(app);
-        if !path.exists() {
-            bail!("the speech model isn't downloaded yet");
-        }
-        whisper_rs::install_logging_hooks();
-        let ctx = WhisperContext::new_with_params(&path, WhisperContextParameters::default()).map_err(|e| anyhow!("couldn't load the speech model: {e}"))?;
-        let ctx = Arc::new(ctx);
-        *slot = Some(ctx.clone());
-        Ok(ctx)
-    }
-
-    /// Downloads the model once (in the background), checking its size and SHA-256.
-    pub fn download(app: Arc<App>) {
-        if app.voice.downloading.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        tokio::task::spawn_blocking(move || {
-            let path = model_path(&app);
-            let r = fetch(&app, &path);
-            app.voice.downloading.store(false, Ordering::SeqCst);
-            match r {
-                Ok(()) => state(&app, "ready", json!({ "message": format!("Voice is ready. Hold {} (or the mic button) and talk.", crate::keys::chosen().1) })),
-                Err(e) => state(&app, "error", json!({ "message": format!("Couldn't get the speech model: {e}") })),
-            }
-        });
-    }
-
-    fn fetch(app: &App, path: &Path) -> anyhow::Result<()> {
-        let dir = path.parent().ok_or_else(|| anyhow!("bad model path"))?;
-        std::fs::create_dir_all(dir)?;
-        let part = dir.join(format!("{MODEL_FILE}.part"));
-        let mut resp = ureq::get(MODEL_URL).call()?;
-        let mut reader = resp.body_mut().with_config().limit(MODEL_BYTES + 1).reader();
-        let mut file = std::fs::File::create(&part)?;
-        let mut hash = Sha256::new();
-        let mut got: u64 = 0;
-        let mut buf = vec![0u8; 1 << 16];
-        let mut last_pct = u8::MAX;
-        loop {
-            let n = reader.read(&mut buf)?;
-            if n == 0 {
-                break;
-            }
-            hash.update(&buf[..n]);
-            file.write_all(&buf[..n])?;
-            got += n as u64;
-            let pct = ((got * 100) / MODEL_BYTES).min(100) as u8;
-            if pct != last_pct {
-                last_pct = pct;
-                app.voice.progress.store(pct, Ordering::SeqCst);
-                state(app, "downloading", json!({ "progress": pct }));
-            }
-        }
-        file.sync_all()?;
-        drop(file);
-        let digest = format!("{:x}", hash.finalize());
-        if got != MODEL_BYTES || digest != MODEL_SHA256 {
-            let _ = std::fs::remove_file(&part);
-            bail!("the download didn't match (got {got} bytes, sha256 {digest})");
-        }
-        std::fs::rename(&part, path)?;
-        Ok(())
-    }
 }
 
 #[cfg(not(feature = "voice"))]
@@ -669,16 +518,13 @@ mod engine_off {
     pub struct Voice;
     /// No microphone in this build, but answers can still be read aloud by Sarvam.
     pub fn status(app: &App) -> serde_json::Value {
-        serde_json::json!({ "available": false, "engine": if app.sarvam_on() { "sarvam" } else { "local" } })
+        serde_json::json!({ "available": false, "ready": app.sarvam_on() })
     }
     pub fn transcribe(_: &App, _: &[f32], _: u32, _: crate::sarvam::Words) -> anyhow::Result<(String, Option<&'static str>)> {
         anyhow::bail!("this build of Hope has no voice")
     }
     pub fn start(_: &Arc<App>, _: &str) -> anyhow::Result<u64> {
         anyhow::bail!("this build of Hope has no voice")
-    }
-    pub fn prepare(app: &Arc<App>) -> serde_json::Value {
-        status(app)
     }
     pub fn test(_: &Arc<App>) -> anyhow::Result<serde_json::Value> {
         anyhow::bail!("this build of Hope has no voice")
@@ -701,26 +547,109 @@ mod tests {
     }
 
     #[cfg(feature = "voice")]
-    #[tokio::test]
-    async fn a_key_on_its_way_counts_as_sarvam() {
-        use crate::app::App;
-        use super::engine::{listens_here, model_path};
-        let dir = std::env::temp_dir().join(format!("hope-listens-{}", crate::app::new_id()));
+    fn an_app(name: &str) -> (std::sync::Arc<crate::app::App>, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("hope-{name}-{}", crate::app::new_id()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = crate::store::Store::open(&dir.join("t.db")).unwrap();
-        let app = App::new(crate::protocol::Out::start(), store, dir.clone());
-        assert!(!model_path(&app).exists(), "no model on this computer");
-        assert!(listens_here(&app), "no key and none coming: this computer's model listens (so it's fetched first)");
-        app.sarvam.keys_coming(true);
-        assert!(!listens_here(&app), "a key being unlocked: record now, no download, no model loaded");
-        app.sarvam.keys_coming(false);
-        assert!(listens_here(&app), "the keychain said no: back to this computer's model");
-        app.sarvam.set_key(Some("sk_test_key".into())).unwrap();
-        assert!(!listens_here(&app), "a key in: Sarvam listens");
-        app.set_pref("voice.engine", "local").unwrap();
-        app.sarvam.keys_coming(true);
-        assert!(listens_here(&app), "this computer's voice picked: its model listens, key or not");
+        (std::sync::Arc::new(crate::app::App::new(crate::protocol::Out::start(), store, dir.clone())), dir)
+    }
+
+    #[cfg(feature = "voice")]
+    #[tokio::test]
+    async fn without_a_key_talking_says_so_and_nothing_is_downloaded() {
+        let (app, dir) = an_app("no-key");
+        let e = start(&app, "button").unwrap_err().to_string();
+        assert_eq!(e, "Talking to Hope needs a Sarvam key. Add one in Settings › Voice.");
+        // The same for a recording whose key never came (the keychain said no).
+        let speech: Vec<f32> = tone(RATE, 0.5, 220.0, 0.002).into_iter().chain(tone(RATE, 1.0, 220.0, 0.3)).collect();
+        let a = app.clone();
+        let heard = tokio::task::spawn_blocking(move || transcribe(&a, &speech, RATE, crate::sarvam::Words::AsSaid)).await.unwrap();
+        assert_eq!(heard.unwrap_err().to_string(), e);
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert!(!dir.join("models").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(feature = "voice")]
+    #[tokio::test]
+    async fn a_key_on_its_way_counts() {
+        let (app, dir) = an_app("listens");
+        assert!(!app.sarvam_may_listen());
+        app.sarvam.keys_coming(true);
+        assert!(app.sarvam_may_listen(), "a key being unlocked: record now");
+        app.sarvam.keys_coming(false);
+        assert!(!app.sarvam_may_listen(), "the keychain said no");
+        app.sarvam.set_key(Some("sk_test_key".into())).unwrap();
+        assert!(app.sarvam_may_listen() && app.sarvam_on());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// "This computer" picked in an older Hope promised that nothing said leaves it. That voice is
+    /// gone, so there's none until the user agrees to the online one: saved keys change nothing.
+    #[cfg(feature = "voice")]
+    #[tokio::test]
+    async fn an_old_pick_of_this_computers_voice_sends_nothing_until_the_user_agrees() {
+        use crate::protocol::handle;
+        let (app, dir) = an_app("local-pick");
+        app.db(|d| d.set_setting("pref.voice.engine", "local")).unwrap();
+        app.sarvam.set_key(Some("sk_test_key".into())).unwrap();
+        app.deepgram.set_key(Some("dg_test_key_0123456789".into())).unwrap();
+        app.sarvam.keys_coming(true);
+        let asks = |v: &serde_json::Value| v["prefs"]["voice.asks"].clone();
+        assert_eq!(asks(&app.settings_json()), "1", "Settings offers to turn it on");
+        assert!(!app.sarvam_on() && !app.sarvam_may_listen() && !app.deepgram_on());
+
+        // Talking, the mic button and dictation; then a recording that got that far.
+        let off = "This computer's own voice is gone from Hope. Settings › Voice turns on the online one.";
+        for source in ["chord", "button", "dictation"] {
+            assert_eq!(start(&app, source).unwrap_err().to_string(), off, "{source}");
+        }
+        let speech: Vec<f32> = tone(RATE, 0.5, 220.0, 0.002).into_iter().chain(tone(RATE, 1.0, 220.0, 0.3)).collect();
+        let a = app.clone();
+        let heard = tokio::task::spawn_blocking(move || transcribe(&a, &speech, RATE, crate::sarvam::Words::AsSaid)).await.unwrap();
+        assert_eq!(heard.unwrap_err().to_string(), off, "turned back before any upload");
+        // Reading aloud: whole sentences and streamed.
+        for (method, p) in [("voice.say", serde_json::json!({ "text": "Hi" })), ("voice.streamOpen", serde_json::json!({})), ("voice.streamSay", serde_json::json!({ "stream": "x", "text": "Hi" }))] {
+            assert!(handle(&app, method, &p).await.unwrap_err().to_string().contains("off"), "{method}");
+        }
+        // Saving a key again isn't a yes to sending speech, and the old choice can't be made again.
+        app.sarvam.set_key(Some("sk_other_key".into())).unwrap();
+        assert!(!app.sarvam_on());
+        assert!(app.set_pref("voice.engine", "sarvam").is_err());
+
+        // The user's yes, in Settings: on from then on.
+        assert!(asks(&handle(&app, "voice.agree", &serde_json::json!({})).await.unwrap()).is_null());
+        assert!(app.sarvam_on() && app.sarvam_may_listen() && app.deepgram_on());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Settings that can't be read may hold that pick: nothing is sent.
+    #[cfg(feature = "voice")]
+    #[tokio::test]
+    async fn voice_is_off_while_the_settings_cant_be_read() {
+        let (app, dir) = an_app("unreadable");
+        app.sarvam.set_key(Some("sk_test_key".into())).unwrap();
+        assert!(app.sarvam_on());
+        rusqlite::Connection::open(dir.join("t.db")).unwrap().execute_batch("drop table settings").unwrap();
+        assert!(app.db(|d| d.get_setting("x")).is_err());
+        assert!(!app.sarvam_on() && !app.sarvam_may_listen() && !app.deepgram_on());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Everyone else hears no question: nothing picked, or the online voice picked.
+    #[cfg(feature = "voice")]
+    #[tokio::test]
+    async fn without_that_old_pick_voice_works_as_before() {
+        for old in [None, Some("sarvam")] {
+            let (app, dir) = an_app("no-local-pick");
+            if let Some(v) = old {
+                app.db(|d| d.set_setting("pref.voice.engine", v)).unwrap();
+            }
+            app.sarvam.set_key(Some("sk_test_key".into())).unwrap();
+            assert!(app.sarvam_on() && app.sarvam_may_listen(), "{old:?}");
+            assert!(app.settings_json()["prefs"]["voice.asks"].is_null(), "{old:?}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]

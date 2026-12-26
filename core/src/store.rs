@@ -554,6 +554,11 @@ impl Store {
         Ok(())
     }
 
+    /// False when there's no such fix.
+    pub fn fix_edit(&self, id: i64, fix: &str) -> rusqlite::Result<bool> {
+        Ok(self.conn.execute("UPDATE fixes SET fix = ?2 WHERE id = ?1", params![id, fix])? == 1)
+    }
+
     pub fn fix_delete(&self, id: i64) -> rusqlite::Result<()> {
         self.conn.execute("DELETE FROM fixes WHERE id = ?1", [id])?;
         Ok(())
@@ -598,8 +603,23 @@ impl Store {
         self.schedules(None)?.into_iter().find(|s| s.id == id).ok_or(rusqlite::Error::QueryReturnedNoRows)
     }
 
+    pub fn schedule_edit(&self, s: &Schedule) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "UPDATE schedules SET title = ?2, prompt = ?3, cwd = ?4, every = ?5, at = ?6, weekday = ?7, next_run = ?8 WHERE id = ?1",
+            params![s.id, s.title, s.prompt, s.cwd, s.every, s.at, s.weekday, s.next_run],
+        )?;
+        Ok(())
+    }
+
     pub fn schedule_update(&self, id: i64, enabled: bool, next_run: i64) -> rusqlite::Result<()> {
         self.conn.execute("UPDATE schedules SET enabled = ?2, next_run = ?3 WHERE id = ?1", params![id, enabled as i64, next_run])?;
+        Ok(())
+    }
+
+    /// Schedules set up on an AI of their own follow the one in Settings from now on; one a bot
+    /// runs stays the bot's.
+    pub fn schedules_follow_settings(&self) -> rusqlite::Result<()> {
+        self.conn.execute("UPDATE schedules SET agent = '' WHERE agent NOT LIKE 'bot-%'", [])?;
         Ok(())
     }
 

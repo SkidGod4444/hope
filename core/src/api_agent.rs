@@ -71,6 +71,11 @@ pub fn provider(engine: &str) -> Option<&'static str> {
     ENGINES.iter().find(|e| e.0 == engine).map(|e| e.2)
 }
 
+/// How the pages name it ("Hope's AI").
+pub fn name(engine: &str) -> Option<&'static str> {
+    ENGINES.iter().find(|e| e.0 == engine).map(|e| e.1)
+}
+
 fn default_model(provider: &str) -> &'static str {
     ENGINES.iter().find(|e| e.2 == provider).map(|e| e.3).unwrap_or("")
 }

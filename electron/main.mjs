@@ -35,7 +35,7 @@ import { OLD_APP_MESSAGE, oldAppRunning, refuseOldSettings } from "./old-app.mjs
 import { barWindowOptions, keepOpen, reopen } from "./bar-window.mjs";
 import { isBrowser } from "./browsers.mjs";
 import { forWindows, watchCore } from "./core-process.mjs";
-import { answersNow, needsSetup as needsSetupFor } from "./setup-needed.mjs";
+import { answersNow, asksFor, needsSetup as needsSetupFor } from "./setup-needed.mjs";
 import { afterAccountChange, gateSignedIn, launchGate } from "./sign-in-gate.mjs";
 import { trayItems } from "./tray-menu.mjs";
 import { glassLook, lookMessage, overlayLook } from "./glass-look.mjs";
@@ -253,10 +253,10 @@ async function refreshHope() {
   // The server no longer knows this account: asked of Clerk too. Noticed here, not at the sign-in
   // window, so it ended on its own (Clerk's session lifetime): working agents may finish first.
   if (r?.reason === "signed-out") gateCheck({ expired: true });
-  tellWindows(r);
-  call("hope.accessResult", r).catch(() => {});
   if (r?.access) trayAccount = r.access;
   else if (r?.reason === "signed-out") trayAccount = null;
+  tellWindows(r); // after trayAccount: setup reads its questions again when it hears this
+  call("hope.accessResult", r).catch(() => {});
   refreshTray();
   return r;
 }
@@ -501,6 +501,8 @@ function startCore() {
   // dictation; on Windows and Linux (X11) Right Ctrl for dictation, or Ctrl twice on any keyboard
   // (pref dictation.key; core/src/dictation.rs).
   if (!snapshot && !selfcheck) env.HOPE_CHORD = "1";
+  // The test engine (no AI) isn't offered in the app people use (HOPE_TEST_ENGINE=1 brings it back, for checks).
+  if (app.isPackaged && !snapshot && !selfcheck && process.env.HOPE_TEST_ENGINE !== "1") env.HOPE_NO_TEST_ENGINE = "1";
   const cm = codemaxBinary();
   if (cm) env.HOPE_CODEMAX = cm;
   // With Hope's server, nothing runs until the account allows it, from the core's first moment
@@ -587,12 +589,12 @@ function call(method, params = {}) {
 
 // The windows may only use these. They send ids and choices; the core checks everything.
 const ALLOWED = new Set([
-  "hello", "threads.list", "threads.create", "threads.get", "threads.delete", "threads.send",
+  "threads.list", "threads.create", "threads.get", "threads.delete", "threads.send",
   "threads.seen", "threads.rename", "threads.fresh", "threads.engine", "threads.main", "threads.job",
-  "threads.cancel", "threads.changes", "threads.undo", "agents.stopAll", "fixes.list", "fixes.add", "fixes.set", "fixes.delete",
-  "schedules.list", "schedules.add", "schedules.set", "schedules.delete", "schedules.run", "approvals.respond", "settings.get", "settings.set", "prefs.set", "agents.list", "ledger.list",
+  "threads.cancel", "threads.changes", "threads.undo", "agents.stopAll", "fixes.list", "fixes.add", "fixes.set", "fixes.edit", "fixes.delete",
+  "schedules.list", "schedules.add", "schedules.set", "schedules.edit", "schedules.delete", "schedules.run", "approvals.respond", "settings.get", "settings.set", "prefs.set", "agents.list", "ledger.list",
   "bots.list", "bots.save", "bots.delete", "looks.list", "looks.keep",
-  "voice.status", "voice.start", "voice.stop", "voice.cancel", "voice.say",
+  "voice.agree", "voice.start", "voice.stop", "voice.cancel", "voice.say",
   "voice.streamOpen", "voice.streamSay", "voice.streamClose",
   "connectors.list", "connectors.connect", "connectors.cancel", "connectors.disconnect",
 ]);
@@ -934,13 +936,6 @@ const KEYS = [
 ];
 const keysName = () => (KEYS.some(([k]) => k === prefs["keys.chord"]) ? prefs["keys.chord"] : "opt-cmd");
 const keysLabel = () => KEYS.find(([k]) => k === keysName())[1];
-function setKeys(name) {
-  savePref("keys.chord", name).then(() => {
-    broadcast({ event: "prefs.updated", prefs });
-    log(`keys: ${keysLabel()}`);
-    refreshTray();
-  });
-}
 // Hope's colours, in every window: dark unless you pick Light or Match the system (pref
 // `look.theme`; set in Settings › Look or the menu bar's Theme). The pages follow the system's
 // light/dark, which Electron takes from `themeSource`; the glass tint and Windows/Linux title bars
@@ -954,21 +949,7 @@ const themeName = () => (THEMES.some(([k]) => k === prefs["look.theme"]) ? prefs
 function applyTheme() {
   if (nativeTheme.themeSource !== themeName()) nativeTheme.themeSource = themeName();
 }
-function setTheme(name) {
-  savePref("look.theme", name).then(() => {
-    applyTheme();
-    broadcast({ event: "prefs.updated", prefs });
-    log(`theme: ${themeName()}`);
-    refreshTray();
-  });
-}
 let barAnchor = "top"; // the edge that stays put when the bar grows: "bottom" grows it upward
-function setBarPlace(where) {
-  savePref("bar.place", where).then(() => {
-    if (bar && !bar.isDestroyed() && bar.isVisible() && barOpenedByUser) placeBar(where);
-    refreshTray();
-  });
-}
 
 function createBar() {
   bar = new BrowserWindow({
@@ -1026,14 +1007,6 @@ ipcMain.on("bar:resize", (e, height) => {
   const want = barAnchor === "bottom" ? y + oldH - h : y; // at the bottom it grows upward
   bar.setBounds({ x, y: Math.max(wa.y + 8, Math.min(want, wa.y + wa.height - h - 8)), width: barWidth(), height: h });
   if (isMac) bar.invalidateShadow();
-});
-
-// The bar shows the agents found at start (asking the core again would start codemax each time).
-let agentsLoaded;
-ipcMain.handle("bar:agents", async (e) => {
-  if (!bar || e.sender !== bar.webContents) throw new Error("refused");
-  await agentsLoaded;
-  return agents;
 });
 
 /** After the bar closes (sent, Esc, or ⌥⌘ again): the app the user was in gets the keyboard back,
@@ -1562,9 +1535,11 @@ function micStatus() {
 }
 
 // The mic first, then the voice keys (electron/voice-start.mjs says why).
+const noVoice = () => trayAccount?.selected === "own_agent"; // Hope Basic
 const voiceStart = createVoiceStart({
   hush: () => hushCaption(),
   micBlocked,
+  noVoice,
   openSetup: () => openSetup("mic"),
   call: (method, params) => call(method, params),
   keysReady: () => sarvamReady(),
@@ -1801,7 +1776,7 @@ function onChord(kind) {
   log(`chord ${kind}`);
   if (kind === "tap") return toggleBar();
   if (kind === "hold-start") {
-    if (micStatus() !== "granted") {
+    if (voiceStart.needsSetup()) {
       hold = null;
       return openSetup("mic");
     }
@@ -1832,9 +1807,9 @@ function onChord(kind) {
 const dictation = createDictation({
   call,
   log,
-  appleDictationOn,
   emit,
   micBlocked,
+  noVoice,
   openSetup,
   startVoice,
   showListening: () => {
@@ -1842,8 +1817,6 @@ const dictation = createDictation({
     if (!captionWaits()) showCaption(null);
   },
   hideListening: () => captionThread === null && hideCaption(),
-  savePref: (key, value) => savePref(key, value).then(() => broadcast({ event: "prefs.updated", prefs })),
-  refreshTray: () => refreshTray(),
   frontApp: () => (wayland ? null : (inputAddon?.frontmostPid?.() ?? null)),
   // Wayland: the keyboard and pointer session, opened at the first press (GNOME may ask first).
   readyToType: async () => {
@@ -2528,10 +2501,10 @@ async function captureForCore(requestId) {
 }
 
 async function setupStatus() {
-  const voice = await call("voice.status").catch(() => ({}));
   return {
     platform: pagePlatform,
-    asks: asks(),
+    asks: asksFor(asks(), trayAccount?.selected),
+    voice: trayAccount?.selected !== "own_agent",
     hotkey,
     keys: keysLabel(),
     mic: micStatus(),
@@ -2540,7 +2513,6 @@ async function setupStatus() {
     screen: screenStatus(),
     wayland: waylandAsks() ? (snapshot ? "GNOME" : waylandDesktop) : null,
     gnomeKeys: gnome?.status() ?? (snapshot && process.env.HOPE_SNAPSHOT_WAYLAND === "1" ? { added: false, bar: null, stop: null, dictate: null } : null),
-    voice,
     done: prefs["setup.done"] === "1",
   };
 }
@@ -2705,9 +2677,6 @@ ipcMain.handle("setup:ask", async (e, what) => {
       await savePref("setup.folders", Object.entries(got).map(([k, v]) => `${k}:${v}`).join(","));
       break;
     }
-    case "voice":
-      await call("voice.prepare");
-      break;
     case "screen":
       // Wayland: GNOME's box, answered here (the page waits for it).
       if (wl) {
@@ -2771,8 +2740,6 @@ ipcMain.handle("setup:finish", async (e, done) => {
 let tray = null;
 let hotkey = null;
 let chord = false; // macOS ⌥⌘ chord heard by the core
-let voiceNote = "";
-let agents = [];
 let prefs = {};
 const busy = new Set();
 const waiting = new Map();
@@ -2938,7 +2905,7 @@ function onCoreEvent(m) {
       chord = !!m.available;
       log(`chord ${chord ? `listening (tap ${m.keys ?? "⌥⌘"} opens, hold talks)` : "unavailable"}`);
       break;
-    case "chord.keys": // picked in Settings (the tray picks through setKeys)
+    case "chord.keys": // picked in Settings
       if (prefs["keys.chord"] !== m.name) {
         prefs = { ...prefs, "keys.chord": m.name };
         log(`keys: ${m.keys}`);
@@ -2946,20 +2913,12 @@ function onCoreEvent(m) {
       }
       break;
     case "voice.state":
-      if (m.state !== "downloading") (voiceNow = m.state), escLook();
-      if (m.state !== "downloading") log(`voice ${m.state}${m.message ? `: ${m.message}` : ""}`);
-      if (m.state === "downloading") {
-        const next = `Downloading speech model… ${m.progress}%`;
-        if (next === voiceNote) return;
-        voiceNote = next;
-      } else if (m.state === "ready") {
-        voiceNote = "";
-        if (!setupWin) notify("Voice is ready", isMac ? `Hold ${keysLabel()} and talk.` : "Hold the mic button in the bar and talk.");
-      } else if (m.state === "error") {
-        voiceNote = "";
-        if (!bar?.isVisible() && !setupWin) notify("Hope voice", m.message ?? "Something went wrong.");
-        hideVoiceBarSoon(5000);
-      } else return;
+      voiceNow = m.state;
+      escLook();
+      log(`voice ${m.state}${m.message ? `: ${m.message}` : ""}`);
+      if (m.state !== "error") return;
+      if (!bar?.isVisible() && !setupWin) notify("Hope voice", m.message ?? "Something went wrong.");
+      hideVoiceBarSoon(5000);
       break;
     case "voice.transcript":
       log(`voice heard ${m.text ? `${String(m.text).length} characters` : `nothing (${m.note ?? "no note"})`}`);
@@ -3436,12 +3395,8 @@ app.whenReady().then(async () => {
   if (prefs["updates.latest"] && !newerKnown()) await savePref("updates.latest", "");
   refreshTray();
   scheduleUpdateChecks(60_000);
-  agentsLoaded = call("agents.list")
-    .then((r) => {
-      agents = r.agents ?? [];
-      refreshTray();
-    })
-    .catch(() => {});
+  // Which AIs are on this computer: the core keeps the one Hope runs on when it isn't Hope's own.
+  call("agents.list").catch(() => {});
   log(`permissions: mic ${micStatus()}, notifications ${notificationStatus()}${isMac ? `, screen ${screenStatus()}` : ""}, setup ${prefs["setup.done"] === "1" ? "done" : "not done"}`);
   if (needsSetup()) return openSetup();
   if (prefs["setup.done"] === "1") await keepAnswers();
@@ -3450,7 +3405,7 @@ app.whenReady().then(async () => {
     () =>
       notify(
         "Hope is in the menu bar",
-        isMac ? (chord ? `Tap ${keysLabel()} to ask. Hold ${keysLabel()} to talk.` : "Click its icon to ask.") : hotkey ? `Press ${hotkey} to ask.` : "Click its icon to ask.",
+        isMac ? (chord ? `Tap ${keysLabel()} to ask.${trayAccount?.selected === "own_agent" ? "" : ` Hold ${keysLabel()} to talk.`}` : "Click its icon to ask.") : hotkey ? `Press ${hotkey} to ask.` : "Click its icon to ask.",
         () => showBar({ focus: true }),
       ),
     1500,

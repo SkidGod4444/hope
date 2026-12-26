@@ -47,7 +47,7 @@ def read16(path):
     return [x / 32768 for x in struct.unpack(f"<{len(raw)//2}h", raw)]
 
 st = call("voice.status")["result"]
-check("without a key: this computer listens", st.get("engine") == "local")
+check("without a key: nothing listens", st.get("ready") is False)
 r = call("voice.say", text="Hello.")
 check("without a key: nothing is read by Sarvam", "error" in r and "off" in r["error"], r.get("error", ""))
 st = call("voice.key", key=KEY)["result"]
@@ -144,18 +144,6 @@ heard = call("voice.transcribeFile", path=mixed).get("result", {}).get("text", "
 devanagari = sum(1 for ch in heard if "\u0900" <= ch <= "\u097f")
 check("stream: Hindi after English still sounds Hindi", devanagari > 10 and ("मौसम" in heard or "पार्क" in heard or "पार्क" in heard), heard[:60])
 call("voice.streamClose", stream=sid)
-# "This computer" in Settings, with the key still handed over: nothing goes to Sarvam.
-call("prefs.set", key="voice.engine", value="local")
-r = call("voice.streamOpen")
-check("on this computer: no streaming voice", "error" in r and "off" in r["error"], r.get("error", ""))
-before = open(err_log, encoding="utf-8", errors="replace").read().count("sarvam:")
-r = call("voice.say", text="Hello.")
-check("on this computer: nothing is read by Sarvam", "error" in r and "off" in r["error"], r.get("error", ""))
-r = call("voice.transcribeFile", path=os.path.join(spike, "en.wav"))
-time.sleep(0.3)
-after = open(err_log, encoding="utf-8", errors="replace").read().count("sarvam:")
-check("on this computer: listening stays here", "error" in r and "speech model" in r["error"] and before == after, r.get("error", ""))
-call("prefs.set", key="voice.engine", value="sarvam")
 # A wrong key: a plain error that never echoes it.
 bad = "sk_wrong_" + "a" * 24
 call("voice.key", key=bad)
@@ -165,7 +153,7 @@ sid = call("voice.streamOpen")["result"]["stream"]
 bad_end = events(lambda m: m["event"] == "voice.stream" and m.get("stream") == sid and m.get("state") == "error", 8)
 check("wrong key: the stream ends with an error", bool(bad_end), (bad_end[0].get("message") or "")[:80] if bad_end else "")
 call("voice.key", key=None)
-check("key taken back: this computer listens again", call("voice.status")["result"].get("engine") == "local")
+check("key taken back: nothing listens", call("voice.status")["result"].get("ready") is False)
 p.stdin.close(); p.wait(timeout=10)
 logs = open(err_log, encoding="utf-8", errors="replace").read() + "\n".join(seen)
 check("the key is in no reply and no log", KEY not in logs and bad not in logs)

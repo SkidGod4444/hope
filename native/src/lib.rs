@@ -6,8 +6,6 @@
 //!   the glass's edge light would keep its default corners), in place, without rebuilding it.
 //! - `setGlassTint`: tints the glass toward the window colour (Apple's public `tintColor`), which
 //!   makes it less see-through while keeping its edge light; 0 removes the tint.
-//! - `setWindowAppearance`: draws one window light or dark whatever the system is set to (Electron
-//!   can only set this for the whole app). Not used now: the whole app is dark.
 //! - `requestScreenAccess`: asks macOS for Screen Recording, which also puts this app in the list
 //!   in System Settings (Electron's capture calls don't, until a real picture is taken).
 //! - `glassInfo`: reads back the glass view under a window (does Apple's style switch exist on this
@@ -17,7 +15,7 @@
 //! - `postEventAccess`: whether this app may use the mouse and keyboard for the user (macOS's
 //!   Accessibility list; Windows always; Linux on X11 with XTest).
 //! - `pointerGlide` / `pointerPress` / `pointerButton` / `scrollAt`: the core's click, drag and
-//!   scroll, the pointer gliding as a hand would (`clickPath` shows that path without moving anything).
+//!   scroll, the pointer gliding as a hand would.
 //!   Each is one step, so the app checks what's under the pointer between them.
 //! - `keyText` / `keyCode` / `frontmostPid`: the core's typing and shortcuts, one key event at a
 //!   time (the app paces them and checks which app has the keyboard before each).
@@ -172,24 +170,6 @@ mod mac {
         }
     }
 
-    /// "light" | "dark" | anything else = follow the system.
-    pub unsafe fn set_window_appearance(view: *mut AnyObject, which: &str) -> bool {
-        unsafe {
-            let window: *mut AnyObject = msg_send![view, window];
-            let Some(cls) = AnyClass::get(c"NSAppearance") else { return false };
-            if window.is_null() {
-                return false;
-            }
-            let look: *mut AnyObject = match which {
-                "light" => msg_send![cls, appearanceNamed: &*NSString::from_str("NSAppearanceNameAqua")],
-                "dark" => msg_send![cls, appearanceNamed: &*NSString::from_str("NSAppearanceNameDarkAqua")],
-                _ => std::ptr::null_mut(),
-            };
-            let _: () = msg_send![window, setAppearance: look];
-            true
-        }
-    }
-
     /// Light/dark the window is drawn in right now (follows the system unless an app forces it).
     pub unsafe fn window_appearance(view: *mut AnyObject) -> String {
         unsafe {
@@ -270,21 +250,6 @@ pub fn window_appearance(handle: Buffer) -> napi::Result<String> {
     {
         let _ = handle;
         Ok("?".into())
-    }
-}
-
-/// Draws the window `handle` belongs to "light" or "dark" whatever the system says ("" follows it).
-#[napi]
-pub fn set_window_appearance(handle: Buffer, which: String) -> napi::Result<bool> {
-    #[cfg(target_os = "macos")]
-    {
-        let view = view_of(&handle)?;
-        Ok(unsafe { mac::set_window_appearance(view, &which) })
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (handle, which);
-        Ok(false)
     }
 }
 
@@ -417,15 +382,6 @@ pub mod glide {
         }
         out
     }
-}
-
-/// The path a click would take, as [x0, y0, x1, y1, …] one step apart (for checks: nothing moves).
-#[napi]
-pub fn click_path(from_x: f64, from_y: f64, to_x: f64, to_y: f64, seed: f64) -> Vec<f64> {
-    glide::path(glide::Pt { x: from_x, y: from_y }, glide::Pt { x: to_x, y: to_y }, seed as u64)
-        .into_iter()
-        .flat_map(|p| [p.x, p.y])
-        .collect()
 }
 
 /// Clicking for the user (the core's `click` tool): Quartz events, the same a mouse sends.
@@ -1327,29 +1283,6 @@ mod front {
             CFRelease(list as *const c_void);
             owner
         }
-    }
-}
-
-/// Windows: whether a full-screen app, game or presentation is in front (the shell's busy,
-/// full-screen Direct3D and presentation-mode states), when the characters on the screen's edge
-/// stay out of the way. Other systems: false (macOS keeps them off full-screen Spaces itself; Linux
-/// isn't asked).
-#[napi]
-pub fn full_screen_in_front() -> bool {
-    #[cfg(target_os = "windows")]
-    {
-        #[link(name = "shell32")]
-        unsafe extern "system" {
-            fn SHQueryUserNotificationState(state: *mut i32) -> i32;
-        }
-        // QUNS_BUSY 2, QUNS_RUNNING_D3D_FULL_SCREEN 3, QUNS_PRESENTATION_MODE 4.
-        let mut state = 0i32;
-        let ok = unsafe { SHQueryUserNotificationState(&mut state) } >= 0;
-        ok && matches!(state, 2..=4)
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        false
     }
 }
 

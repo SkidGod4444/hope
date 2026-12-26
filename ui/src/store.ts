@@ -78,9 +78,8 @@ export type Schedule = {
 };
 export type Fix = { id: number; threadId?: string; failure: string; detail?: string; fix: string; createdAt: number; enabled: boolean };
 export type Voice = {
-  state: "idle" | "listening" | "transcribing" | "downloading" | "ready" | "error";
+  state: "idle" | "listening" | "transcribing" | "error";
   level: number;
-  progress?: number;
   message?: string;
   source?: string;
 };
@@ -165,6 +164,16 @@ export async function savePref(key: string, value: string | null): Promise<boole
   }
 }
 
+/** Settings › Voice, "Turn on": the user's yes to the online voice (the core's App::voice_asks). */
+export async function agreeToVoice() {
+  try {
+    const r = await call<{ prefs: Record<string, string | null> }>("voice.agree");
+    set({ prefs: r.prefs });
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
 let toastTimer: number | undefined;
 export function toast(text: string) {
   set({ toast: text });
@@ -198,6 +207,11 @@ export async function loadThreads(): Promise<Thread[]> {
 
 /** A build with Hope's server (Settings › Account shows plans; voice goes through it). */
 export const hopeServerBuild = (s: State) => s.hopeKnown != null;
+/** Hope Basic (the own-agent plan) has no voice: nothing offers to talk or dictate there. */
+export const noVoicePlan = (s: State) => s.hopeKnown?.access?.selected === "own_agent";
+
+/** "This computer" was picked for voice in an older Hope: voice is off until the user turns the online one on. */
+export const voiceAsks = (s: State) => s.prefs["voice.asks"] === "1";
 
 window.hope?.server
   ?.known()
@@ -301,13 +315,6 @@ function onEvent(m: any) {
     case "prefs.updated":
       set({ prefs: m.prefs });
       break;
-    case "bots.changed": {
-      // The picked bot was deleted (the core moved the pick to its engine): show what the core says.
-      const picked = get().prefs.agent;
-      if (picked?.startsWith("bot-") && !(m.bots ?? []).some((b: { id: string }) => b.id === picked))
-        call<Settings>("settings.get").then((s) => set({ prefs: s.prefs })).catch(() => {});
-      break;
-    }
     case "chord.keys": // other keys picked in Settings
       set((s) => ({ prefs: { ...s.prefs, "keys.chord": m.name } }));
       break;
@@ -400,14 +407,22 @@ export async function sendFromBar(text: string) {
   return (await send(id, text, true)) ? id : null;
 }
 
-/** The bar's engine picker: the main agent's engine (fresh on it if it said anything: an engine can't
- * take over another's conversation), whatever agent's card the bar shows, and new agents' too. False
- * when the core refused (the toast says why: still working, say). */
+/** The AI Hope runs on, picked in Settings › AI: the main agent moves to it (fresh if it said
+ * anything: an AI can't take over another's conversation; one of your bots stays), and new agents,
+ * schedules and bots start on it. False when the core refused (the toast says why: still working, say). */
+export async function pickAi(engine: string) {
+  const main = get().threads.find((t) => t.main);
+  if (main && !main.agent.startsWith("bot-") && !(await pickMainEngine(engine))) return false;
+  return savePref("agent", engine);
+}
+
+/** The bar's picker: which of your bots the main agent is, or none (the AI in Settings), whatever
+ * agent's card the bar shows. False when the core refused (the toast says why). */
 export async function pickMainEngine(engine: string) {
   try {
-    const main = get().threads.find((t) => t.main);
-    if (main) await call("threads.engine", { id: main.id, engine });
-    await savePref("agent", engine);
+    // (Before the first question there is no main agent yet: it's made here, to be the one picked.)
+    const main = get().threads.find((t) => t.main) ?? (await call<Thread>("threads.main", {}));
+    if (main.agent !== engine) await call("threads.engine", { id: main.id, engine });
     return true;
   } catch (e) {
     toast(errorText(e));
@@ -502,18 +517,6 @@ export async function setMode(action: string, mode: string) {
     toast(errorText(e));
   }
 }
-
-/** Each agent's two letters on its badge (badges are grey: the app is black and white only). */
-export const AGENT_LOOK: Record<string, { short: string }> = {
-  claude: { short: "Cl" },
-  codex: { short: "Cx" },
-  cursor: { short: "Cu" },
-  opencode: { short: "Oc" },
-  grok: { short: "Gk" },
-  antigravity: { short: "Ag" },
-  copilot: { short: "Co" },
-  echo: { short: "Ec" },
-};
 
 export function agentName(id: string) {
   const bot = botOf(id);

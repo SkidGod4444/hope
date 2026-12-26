@@ -10,8 +10,6 @@ export const MAX_H = 320;
 const WIDTH = CARD_W;
 const HEIGHT = MAX_H;
 export const PAD = 16; // the window is bigger than the card by this much on each side (its shadow)
-export const WIN_W = CARD_W + 2 * PAD;
-export const WIN_H = MAX_H + 2 * PAD;
 // From the pointer to the card's nearest edge: right of it / left of it, below it / above it.
 const RIGHT_GAP = 16;
 const LEFT_GAP = 12;

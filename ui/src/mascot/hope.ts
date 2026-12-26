@@ -8,9 +8,8 @@
 // Look is untouched: it gives the drawing its ids, its blink and its resting glance, nothing else.
 //
 // Pure, like mascot.ts: a Look and the pictures' addresses in, an SVG string out. No DOM, no imports
-// of pictures (art.ts hands them in), so the checks run it bare. Motion is mascot.css's and live.ts's:
-// they find the parts by class (hm-body, hm-eyes, hm-mouth, hm-gaze with how far it may travel) and
-// the state on data-state, exactly as they did for the mascots this replaces.
+// of pictures (art.ts hands them in), so the checks run it bare. Motion is mascot.css's: it
+// finds the parts by class (hm-body, hm-eyes, hm-mouth) and the state on data-state.
 import { hash } from "./rng";
 import { r2, STATES, type AgentState } from "./parts";
 import type { Look } from "./mascot";
@@ -99,7 +98,7 @@ type Face = {
 };
 const FACE: Record<AgentState, Face> = {
   idle: { scale: 1, eyes: "open", mouth: "smile" },
-  // reading along: the eyes are moved by live.ts; a small mouth, which it makes mumble
+  // reading along: a small mouth
   working: { scale: 1, eyes: "open", mouth: "flat" },
   // wide eyes and an "oh": it has something to ask
   "needs-you": { scale: 1.16, eyes: "open", mouth: "oh" },
@@ -195,7 +194,7 @@ export function hopeSvg(look: Look, state: AgentState, opts: HopeOptions = {}): 
     rest.y += (Number(look.gaze.y) || 0) * 1.6;
   }
   const { eyes, brows } = eyesSvg(f, small);
-  // how far a glance carries the eyes (live.ts), and the mouth a little way with them
+  // how far a glance carries the eyes, and the mouth a little way with them
   const tx = small ? 2.2 : 3.1, ty = small ? 1.6 : 2.5;
 
   const defs =

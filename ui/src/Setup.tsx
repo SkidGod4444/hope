@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AudioLines, Bell, Check, FolderOpen, Keyboard, Loader2, Mic, Monitor, TriangleAlert } from "lucide-react";
+import { Bell, Check, FolderOpen, Keyboard, Loader2, Mic, Monitor, TriangleAlert } from "lucide-react";
 import { Mascot } from "./parts";
 import { errorText } from "./errors";
 
@@ -11,10 +11,11 @@ export type SetupStatus = {
   screen: "granted" | "denied" | "restricted" | "not-determined" | "unknown";
   /** Which of these this system asks the user for at all (others need nothing). */
   asks: { mic: boolean; notifications: boolean; folders: boolean; screen: boolean };
+  /** The plan has voice (Hope Basic has none, and then asks for no microphone). */
+  voice: boolean;
   hotkey: string | null;
   /** The keys that tap and hold on macOS (⌥⌘ unless picked otherwise). */
   keys?: string;
-  voice: { available?: boolean; ready?: boolean; downloading?: boolean; progress?: number };
   done: boolean;
   /** Linux on Wayland: the desktop that asks ("GNOME", "KDE", "Your desktop"); its box gives the
    * screen, keyboard and pointer in one OK. */
@@ -72,7 +73,6 @@ export function Setup() {
   const [step, setStep] = useState(location.hash.split(":")[1] ?? "");
   const [heard, setHeard] = useState<null | "checking" | "yes" | "no">(null);
   const [asking, setAsking] = useState<string | null>(null);
-  const [progress, setProgress] = useState<number | null>(null);
   const [problem, setProblem] = useState("");
   const box = useRef<HTMLDivElement>(null);
   const running = useRef(false);
@@ -88,24 +88,14 @@ export function Setup() {
   useEffect(() => {
     first();
     const offNav = window.hope.onNav((v) => setStep(v));
-    const offEvent = window.hope.onEvent((m) => {
-      if (m.event !== "voice.state") return;
-      if (m.state === "downloading") setProgress(m.progress ?? 0);
-      if (m.state === "ready") {
-        setProgress(null);
-        refresh().catch(() => {});
-      }
-      if (m.state === "error" && m.message) {
-        setProgress(null);
-        setProblem(m.message);
-      }
-    });
     // Coming back from System Settings: show what changed there.
     const onFocus = () => refresh().catch(() => {});
     window.addEventListener("focus", onFocus);
+    // The account's plan can be heard after this opened: Hope Basic has no voice, so no microphone.
+    const offPlan = window.hope.onEvent((m) => m.event === "hope.account" && refresh().catch(() => {}));
     return () => {
       offNav();
-      offEvent();
+      offPlan();
       window.removeEventListener("focus", onFocus);
     };
   }, []);
@@ -159,8 +149,6 @@ export function Setup() {
       s = await refresh();
       if (s.asks.folders && Object.values(s.folders).some((v) => v === "not-asked")) await ask("folders");
       s = await refresh();
-      if (s.voice.available !== false && !s.voice.ready && !s.voice.downloading) await ask("voice");
-      s = await refresh();
       // Last: macOS answers this one in System Settings, which takes the user away.
       if (s.asks.screen && s.screen !== "granted") await ask("screen");
     } finally {
@@ -194,7 +182,6 @@ export function Setup() {
   const folders = Object.entries(st.folders);
   const foldersAsked = folders.every(([, v]) => v !== "not-asked");
   const foldersOk = folders.every(([, v]) => v === "granted" || v === "missing");
-  const voiceOk = !!st.voice.ready;
   const micOk = st.mic === "granted";
   const notesOk = st.notifications === "granted";
   const screenOk = st.screen === "granted";
@@ -203,14 +190,12 @@ export function Setup() {
     (!asks.mic || micOk) &&
     (!asks.notifications || notesOk) &&
     (!asks.folders || foldersOk) &&
-    (!asks.screen || screenOk) &&
-    (voiceOk || st.voice.available === false);
+    (!asks.screen || screenOk);
   const anyToAsk =
     (asks.mic && st.mic === "not-determined") ||
     (asks.screen && !screenOk) ||
     (asks.notifications && st.notifications === "not-determined") ||
-    (asks.folders && !foldersAsked) ||
-    (!voiceOk && !st.voice.downloading && progress === null);
+    (asks.folders && !foldersAsked);
   // Same rows on every system; one that asks nothing says so.
   const nothing = { tone: "ok" as Tone, label: "Not needed" };
   const hotkey = st.hotkey?.replace("Control", "Ctrl");
@@ -233,7 +218,7 @@ export function Setup() {
       <Row
         icon={<Mic size={16} />}
         title="Microphone"
-        why={mac ? `Used only while you hold ${keys} or the mic button.` : "Used only while you hold the mic button or dictate."}
+        why={!st.voice ? "Your plan has no voice, so Hope doesn't need it." : mac ? `Used only while you hold ${keys} or the mic button.` : "Used only while you hold the mic button or dictate."}
         focus={step === "mic" && !micOk}
         {...(!asks.mic
           ? nothing
@@ -257,7 +242,9 @@ export function Setup() {
         <Mascot size={28} />
         <h1 className="text-[16px] font-semibold tracking-[-0.01em]">Set up Hope</h1>
         <p className="ml-auto text-[12.5px] text-muted">
-          {mac ? `${keys}: tap to ask, hold to talk` : `${hotkey ? `${hotkey} to ask.` : "Open Hope again to ask."} Hold the mic button to talk.`}
+          {mac
+            ? `${keys}: tap to ask${st.voice ? ", hold to talk" : ""}`
+            : `${hotkey ? `${hotkey} to ask.` : "Open Hope again to ask."}${st.voice ? " Hold the mic button to talk." : ""}`}
         </p>
       </div>
 
@@ -275,18 +262,6 @@ export function Setup() {
 
       <div className="mt-3 flex flex-col divide-y divide-line rounded-xl bg-white">
         {micRow}
-        <Row
-          icon={<AudioLines size={16} />}
-          title="Speech to text"
-          why="On-device speech recognition (English). One-time 190 MB download."
-          {...(st.voice.available === false
-            ? { tone: "off" as Tone, label: "Unavailable" }
-            : voiceOk
-              ? { tone: "ok" as Tone, label: "Ready" }
-              : progress !== null || st.voice.downloading
-                ? { tone: "busy" as Tone, label: `${progress ?? st.voice.progress ?? 0}%` }
-                : { tone: "todo" as Tone, label: "190 MB", action: { text: "Download", does: "Download speech model", run: () => ask("voice") } })}
-        />
         <Row
           icon={<Bell size={16} />}
           title="Notifications"

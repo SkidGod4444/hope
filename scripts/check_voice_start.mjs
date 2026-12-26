@@ -14,13 +14,14 @@ const ok = (cond, what, got) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function rig({ blocked = false } = {}) {
+function rig({ blocked = false, basic = false } = {}) {
   const seen = [];
   let unlock;
   const keys = new Promise((r) => (unlock = r));
   const v = createVoiceStart({
     hush: () => seen.push("hush"),
     micBlocked: () => blocked,
+    noVoice: () => basic,
     openSetup: () => seen.push("setup"),
     call: async (method, params) => {
       seen.push(params?.source ? `${method} ${params.source}` : method);
@@ -55,6 +56,16 @@ function rig({ blocked = false } = {}) {
   const e = await v.start("chord").catch((err) => err);
   ok(e instanceof Error && /Allow the microphone/.test(e.message), "a blocked mic refuses with a sentence", e?.message);
   ok(seen.join() === "hush,setup", "it opens setup and starts nothing", seen);
+}
+
+// 3. Hope Basic (no voice) with a microphone that was never allowed: setup has no microphone step there,
+// so it isn't opened; the core is asked and says in words that talking comes with Hope Plus.
+{
+  const { v, seen } = rig({ blocked: true, basic: true });
+  ok(v.needsSetup?.() === false, "Hope Basic: the microphone is never what's missing", v.needsSetup?.());
+  await v.start("chord").catch(() => {});
+  ok(!seen.includes("setup") && seen.includes("voice.start chord"), "Hope Basic: setup stays closed and the core answers", seen);
+  ok(rig({ blocked: true }).v.needsSetup?.() === true, "Hope Plus: a microphone not allowed yet opens setup");
 }
 
 console.log(failed ? `${failed} FAIL` : "ALL PASS");

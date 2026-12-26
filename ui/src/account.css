@@ -106,20 +106,6 @@ html.account body {
   height: 26px;
   filter: drop-shadow(0 1px 6px rgba(13, 16, 40, 0.45));
 }
-.acct-line {
-  position: absolute;
-  top: 104px;
-  left: clamp(24px, 4cqw, 56px);
-  max-width: min(26em, 80cqw);
-  text-wrap: balance;
-  margin: 0;
-  font-size: clamp(14px, 2cqh, 17px);
-  font-weight: 500;
-  line-height: 1.4;
-  letter-spacing: -0.01em;
-  color: var(--paper);
-  text-shadow: 0 1px 8px rgba(13, 16, 40, 0.6);
-}
 
 /* ---------- the panel ---------- */
 .acct-panel {
@@ -202,6 +188,5 @@ html.account body {
 @media (max-width: 819px) {
   .acct { grid-template-columns: minmax(0, 1fr); }
   .acct-stage { position: absolute; inset: 0; background: none; }
-  .acct-line { display: none; }
   .acct-panel { background: rgba(9, 11, 26, 0.6); }
 }

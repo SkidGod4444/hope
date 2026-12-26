@@ -70,9 +70,6 @@
   50% { opacity: 1; transform: scale(1.06); }
 }
 
-/* a live face (live.ts) blinks at its own unsteady pace, and its eyes glance about */
-.hm-mascot[data-live] .hm-eyes { animation: none; }
-
 @media (prefers-reduced-motion: reduce) {
   .hm-mascot,
   .hm-mascot * { animation: none !important; }

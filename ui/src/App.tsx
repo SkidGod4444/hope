@@ -54,6 +54,9 @@ export function App() {
             Hope stopped working. Restart Hope to continue.
           </div>
         )}
+        {/* Refused by the Hope account: why, and the way to the account page. In the page's own
+            flow, above it, so it covers nothing (it used to sit over the task box and Start). */}
+        <RefusalCard className="mx-auto mt-3 w-[min(640px,calc(100%-48px))] shrink-0" />
         {view === "chat" && <ThreadView />}
         {view === "new" && <NewChat />}
         {view === "permissions" && <Permissions />}
@@ -61,8 +64,6 @@ export function App() {
         {view === "activity" && <Activity />}
         {view === "fixes" && <Fixes />}
         {view === "schedules" && <Schedules />}
-        {/* Refused by the Hope account: why, and the way to the account page. */}
-        <RefusalCard className="absolute bottom-40 left-1/2 z-20 w-[min(560px,calc(100%-48px))] -translate-x-1/2" />
         {/* Always there, so a screen reader hears each toast as it comes. */}
         <div role="status" aria-live="polite">
           {toastText && (

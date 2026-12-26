@@ -1,8 +1,48 @@
 import { useEffect, useState } from "react";
+import { Pencil } from "lucide-react";
 import { call, errorText, openThread, toast, useStore, type Fix } from "./store";
 import { DeleteButton, LoadProblem } from "./parts";
 import { when } from "./format";
 import { isSendKey, PageShell, Switch } from "./ui";
+
+/** A fix's words, being changed: Return saves, Esc leaves them as they were. */
+function EditFix({ fix, save, close }: { fix: Fix; save: (text: string) => Promise<boolean>; close: () => void }) {
+  const [text, setText] = useState(fix.fix);
+  const [saving, setSaving] = useState(false);
+  async function go() {
+    if (!text.trim() || saving) return;
+    setSaving(true);
+    if (text.trim() === fix.fix || (await save(text))) return close();
+    setSaving(false);
+  }
+  return (
+    <div>
+      <textarea
+        autoFocus
+        rows={2}
+        value={text}
+        maxLength={500}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (isSendKey(e)) {
+            e.preventDefault();
+            go();
+          } else if (e.key === "Escape") close();
+        }}
+        aria-label="Change this fix"
+        className="block w-full resize-none rounded-xl border border-line bg-white px-3 py-2 text-[14px] leading-snug outline-none focus:border-muted/60 select-text"
+      />
+      <div className="mt-2 flex justify-end gap-2">
+        <button onClick={close} className="h-8 rounded-full px-3 text-[13px] text-muted hover:text-ink">
+          Cancel
+        </button>
+        <button disabled={!text.trim() || saving} onClick={go} className="h-8 rounded-full bg-ink px-4 text-[13px] font-medium text-white hover:bg-black disabled:opacity-40">
+          Save
+        </button>
+      </div>
+    </div>
+  );
+}
 
 /** Every failure with the user's fix for it. Switched-on fixes are notes agents read. */
 export function Fixes() {
@@ -11,6 +51,7 @@ export function Fixes() {
   const threads = useStore((s) => s.threads);
   const [failed, setFailed] = useState("");
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<number | null>(null);
   const load = () =>
     call<Fix[]>("fixes.list").then(
       (r) => (setRows(r), setFailed("")),
@@ -67,6 +108,12 @@ export function Fixes() {
         {rows?.length === 0 && <p className="px-4 py-6 text-center text-[14px] text-muted">No fixes yet.</p>}
         {rows?.map((f) => {
           const chat = f.threadId ? threads.find((t) => t.id === f.threadId) : undefined;
+          if (editing === f.id)
+            return (
+              <div key={f.id} data-fix={f.enabled ? "on" : "off"} className="px-4 py-3">
+                <EditFix fix={f} save={(text) => act(call("fixes.edit", { id: f.id, fix: text }))} close={() => setEditing(null)} />
+              </div>
+            );
           return (
             <div key={f.id} data-fix={f.enabled ? "on" : "off"} className="flex items-start gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
@@ -93,6 +140,14 @@ export function Fixes() {
                 title={f.enabled ? "On: agents read it" : "Off: agents don't see it"}
                 onClick={() => act(call("fixes.set", { id: f.id, enabled: !f.enabled }))}
               />
+              <button
+                title="Edit this fix"
+                aria-label="Edit this fix"
+                onClick={() => setEditing(f.id)}
+                className="grid size-7 shrink-0 place-items-center rounded-lg text-muted hover:bg-black/5 hover:text-ink"
+              >
+                <Pencil size={14} />
+              </button>
               <DeleteButton
                 what="fix"
                 body="Agents stop reading it. To keep it, switch it off instead."

@@ -1,7 +1,7 @@
 import { cardChatFor } from "./composer";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Maximize2, Mic, RotateCcw, Square } from "lucide-react";
-import { AGENT_LOOK, agentName, call, errorText, get, keysLabel, openMain, openThread, pickMainEngine, sendFromBar, set, startFresh, toast as showToast, useStore, type Agent } from "./store";
+import { call, errorText, get, keysLabel, noVoicePlan, openMain, openThread, pickMainEngine, sendFromBar, set, startFresh, toast as showToast, useStore } from "./store";
 import { Mascot, Typing } from "./parts";
 import { botLook, useBots } from "./bots";
 import { afterTurn, cardDone, hold, READ_WAIT_MS, readWaitOver, type Held, type Step } from "./held";
@@ -41,16 +41,13 @@ export function Bar() {
   const material = useStore((s) => s.material);
   const voice = useStore((s) => s.voice);
   const activeId = useStore((s) => s.activeId);
-  const thread = useStore((s) => s.threads.find((t) => t.id === s.activeId));
   const busy = useStore((s) => (s.activeId ? s.busy[s.activeId] : false));
-  // What's asked here goes to the main agent; the engine picker and Start fresh are its too, even
+  // What's asked here goes to the main agent; the bot picker and Start fresh are its too, even
   // while the bar shows another agent's card (bar:thread).
   const main = useStore((s) => s.threads.find((t) => t.main));
   const mainBusy = useStore((s) => s.threads.some((t) => t.main && (s.busy[t.id] || (s.waiting[t.id] ?? 0) > 0)));
-  const prefAgent = useStore((s) => s.prefs.agent) ?? "claude";
   const toast = useStore((s) => s.toast);
   const [text, setText] = useState("");
-  const [agents, setAgents] = useState<Agent[]>([]);
   const bots = useBots();
   const input = useRef<HTMLTextAreaElement>(null);
   const card = useRef<HTMLDivElement>(null);
@@ -67,14 +64,14 @@ export function Bar() {
   };
 
   const glassy = material !== "none";
-  const agent = main?.agent ?? prefAgent;
+  const bot = bots.find((b) => b.id === main?.agent);
   const listening = voice.state === "listening";
   const transcribing = voice.state === "transcribing";
 
   // Just the input row: a capsule, like Spotlight. With a note under it: a card.
   // Refused by the Hope account (a plan, credits, sign-in): why, and the way to the account page.
   const refusal = useStore((s) => s.refusal);
-  const showFooter = !!refusal || !!toast || voice.state === "downloading" || (voice.state === "error" && !!voice.message);
+  const showFooter = !!refusal || !!toast || (voice.state === "error" && !!voice.message);
   const [cardHeight, setCardHeight] = useState(60);
   // Capped at 30: a taller input stays a rounded rectangle instead of a growing pill.
   const radius = showFooter ? 24 : Math.min(30, Math.round(cardHeight / 2));
@@ -189,7 +186,6 @@ export function Bar() {
             .then((r) => (r?.answered ? showToast(r.answered === "deny" ? "Declined." : "Allowed.") : route()));
         });
     });
-    window.hope.bar.agents().then(setAgents).catch(() => {});
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (["listening", "transcribing"].includes(get().voice.state)) call("voice.cancel");
@@ -215,10 +211,10 @@ export function Bar() {
     await ask(t, setText);
   }
 
-  // The engine for the main agent (and for new agents): another one starts the main agent fresh on
-  // it, since an engine can't take over another's conversation.
-  async function pickAgent(id: string) {
-    await pickMainEngine(id);
+  // Which of your bots the main agent is, or none (the AI in Settings): it starts fresh as that one,
+  // since one can't take over another's conversation.
+  async function pickBot(id: string) {
+    await pickMainEngine(id || (get().prefs.agent ?? "claude"));
     input.current?.focus();
   }
 
@@ -255,11 +251,12 @@ export function Bar() {
     call("voice.stop");
   }
 
-  const installed = agents.filter((a) => a.installed);
   const keys = useStore((s) => keysLabel(s.prefs));
-  const look = AGENT_LOOK[agent] ?? botLook(agent) ?? { short: agent.slice(0, 2) };
+  const noVoice = useStore(noVoicePlan);
   const hint = listening
-      ? "release to send · esc cancel"
+    ? "release to send · esc cancel"
+    : noVoice
+      ? "↩ send"
       : mac
         ? `↩ send · hold ${keys} to talk`
         : "↩ send · hold the mic button to talk";
@@ -313,8 +310,8 @@ export function Bar() {
                 className="grid size-8 place-items-center rounded-full bg-ink text-white hover:bg-black">
                 <Square size={12} fill="currentColor" />
               </button>
-            ) : text.trim() && !listening ? (
-              <button title="Send" aria-label="Send" onClick={submit} className="grid size-8 place-items-center rounded-full bg-ink text-white hover:bg-black">
+            ) : (text.trim() || noVoice) && !listening ? (
+              <button title="Send" aria-label="Send" disabled={!text.trim()} onClick={submit} className="grid size-8 place-items-center rounded-full bg-ink text-white hover:bg-black disabled:bg-muted/40">
                 <ArrowUp size={17} />
               </button>
             ) : (
@@ -337,43 +334,23 @@ export function Bar() {
                 <Mic size={17} />
               </button>
             )}
-            <label title={bots.length ? "Engine or bot for the main agent" : "Engine for the main agent"} className="relative flex h-8 items-center gap-1.5 rounded-full border border-line pr-2.5 pl-1 text-[12.5px] font-medium hover:border-muted/50">
-              <span className="grid size-6 place-items-center rounded-full bg-[#3a3a3c] font-pixel text-[11px] text-[#fff]">
-                {look.short}
-              </span>
-              {agentName(agent)}
-              {installed.length + bots.length > 1 && (
-                <select value={agent} onChange={(e) => pickAgent(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0" aria-label="Engine">
-                  {bots.length ? (
-                    <>
-                      {installed.length > 0 && (
-                        <optgroup label="Engines">
-                          {installed.map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {a.name}
-                            </option>
-                          ))}
-                        </optgroup>
-                      )}
-                      {/* The user's own bots (Permissions › Bots), each on the engine it was given. */}
-                      <optgroup label="Bots">
-                        {bots.map((b) => (
-                          <option key={b.id} value={b.id}>
-                            {b.name}
-                          </option>
-                        ))}
-                      </optgroup>
-                    </>
-                  ) : (
-                    installed.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
+            {/* The user's own bots (Permissions › Bots), each on the AI it was given. No bots: nothing to pick. */}
+            {bots.length > 0 && (
+              <label title="Ask Hope, or one of your bots" className="relative flex h-8 items-center gap-1.5 rounded-full border border-line pr-2.5 pl-1 text-[12.5px] font-medium hover:border-muted/50">
+                <span className="grid size-6 place-items-center rounded-full bg-[#3a3a3c] font-pixel text-[11px] text-[#fff]">{bot ? botLook(bot.id)?.short : "Ho"}</span>
+                {bot?.name ?? "Hope"}
+                <select value={bot?.id ?? ""} onChange={(e) => pickBot(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0" aria-label="Bot">
+                  <option value="">Hope</option>
+                  <optgroup label="Bots">
+                    {bots.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
                       </option>
-                    ))
-                  )}
+                    ))}
+                  </optgroup>
                 </select>
-              )}
-            </label>
+              </label>
+            )}
             {main && (
               <button
                 title="Start fresh"
@@ -415,8 +392,6 @@ export function Bar() {
             </>
           ) : toast ? (
             <span className="font-medium text-ink">{toast}</span>
-          ) : voice.state === "downloading" ? (
-            <span className="truncate">Downloading speech model (190 MB)… {voice.progress ?? 0}%</span>
           ) : voice.state === "error" && voice.message ? (
             <span title={voice.message} className="truncate font-medium text-ink">
               {voice.message}

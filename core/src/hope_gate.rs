@@ -1,7 +1,7 @@
 //! Hope's server gate: in a build that has Hope's server (main starts the core with HOPE_GATE=1),
 //! nothing runs until the user's Hope account allows it. Signed out, or signed in with no plan:
 //! nothing. The own-agent plan: their own agents (Claude Code, Codex, their own API keys), no Hope's
-//! AI and no voice at all. Hope's AI with credits: everything. Hope's server out of reach: nothing,
+//! AI and no voice. Hope's AI with credits: everything. Hope's server out of reach: nothing,
 //! until it's back.
 //!
 //! The core never talks to the server for this: it asks the app (`hope.access`, answered with
@@ -29,8 +29,15 @@ use crate::protocol::Out;
 /// How long a start waits for the app: more than its worst case (a sign-in token, the server's
 /// answer, then waiting out a top-up from the card).
 const ASK_WAIT: Duration = Duration::from_secs(75);
-/// Set once Hope's AI has been made the engine for new chats (`select_at_first`).
-const SELECTED_ONCE: &str = "hope.selectedHopeAi";
+/// The account's plan as last said ("hope_ai", "own_agent"), and the plans seen so far (`follow_plan`).
+const PLAN: &str = "hope.plan";
+const PLANS_SEEN: &str = "hope.plansSeen";
+const OWN_AGENT_PLAN: &str = "own_agent";
+
+/// Whether the account was last on the own-agent plan: an AI on this Mac unless picked otherwise.
+pub fn on_own_agent_plan(app: &crate::app::App) -> bool {
+    app.hope_gate.on() && app.db(|d| d.get_setting(PLAN)).ok().flatten().as_deref() == Some(OWN_AGENT_PLAN)
+}
 
 /// How long the app's last answer stands for schedules, bots and reading aloud. Older, they ask again.
 const FRESH: Duration = Duration::from_secs(90);
@@ -48,7 +55,7 @@ pub enum Need {
     OwnAgent,
     /// Hope's AI (the `hope-ai` engine), paid from credits.
     HopeAi,
-    /// Listening or reading aloud, Hope's voices and this computer's alike.
+    /// Listening or reading aloud: Hope's voices.
     Voice,
 }
 
@@ -104,7 +111,7 @@ impl Refusal {
         match self {
             Refusal::SignedOut => "Sign in to Hope in Settings › Account to use it.",
             Refusal::NoPlan => "Hope needs a plan or credits to do this. See Settings › Account.",
-            Refusal::NeedsHopeAi => "This chat runs on Hope's AI, which needs credits. Add them in Settings › Account, or pick your own agent for this chat.",
+            Refusal::NeedsHopeAi => "This chat runs on Hope's AI, which needs credits. Add them in Settings › Account, or pick another AI in Settings › AI.",
             Refusal::NoVoice => "Talking to Hope comes with Hope Plus. Start it in Settings › Account.",
             Refusal::CardFailed => "Hope couldn't add credits: your card was refused. Update it in Settings › Account.",
             Refusal::Unreachable => "Hope can't reach its server, so it can't check your account. It works again once it reconnects.",
@@ -289,20 +296,35 @@ impl HopeGate {
     }
 }
 
-/// The account says Hope's AI was started (`selected: "hope_ai"`): the first time, new chats and a
-/// main agent with nothing said yet run on it. Once only: a later pick of the user's own stays.
-pub async fn select_at_first(app: &std::sync::Arc<crate::app::App>, p: &Value) {
-    if p.pointer("/access/selected").and_then(Value::as_str) != Some("hope_ai") {
+/// What the account says its plan is (`access.selected`), kept for `App::ai`: the own-agent plan runs
+/// on an AI on this Mac, everything else on Hope's.
+///
+/// The first time a plan is seen, what was picked before gives way to that plan's default: new
+/// agents, the main agent and schedules (other chats and bots keep theirs). A pick made in Settings
+/// after that stays.
+pub async fn follow_plan(app: &std::sync::Arc<crate::app::App>, p: &Value) {
+    let Some(access) = p.get("access").filter(|a| a.is_object()) else { return };
+    let plan = access.get("selected").and_then(Value::as_str).unwrap_or("");
+    let kept = |k: &str| app.db(|d| d.get_setting(k)).ok().flatten().unwrap_or_default();
+    let seen = kept(PLANS_SEEN);
+    let first = if plan.is_empty() { seen.is_empty() } else { !seen.split(',').any(|s| s == plan) };
+    // (A plan that ended keeps its AI: it can't run anyway, and may be back.)
+    if !first && (plan.is_empty() || kept(PLAN) == plan) {
         return;
     }
-    if app.db(|d| d.get_setting(SELECTED_ONCE)).ok().flatten().is_some() || app.db(|d| d.set_setting(SELECTED_ONCE, "1")).is_err() {
+    if !plan.is_empty() && app.db(|d| d.set_setting(PLAN, plan)).is_err() {
         return;
     }
-    let engine = crate::api_agent::HOPE_ENGINE;
-    if app.set_pref("agent", engine).is_ok() {
-        app.main_follows_new(engine).await;
-        app.out.event("prefs.updated", json!({ "prefs": app.settings_json()["prefs"] }));
+    if first {
+        let name = if plan.is_empty() { "none" } else { plan };
+        if app.db(|d| d.set_setting(PLANS_SEEN, format!("{seen},{name}").trim_start_matches(','))).is_err() {
+            return;
+        }
+        let _ = app.set_pref("agent", "");
+        let _ = app.db(|d| d.schedules_follow_settings());
     }
+    app.main_to_ai().await;
+    app.out.event("prefs.updated", json!({ "prefs": app.settings_json()["prefs"] }));
 }
 
 #[cfg(test)]
@@ -580,7 +602,7 @@ mod through_the_core {
         }
         let kinds: Vec<String> = r.refused().into_iter().map(|(k, _)| k).collect();
         assert_eq!(kinds, ["needs-hope-ai", "no-voice", "no-voice", "no-voice"]);
-        // This computer's model isn't used either.
+        // A recording that got through is turned back too.
         let (text, note) = crate::voice::transcribe(&r.app, &vec![0.3; 16_000], 16_000, crate::sarvam::Words::AsSaid).unwrap();
         assert_eq!((text.as_str(), note), ("", Some(Refusal::NoVoice.sentence())));
     }
@@ -608,18 +630,148 @@ mod through_the_core {
     }
 
     #[tokio::test]
-    async fn hopes_ai_is_picked_for_new_chats_once_when_started() {
+    async fn everything_starts_on_hopes_ai_until_another_is_picked_in_settings() {
+        use crate::api_agent::HOPE_ENGINE;
+        // No plan and nobody signed in: still Hope's AI (asking it then says what's missing).
         let mut r = Rig::new();
-        let pick = |r: &Rig| r.app.db(|d| d.get_setting("pref.agent")).unwrap();
-        let news = |selected: &str| json!({ "access": { "ownAgent": true, "hopeAI": true, "voice": true, "selected": selected, "topUp": "none" } });
-        r.call("hope.accessResult", news("own_agent")).await.unwrap();
-        assert_eq!(pick(&r), None);
-        r.call("hope.accessResult", news("hope_ai")).await.unwrap();
-        assert_eq!(pick(&r).as_deref(), Some(crate::api_agent::HOPE_ENGINE));
-        // The user picks their own afterwards: it stays.
+        r.plan(false, false);
+        r.call("hope.accessResult", news(None)).await.unwrap();
+        assert_eq!(r.call("threads.create", json!({})).await.unwrap()["agent"], HOPE_ENGINE);
+        assert_eq!(r.call("threads.main", json!({})).await.unwrap()["agent"], HOPE_ENGINE);
+        // A schedule that names no AI runs on the one in Settings when its time comes.
+        let s = r.call("schedules.add", json!({ "prompt": "Sum up my day", "every": "daily" })).await.unwrap();
+        assert_eq!(s["agent"], "");
+        r.call("hope.accessResult", news(Some("hope_ai"))).await.unwrap();
+        r.call("prefs.set", json!({ "key": "agent", "value": agent::ECHO })).await.unwrap();
+        let ran = r.call("schedules.run", json!({ "id": s["id"] })).await.unwrap();
+        let chat = r.app.db(|d| d.get_thread(ran["threadId"].as_str().unwrap())).unwrap();
+        assert_eq!(chat.agent, agent::ECHO);
+        assert_eq!(r.call("threads.create", json!({})).await.unwrap()["agent"], agent::ECHO);
+    }
+
+    /// What the server says of each plan (hope-server, /billing/access).
+    fn news(selected: Option<&str>) -> Value {
+        let plus = selected == Some("hope_ai");
+        json!({ "access": { "ownAgent": selected.is_some(), "hopeAI": plus, "voice": plus, "selected": selected, "topUp": "none" } })
+    }
+
+    #[tokio::test]
+    async fn picks_from_before_move_to_hopes_ai_once() {
+        use crate::api_agent::HOPE_ENGINE;
+        for plan in [Some("hope_ai"), None] {
+            let mut r = Rig::new();
+            r.app.set_pref("agent", "claude").unwrap();
+            let main = r.call("threads.main", json!({})).await.unwrap()["id"].as_str().unwrap().to_string();
+            r.app.add_message(&main, "user", "what did I miss?", json!({})).unwrap();
+            let work = r.app.create_thread("claude", "Work", None).unwrap().id;
+            let bot = r.call("bots.save", json!({ "name": "Ops", "role": "Runs commands", "engine": "claude" })).await.unwrap()["id"].as_str().unwrap().to_string();
+            for agent in ["claude", bot.as_str()] {
+                r.call("schedules.add", json!({ "prompt": "Sum up my day", "every": "daily", "agent": agent })).await.unwrap();
+            }
+            let agent_of = |r: &Rig, id: &str| r.app.db(|d| d.get_thread(id)).unwrap().agent;
+
+            r.call("hope.accessResult", news(plan)).await.unwrap();
+            assert_eq!(r.app.ai(), HOPE_ENGINE, "{plan:?}");
+            assert_eq!(r.call("settings.get", json!({})).await.unwrap()["prefs"]["agent"], HOPE_ENGINE, "the pages hear which it is");
+            assert_eq!(agent_of(&r, &main), HOPE_ENGINE);
+            let said = r.app.db(|d| d.messages(&main)).unwrap();
+            assert_eq!(said.first().unwrap().text, "what did I miss?", "what was said stays");
+            assert_eq!(said.last().unwrap().text, "Started fresh on Hope's AI");
+            assert_eq!(agent_of(&r, &work), "claude", "another chat keeps the AI its conversation is with");
+            let schedules = r.app.db(|d| d.schedules(None)).unwrap().into_iter().map(|s| s.agent).collect::<Vec<_>>();
+            assert_eq!(schedules, ["".to_string(), bot], "a schedule follows Settings, a bot's stays the bot's");
+
+            // Picked in Settings afterwards: it stays, whatever the account says again.
+            r.call("prefs.set", json!({ "key": "agent", "value": "claude" })).await.unwrap();
+            r.call("hope.accessResult", news(plan)).await.unwrap();
+            r.call("hope.accessResult", news(None)).await.unwrap();
+            assert_eq!(r.app.ai(), "claude");
+        }
+    }
+
+    #[tokio::test]
+    async fn on_the_own_agent_plan_the_ai_is_one_on_this_mac_and_theres_no_voice() {
+        use crate::api_agent::HOPE_ENGINE;
+        let mut r = Rig::new();
+        let main = r.call("threads.main", json!({})).await.unwrap();
+        assert_eq!(main["agent"], HOPE_ENGINE, "no plan yet");
+        *r.reply.lock().unwrap() = Some(news(Some("own_agent")));
+        r.call("hope.accessResult", news(Some("own_agent"))).await.unwrap();
+        assert_eq!(r.app.ai(), "claude");
+        assert_eq!(r.call("threads.main", json!({})).await.unwrap()["agent"], "claude");
+        assert_eq!(r.call("settings.get", json!({})).await.unwrap()["prefs"]["agent"], "claude");
+        // Claude Code isn't on this Mac and Codex is: that one. An AI that's there stays the one.
+        r.app.agents_here(&json!({ "agents": [{ "id": "claude", "installed": false }, { "id": "codex", "installed": true }, { "id": HOPE_ENGINE, "installed": true }, { "id": "echo", "installed": true }] })).await;
+        assert_eq!(r.app.ai(), "codex");
+        assert_eq!(r.call("threads.main", json!({})).await.unwrap()["agent"], "codex");
+        r.app.agents_here(&json!({ "agents": [{ "id": "claude", "installed": true }, { "id": "codex", "installed": true }] })).await;
+        assert_eq!(r.app.ai(), "codex");
+        r.app.agents_here(&json!({ "agents": [], "problem": "it took too long" })).await;
+        assert_eq!(r.app.ai(), "codex", "a failed look changes nothing");
+        assert_eq!(r.app.hope_gate.check(Need::Voice, How::Use).await, Err(Refusal::NoVoice));
+
+        // Hope Plus started later: Hope's AI.
+        r.call("hope.accessResult", news(Some("hope_ai"))).await.unwrap();
+        assert_eq!(r.app.ai(), HOPE_ENGINE);
+        assert_eq!(r.call("threads.main", json!({})).await.unwrap()["agent"], HOPE_ENGINE);
+        // With both, and the credits out for a while: this Mac's again, then back. A pick stays.
+        r.call("hope.accessResult", news(Some("own_agent"))).await.unwrap();
+        assert_eq!(r.app.ai(), "codex");
+        r.call("hope.accessResult", news(Some("hope_ai"))).await.unwrap();
+        assert_eq!(r.app.ai(), HOPE_ENGINE);
         r.call("prefs.set", json!({ "key": "agent", "value": "claude" })).await.unwrap();
-        r.call("hope.accessResult", news("hope_ai")).await.unwrap();
-        assert_eq!(pick(&r).as_deref(), Some("claude"));
+        r.call("hope.accessResult", news(Some("own_agent"))).await.unwrap();
+        r.call("hope.accessResult", news(Some("hope_ai"))).await.unwrap();
+        assert_eq!(r.app.ai(), "claude");
+    }
+
+    #[tokio::test]
+    async fn signed_out_or_out_of_reach_changes_nothing() {
+        let mut r = Rig::new();
+        r.app.set_pref("agent", "codex").unwrap();
+        for reason in ["signed-out", "unreachable"] {
+            r.call("hope.accessResult", json!({ "reason": reason })).await.unwrap();
+        }
+        assert_eq!(r.app.ai(), "codex");
+        assert_eq!(r.app.hope_gate.check(Need::Voice, How::Look).await, Err(Refusal::Unreachable));
+    }
+
+    #[tokio::test]
+    async fn a_schedule_and_a_fix_can_be_edited() {
+        let mut r = Rig::new();
+        let s = r.call("schedules.add", json!({ "prompt": "Sum up my day", "every": "daily", "at": 540 })).await.unwrap();
+        let id = s["id"].clone();
+        r.call("schedules.set", json!({ "id": id, "enabled": false })).await.unwrap();
+        let e = r.call("schedules.edit", json!({ "id": id, "prompt": "Sum up my week", "every": "weekly", "at": 1020, "weekday": 5 })).await.unwrap();
+        assert_eq!((e["id"].clone(), e["title"].as_str(), e["prompt"].as_str()), (id.clone(), Some("Sum up my week"), Some("Sum up my week")));
+        assert_eq!((e["every"].as_str(), e["at"].as_i64(), e["weekday"].as_i64()), (Some("weekly"), Some(1020), Some(5)));
+        assert_eq!(e["enabled"], false, "switched off stays off");
+        assert_eq!(e["createdAt"], s["createdAt"]);
+        assert!(e["nextRun"].as_i64() > Some(crate::store::now_ms()) && e["nextRun"] != s["nextRun"], "its next time is worked out again");
+        // The same rules as a new one, and a refusal changes nothing.
+        for (bad, why) in [(json!({ "id": id, "prompt": " ", "every": "daily" }), "Write what"), (json!({ "id": id, "prompt": "x", "every": "yearly" }), "must be one of"), (json!({ "id": id, "prompt": "x", "every": "daily", "at": 1440 }), "bad time")] {
+            assert!(r.call("schedules.edit", bad).await.unwrap_err().contains(why), "{why}");
+        }
+        let all = r.call("schedules.list", json!({})).await.unwrap();
+        assert_eq!(all, json!([e]));
+        assert!(r.call("schedules.edit", json!({ "id": 999, "prompt": "x", "every": "daily" })).await.is_err());
+
+        let f = r.call("fixes.add", json!({ "fix": "Use npm", "failure": "ran yarn" })).await.unwrap();
+        r.call("fixes.edit", json!({ "id": f["id"], "fix": "  Use bun, never npm " })).await.unwrap();
+        let now = r.call("fixes.list", json!({})).await.unwrap()[0].clone();
+        assert_eq!((now["fix"].as_str(), now["failure"].as_str(), now["enabled"].as_bool()), (Some("Use bun, never npm"), Some("ran yarn"), Some(true)));
+        assert!(r.call("fixes.edit", json!({ "id": f["id"], "fix": "" })).await.unwrap_err().contains("Write the fix first"));
+        assert!(r.call("fixes.edit", json!({ "id": f["id"], "fix": "x".repeat(501) })).await.unwrap_err().contains("under 500"));
+        assert!(r.call("fixes.edit", json!({ "id": 999, "fix": "x" })).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn without_hope_server_a_pick_stays_as_it_is() {
+        let mut r = Rig::new();
+        r.app.hope_gate.on.store(false, SeqCst);
+        assert_eq!(r.app.ai(), "claude");
+        r.call("prefs.set", json!({ "key": "agent", "value": "codex" })).await.unwrap();
+        assert_eq!(r.app.ai(), "codex");
     }
 
     #[tokio::test]

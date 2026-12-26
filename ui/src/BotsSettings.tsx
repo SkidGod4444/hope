@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Pencil, Plus } from "lucide-react";
 import { agentName, call, errorText, loadAgents, toast, useStore } from "./store";
+import { currentAi } from "./ai";
+import { Disclosure } from "./ui";
 import { BOT_MODELS, runsClaude, MAY, MAY_ACCOUNTS, MAY_NEW, mayText, modelText, useBots, type Bot } from "./bots";
 import { DeleteButton, MascotAvatar } from "./parts";
 import { JOBS } from "./jobs";
@@ -18,8 +20,8 @@ export function BotsSettings() {
     if (!agents) loadAgents().catch(() => {});
   }, []);
   const engines = (agents ?? []).filter((a) => a.installed);
-  const firstEngine = () =>
-    (engines.find((a) => a.id === prefAgent) ?? engines.find((a) => a.id !== "echo") ?? engines[0])?.id ?? "";
+  // A new bot starts on the AI from Settings (the editor still lets it be another).
+  const firstEngine = () => currentAi(agents, prefAgent) ?? "";
 
   async function remove(b: Bot) {
     try {
@@ -33,9 +35,9 @@ export function BotsSettings() {
 
   return (
     <div data-bots>
-      <p className="mb-3 text-[13.5px] text-muted">
-        Bots are agents with a set role. Pick one in the bar. A bot can hand part of a task to another bot, which works in its own chat and asks before
-        risky steps.
+      <p className="mt-5 mb-4 text-[13.5px] leading-snug text-muted">
+        Agents with a set role. Pick one in the bar. A bot can hand part of a task to another bot, which works in its own chat and asks before risky
+        steps.
       </p>
       <div className="divide-y divide-line rounded-2xl border border-line">
         {!bots.length && !draft && <p className="px-4 py-6 text-center text-[14px] text-muted">No bots yet.</p>}
@@ -123,7 +125,7 @@ function Editor({
           placeholder="Name, e.g. Writer"
           className={`${field} h-9 min-w-0 flex-1 select-text`}
         />
-        <select aria-label="Engine" value={draft.engine} onChange={(e) => onChange({ ...draft, engine: e.target.value })} className={`${field} h-9 w-60`}>
+        <select aria-label="Engine" value={draft.engine} onChange={(e) => onChange({ ...draft, engine: e.target.value })} className={`${field} h-9 w-60 max-w-full`}>
           {!options.length && <option value="">No agents found</option>}
           {options.map((a) => (
             <option key={a.id} value={a.id}>
@@ -162,31 +164,48 @@ function Editor({
         placeholder="Role, e.g. Turns my notes into a short post"
         className="mt-2 block w-full resize-none rounded-xl border border-line bg-white px-3.5 py-2 text-[14px] leading-snug outline-none placeholder:text-muted hover:border-muted/50 focus:border-muted/60 select-text"
       />
-      {(
-        [
-          ["What it may do", MAY],
-          ["Changes in your accounts (sending, posting, editing)", MAY_ACCOUNTS],
-        ] as const
-      ).map(([title, list]) => (
-        <div key={title} role="group" aria-label={title}>
-          <p className="mt-3 mb-1.5 text-[12px] font-medium text-muted">{title}</p>
-          <div className="flex flex-wrap gap-1.5">
-            {list.map(([k, label]) => {
-              const on = draft.may.includes(k);
-              return (
-                <button
-                  key={k}
-                  aria-pressed={on}
-                  onClick={() => toggle(k)}
-                  className={`h-7 rounded-full border px-3 text-[12.5px] font-medium ${on ? "border-ink bg-ink text-white" : "border-line text-muted hover:border-muted/50 hover:text-ink"}`}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
+      {/* 34 choices on a Mac: one line says where they stand, and it opens to change them. */}
+      <Disclosure
+        className="mt-2 rounded-xl border border-line"
+        buttonClass="w-full justify-between gap-3 rounded-xl px-3.5 py-2.5"
+        summary={
+          <span className="min-w-0">
+            <span className="block text-[13.5px] font-medium text-ink">What it may do</span>
+            <span data-may-summary className="block text-[12.5px] leading-snug text-muted">
+              {mayText(draft.may)}
+            </span>
+          </span>
+        }
+      >
+        <div className="border-t border-line px-3.5 pb-3">
+          {(
+            [
+              ["On this computer", MAY],
+              ["Changes in your accounts (sending, posting, editing)", MAY_ACCOUNTS],
+            ] as const
+          ).map(([title, list]) => (
+            <div key={title} role="group" aria-label={title}>
+              <p className="mt-3 mb-1.5 text-[12px] font-medium text-muted">{title}</p>
+              <div className="flex flex-wrap gap-1.5">
+                {list.map(([k, label]) => {
+                  const on = draft.may.includes(k);
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => toggle(k)}
+                      className={`h-7 rounded-full border px-3 text-[12.5px] font-medium ${on ? "border-ink bg-ink text-white" : "border-line text-muted hover:border-muted/50 hover:text-ink"}`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
-      ))}
+      </Disclosure>
       <p className="mt-1.5 text-[12px] text-muted">Bots still ask wherever Permissions requires it.</p>
       <div className="mt-3 flex justify-end gap-2">
         <button onClick={onDone} className="h-8 rounded-full px-3 text-[13px] text-muted hover:text-ink">

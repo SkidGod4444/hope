@@ -38,13 +38,13 @@ function TopUpAmount({ dollars, limits, onSaved }: { dollars: number; limits: { 
   return (
     <div className="mt-2.5">
       <form
-        className="flex items-center gap-2"
+        className="flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           void save();
         }}
       >
-        <label htmlFor="top-up-dollars" className="text-[13px] text-muted">
+        <label htmlFor="top-up-dollars" className="text-[13px] font-medium text-ink">
           Top-up amount
         </label>
         <div className="flex h-8 items-center rounded-full border border-line px-3 focus-within:border-ink">
@@ -81,8 +81,8 @@ export function RefusalCard({ className = "" }: { className?: string }) {
   if (!refusal) return null;
   const fixable = refusal.kind !== "unreachable";
   return (
-    <div role="alert" className={`flex items-start gap-3 rounded-2xl border border-line bg-white px-4 py-3 text-[13.5px] shadow-lg ${className}`}>
-      <p className="flex-1 leading-snug text-ink">{refusal.message}</p>
+    <div role="alert" className={`flex items-center gap-3 rounded-2xl border border-ask-line bg-ask-card px-4 py-2.5 text-[13.5px] ${className}`}>
+      <p className="min-w-0 flex-1 leading-snug text-ink">{refusal.message}</p>
       {fixable && (
         <button
           onClick={() => {
@@ -135,6 +135,7 @@ export function HopePlans() {
   const button = (kind: HopePage, label: string, quiet = false) => (
     <button
       disabled={busy !== null}
+      aria-label={label === "Start" || label === "Update card" ? `${label}: ${kind.startsWith("ownAgent") ? "Hope Basic" : "Hope Plus"}` : undefined}
       onClick={() => open(kind)}
       className={`h-9 shrink-0 rounded-full px-4 text-[13.5px] font-semibold disabled:opacity-50 ${quiet ? "border border-line hover:bg-black/[.04]" : "bg-ink text-white hover:bg-black"}`}
     >
@@ -172,14 +173,22 @@ export function HopePlans() {
   return (
     <>
       <div className="px-4 py-3.5">
-        <div className="flex items-center gap-4">
-          <div className="flex-1">
+        <div className="flex items-start gap-4">
+          <div className="min-w-0 flex-1">
             <span className="text-[15px] font-medium">Hope Plus</span>
-            <p className="mt-0.5 text-[13px] text-muted">
-              {startedHopeAi
-                ? `${credits.toLocaleString(undefined, { maximumFractionDigits: 2 })} credits left. ${whenLow} Includes voice and your own agents.`
-                : `Claude, voice and your own agents. ${money(prices.start.cents, prices.currency)}${tax} for ${prices.start.credits} credits, then ${topUp.credits} more for ${money(topUp.cents, prices.currency)}${tax} each time they run low.`}
-            </p>
+            {startedHopeAi ? (
+              <>
+                {/* What's left first, as a figure; how it's topped up under it. */}
+                <p className="mt-1 text-[15px] text-ink">
+                  <span className="font-pixel text-[26px] leading-none">{credits.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span> credits left
+                </p>
+                <p className="mt-1.5 text-[13px] leading-snug text-muted">{whenLow} Includes voice and your own agents.</p>
+              </>
+            ) : (
+              <p className="mt-0.5 text-[13px] leading-snug text-muted">
+                {`Claude, voice and your own agents. ${money(prices.start.cents, prices.currency)}${tax} for ${prices.start.credits} credits, then ${topUp.credits} more for ${money(topUp.cents, prices.currency)}${tax} each time they run low.`}
+              </p>
+            )}
             {startedHopeAi && prices.topUpDollars && (
               <TopUpAmount dollars={topUpDollars} limits={prices.topUpDollars} onSaved={(d) => setAcct({ ...acct, topUpDollars: d })} />
             )}
@@ -191,10 +200,10 @@ export function HopePlans() {
       </div>
       {(!access.hopeAI || own?.access) && (
         <div className="px-4 py-3.5">
-          <div className="flex items-center gap-4">
-            <div className="flex-1">
+          <div className="flex items-start gap-4">
+            <div className="min-w-0 flex-1">
               <span className="text-[15px] font-medium">Hope Basic</span>
-              <p className="mt-0.5 text-[13px] text-muted">
+              <p className="mt-0.5 text-[13px] leading-snug text-muted">
                 {own?.access
                   ? `Paid through ${paidThrough}${own.renews ? ", and renews then." : ". It doesn't renew."}`
                   : own?.status === "on_hold"

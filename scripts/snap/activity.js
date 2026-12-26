@@ -1,6 +1,6 @@
 // Activity with a few kinds of rows (a new file in the chat's own folder, which needs no yes, and a
-// schedule and a bot added): plain words in the columns ("File change", "Allowed (a new file in the
-// chat's own folder)"), the core's own words in the tooltips.
+// schedule and a bot added): plain words in the columns ("File change", "Allowed: its own
+// folder"), the core's own words in the tooltips.
 (async () => {
   const dm = window.__dm;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
