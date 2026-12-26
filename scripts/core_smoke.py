@@ -544,6 +544,9 @@ gone = f"hope-none-{time.time_ns()}.txt"
 cards, counted, did = look_then(f"run rm {gone}", "Safari|com.apple.Safari")
 ok(len(cards) == 1 and cards[0].get("why") == "Hope just looked at a web page" and cards[0].get("onceOnly") is True and not counted,
    f"after a look at a browser, a command shows a card saying why ({cards}, {len(counted)} countdowns)")
+# A browser no list knows, which the app says is one ("web": it's the default, or built on Chromium).
+cards, counted, did = look_then(f"run rm {gone}", "Nova|example.nova.browser|web")
+ok(len(cards) == 1 and cards[0].get("why") == "Hope just looked at a web page" and not counted, f"after a look at a browser Hope has no name for: a card too ({cards})")
 cards, counted, did = look_then("click 100 50 the Docs link", "Google Chrome|com.google.Chrome", label="link \u201cDocs\u201d")
 ok(not cards and not counted and [d["kind"] for d in did] == ["click"], f"a plain click after a look at a browser: at once ({cards})")
 cards, counted, did = look_then("type hello", "Mail|com.apple.mail")

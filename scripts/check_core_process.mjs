@@ -4,7 +4,8 @@
 // dead behind it (the core watches the keys).
 //   node scripts/check_core_process.mjs
 import { EventEmitter } from "node:events";
-import { watchCore } from "../electron/core-process.mjs";
+import * as coreProcess from "../electron/core-process.mjs";
+const { watchCore } = coreProcess;
 
 let failed = 0;
 const ok = (cond, what) => {
@@ -45,6 +46,14 @@ const quietly = (f) => {
   watchCore(c, (why) => gone.push(why), () => {});
   c.emit("exit", 0, null);
   ok(gone.length === 1 && gone[0] === 0, "a normal exit: told once, with its code");
+}
+
+{
+  // What the core asks of the app alone never reaches a window: typed and dictated text, a new
+  // event's title, what's selected (#79). What pages draw from still does.
+  const goes = (event) => coreProcess.forWindows?.({ event, text: "my password" });
+  for (const e of ["input.do", "input.cancel", "calendar.request", "selection.request", "location.request", "screen.capture"]) ok(goes(e) === false, `${e} stays in the app, never sent to a window`);
+  for (const e of ["message.delta", "turn.ended", "approval.request", "voice.state", "prefs.updated"]) ok(goes(e) === true, `${e} still reaches the windows`);
 }
 
 console.log(failed ? `${failed} FAILED` : "ALL PASS");

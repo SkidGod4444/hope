@@ -253,6 +253,31 @@ fn words_of(lower: &str) -> Vec<&str> {
         .collect()
 }
 
+/// The words standing where a browser's name goes: after "in", "my" or "from" (past the maker's name:
+/// "in Microsoft Edge"), or before "tab", "page" or "window". The same places `MacApp::Browser` takes
+/// Safari's name in, so an everyday word that is also a browser ("arc", "edge") counts nowhere else.
+fn browser_places(words: &[&str]) -> Vec<String> {
+    let maker = |w: &str| matches!(w, "google" | "microsoft" | "apple");
+    let mut found = Vec::new();
+    for (i, w) in words.iter().enumerate() {
+        if matches!(*w, "in" | "my" | "from") {
+            let next = words.get(i + 1).filter(|n| maker(n)).map_or(i + 1, |_| i + 2);
+            found.extend(words.get(next).map(|n| n.to_string()));
+        }
+        if i > 0 && matches!(*w, "tab" | "tabs" | "page" | "window") {
+            found.push(words[i - 1].to_string());
+        }
+    }
+    found
+}
+
+/// Words the user's own messages in this chat used where a browser's name goes; none in a chat a
+/// schedule or another bot started.
+pub fn maybe_browsers(thread_id: &str) -> Vec<String> {
+    let turns = TURNS.lock().unwrap_or_else(|e| e.into_inner());
+    turns.get(thread_id).filter(|t| t.origin == Origin::User).map(|t| t.maybe_browsers.clone()).unwrap_or_default()
+}
+
 /// The Mac apps the user's own message names.
 pub fn named_apps(text: &str) -> Vec<MacApp> {
     let lower = text.to_lowercase();
@@ -326,6 +351,9 @@ struct Asked {
     /// a shortcut whose name's words are all in one message may run ("turn on the lights" →
     /// "Lights On"). One message, not the whole chat: "lights" here and "on" later name nothing.
     messages: Vec<Vec<String>>,
+    /// Words the user used where a browser's name goes ("in Aside", "my Vivaldi tab"): each counts
+    /// once it's the name of a browser on this Mac (macapps/browser.rs).
+    maybe_browsers: Vec<String>,
 }
 
 /// Each chat: who started its current turn, and what the user's words in it have named.
@@ -339,7 +367,7 @@ pub fn begin(thread_id: &str, origin: Origin, text: &str) {
 
 fn begin_at(thread_id: &str, origin: Origin, text: &str, now: Instant) {
     let mut turns = TURNS.lock().unwrap_or_else(|e| e.into_inner());
-    let chat = turns.entry(thread_id.to_string()).or_insert(Asked { origin, named: Vec::new(), apps: Vec::new(), schedule_apps: Vec::new(), said: None, messages: Vec::new() });
+    let chat = turns.entry(thread_id.to_string()).or_insert(Asked { origin, named: Vec::new(), apps: Vec::new(), schedule_apps: Vec::new(), said: None, messages: Vec::new(), maybe_browsers: Vec::new() });
     chat.origin = origin;
     chat.schedule_apps = if origin == Origin::Schedule { named_apps(text).into_iter().filter(|a| SCHEDULE_MAY_READ.contains(a)).collect() } else { Vec::new() };
     if origin == Origin::User {
@@ -348,6 +376,7 @@ fn begin_at(thread_id: &str, origin: Origin, text: &str, now: Instant) {
             chat.named.clear();
             chat.apps.clear();
             chat.messages.clear();
+            chat.maybe_browsers.clear();
         }
         chat.said = Some(now);
         let lower = text.to_lowercase();
@@ -361,6 +390,11 @@ fn begin_at(thread_id: &str, origin: Origin, text: &str, now: Instant) {
             chat.messages.remove(0);
         }
         chat.messages.push(these);
+        for w in browser_places(&words_of(&lower)) {
+            if chat.maybe_browsers.len() < MAX_MESSAGES && !chat.maybe_browsers.contains(&w) {
+                chat.maybe_browsers.push(w);
+            }
+        }
         for s in named(text) {
             if !chat.named.contains(&s) {
                 chat.named.push(s);
@@ -485,6 +519,24 @@ pub fn check_clipboard_write(thread_id: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_browsers_name_counts_only_where_one_goes() {
+        for (said, want) in [("what's open in Aside?", "aside"), ("my Vivaldi tab", "vivaldi"), ("look at the page in Microsoft Edge", "edge"), ("close that Arc window", "arc")] {
+            let lower = said.to_lowercase();
+            assert!(browser_places(&words_of(&lower)).iter().any(|w| w == want), "{said}");
+        }
+        for (said, not) in [("on the edge of my seat", "edge"), ("put that aside for later", "aside"), ("draw an arc", "arc")] {
+            let lower = said.to_lowercase();
+            assert!(!browser_places(&words_of(&lower)).iter().any(|w| w == not), "{said}");
+        }
+        let id = "maybe-browsers";
+        begin(id, Origin::User, "what's in Aside?");
+        assert_eq!(maybe_browsers(id), ["aside"]);
+        begin(id, Origin::Schedule, "what's in Safari?");
+        assert!(maybe_browsers(id).is_empty(), "never for a schedule");
+        forget(id);
+    }
 
     #[test]
     fn names_accounts_in_the_users_words() {

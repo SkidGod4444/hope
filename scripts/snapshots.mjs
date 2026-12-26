@@ -157,8 +157,16 @@ const SHOTS = [
     HOPE_SHORTCUTS_LOG: path.join(os.tmpdir(), "hope-snap-shortcuts.jsonl"),
     HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "approval-shortcut.js"),
   }]]),
+  // The card before a password manager's fill, in the chat and beside the pointer (macOS's tool, so
+  // only in the Mac's own pages, not the other systems' pages a Mac draws).
+  ...(tag === "darwin" ? ["main", "caption"].map((view) => [view === "main" ? "approval-fill" : "caption-approval-fill", view, {
+    HOPE_INPUT_STUB: "front:Google Chrome|com.google.Chrome|web",
+    HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "approval-fill.js"),
+  }]) : []),
   // Settings (bottom of the sidebar, or ⌘,): the look, keys, voice and updates; Permissions keeps every safety control.
   ["settings", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "settings.js") }],
+  // The password manager's row, on a Mac's page only (core/src/tools/fill.rs).
+  ...(tag === "darwin" ? [["permissions-fill", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "permissions-fill.js") }]] : []),
   ["permissions-voice", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "permissions-voice.js") }],
   // Settings › Look: the other theme picked; the window's colours follow (drawn in the one picked).
   ["permissions-theme", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "permissions-theme.js") }],
@@ -190,7 +198,7 @@ const problems = [];
 // The New bot editor's chips, a Mac's page (the Mac's own apps: reading in the first group, changes
 // with the accounts); other systems' pages have 15 and 7.
 const BOT_PILLS_MAC = "23,11";
-const MAC_ONLY = ["notes-read", "notes-write", "mail-read", "mail-draft", "messages-read", "apple-calendar-read", "apple-calendar-write", "reminders-read", "reminders-write", "shortcuts-read", "shortcuts-run", "browser-read"];
+const MAC_ONLY = ["notes-read", "notes-write", "mail-read", "mail-draft", "messages-read", "apple-calendar-read", "apple-calendar-write", "reminders-read", "reminders-write", "shortcuts-read", "shortcuts-run", "browser-read", "password-fill"];
 // The core's default for a new bot, as the page sees it: a Mac drawing another system's page has a
 // core that offers the Mac's apps, which that page doesn't show.
 const botCore = (res) => (res.coreDefault ?? []).filter((k) => res.platform === "darwin" || !MAC_ONLY.includes(k));
@@ -538,6 +546,16 @@ for (const theme of ["light", "dark"])
       if (!ok) problems.push(`${name} ${theme}: the card should show the whole input in its box and offer no "for this chat" (${JSON.stringify(res)})`);
       else note += " the input whole in the box; Allow once and Don't allow only";
     }
+    if (name === "approval-fill" || name === "caption-approval-fill") {
+      let res = null;
+      try {
+        res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
+      } catch {}
+      const ok = res?.found && /wants to fill in your login here$/.test(res.label) && res.text.includes("Google Chrome") && res.text.includes("Hope never sees") && res.cut.length === 0
+        && res.buttons.some((b) => b.startsWith("Allow once")) && res.buttons.some((b) => b.startsWith("Don't allow")) && !res.buttons.some((b) => /chat|always|show all/i.test(b));
+      if (!ok) problems.push(`${name} ${theme}: the card should name the browser, say Hope never sees the password, fit whole, and offer only once or not (${JSON.stringify(res)})`);
+      else note += ` "${res.label}", ${res.buttons.join(" · ")}`;
+    }
     if (name === "caption-approval-outside") {
       let res = null;
       try {
@@ -571,6 +589,18 @@ for (const theme of ["light", "dark"])
       else if (res) note += "; quick reminders row shown, Beta";
       if (!res || res.documentsRead !== true) problems.push(`${name} ${theme}: the documents row should show on every system (${JSON.stringify(res)})`);
       else note += "; documents row shown";
+    }
+    if (name === "permissions-fill") {
+      let res = null;
+      try {
+        res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
+      } catch {}
+      const is = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      const ok = res?.found && is(res.choices, ["Ask", "Never"]) && is(res.managers, ["1Password", "Bitwarden, Dashlane", "KeePassXC", "Other"])
+        && is(res.first, ["1Password", "⌘\\"]) && is(res.second, ["Bitwarden, Dashlane", "⇧⌘L", "cmd+shift+l"]) && res.focused
+        && res.plain?.[0] === "cmd+shift+l" && /⌘, ⌃ or ⌥/.test(res.plain?.[1] ?? "") && is(res.other, ["Other", "⌥⌘J", "option+cmd+j"]) && res.never;
+      if (!ok) problems.push(`${name} ${theme}: the fill row should offer Ask and Never, and take the shortcut by the manager's name or as pressed (${JSON.stringify(res)})`);
+      else note += " Ask or Never; 1Password ⌘\\, Bitwarden ⇧⌘L, or the one pressed";
     }
     if (name === "permissions-microsoft") {
       let res = null;
@@ -612,11 +642,12 @@ for (const theme of ["light", "dark"])
         res.before?.line === false &&
         res.off === "off" &&
         res.on === "on" &&
+        JSON.stringify(res.betas) === '[null,"on","off"]' &&
         /^Hope 9\.9\.9 is available\./.test(res.line ?? "") &&
-        res.link === "https://github.com/SkidGod4444/hope/releases/latest" &&
+        res.link === "https://github.com/SkidGod4444/hope/releases/tag/v9.9.9" &&
         !/updates: /.test(log);
       if (!ok) problems.push(`${name} ${theme}: the updates switch or its line (${JSON.stringify(res)}; log ${log.includes("updates: ") ? "asked GitHub" : "asked nothing"})`);
-      else note += " updates: off and on saved; 9.9.9 shown with the releases link; GitHub never asked";
+      else note += " updates: off and on saved; betas off until turned on; 9.9.9 shown with its own page; GitHub never asked";
     }
     if (name === "permissions-theme") {
       // Picking Light in a dark window (Dark in a light one) turns the whole window over, and it stays picked.

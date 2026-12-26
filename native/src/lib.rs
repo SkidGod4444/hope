@@ -24,11 +24,19 @@
 //! - `calendarStatus` / `calendarRequest` / `calendarAnswer` / `calendarList` / `calendarEvents` / `calendarReminders`
 //!   / `calendarCreateEvent` / `calendarCreateReminder`: Apple Calendar and Reminders through EventKit,
 //!   for the core's calendar tools (see `mod calendar`).
+//! - `safariNormalWindows`: how many normal Safari windows have a name, so a private one's tab is
+//!   never read (the core's `macapps/browser.rs`).
 //! - `frontWindowOwner`: which process owns the frontmost window at a point (so a click never lands
 //!   on Hope itself, while one of its windows behind another app's doesn't count).
 
 use napi::bindgen_prelude::Buffer;
 use napi_derive::napi;
+
+/// Opens a lock whoever held it last, even one a panic left marked: what these locks hold is whole
+/// at every step, and a second panic here, in a callback of macOS's, would end the app (#79).
+pub(crate) fn locked<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -37,6 +45,24 @@ mod mac {
     use objc2::runtime::{AnyClass, AnyObject, Bool};
     use objc2_foundation::NSString;
     use std::sync::{Mutex, mpsc};
+
+    /// The process of the open app with this bundle id.
+    pub fn pid_of(bundle: &str) -> Option<i32> {
+        objc2::rc::autoreleasepool(|_| unsafe {
+            let cls = AnyClass::get(c"NSRunningApplication")?;
+            let id = NSString::from_str(bundle);
+            let list: *mut AnyObject = msg_send![cls, runningApplicationsWithBundleIdentifier: &*id];
+            if list.is_null() {
+                return None;
+            }
+            let app: *mut AnyObject = msg_send![list, firstObject];
+            if app.is_null() {
+                return None;
+            }
+            let pid: i32 = msg_send![app, processIdentifier];
+            (pid > 0).then_some(pid)
+        })
+    }
 
     /// What the last "allow notifications?" request answered (the block runs on another thread).
     pub static REQUEST_RESULT: Mutex<Option<String>> = Mutex::new(None);
@@ -212,7 +238,7 @@ mod mac {
             } else {
                 "declined".into()
             };
-            *REQUEST_RESULT.lock().unwrap() = Some(what);
+            *crate::locked(&REQUEST_RESULT) = Some(what);
         });
         const BADGE: usize = 1;
         const SOUND: usize = 2;
@@ -1364,6 +1390,7 @@ mod ax {
     #[link(name = "ApplicationServices", kind = "framework")]
     unsafe extern "C" {
         fn AXUIElementCreateSystemWide() -> *mut c_void;
+        fn AXUIElementCreateApplication(pid: i32) -> *mut c_void;
         fn AXUIElementCopyElementAtPosition(app: *mut c_void, x: f32, y: f32, element: *mut *mut c_void) -> i32;
         fn AXUIElementCopyAttributeValue(element: *mut c_void, attribute: *const c_void, value: *mut *const c_void) -> i32;
         fn AXUIElementSetMessagingTimeout(element: *mut c_void, seconds: f32) -> i32;
@@ -1374,6 +1401,10 @@ mod ax {
         fn CFRelease(cf: *const c_void);
         fn CFGetTypeID(cf: *const c_void) -> usize;
         fn CFStringGetTypeID() -> usize;
+        fn CFStringGetLength(s: *const c_void) -> isize;
+        fn CFArrayGetTypeID() -> usize;
+        fn CFArrayGetCount(a: *const c_void) -> isize;
+        fn CFArrayGetValueAtIndex(a: *const c_void, i: isize) -> *const c_void;
         fn CFStringCreateWithCString(alloc: *const c_void, s: *const c_char, encoding: u32) -> *const c_void;
         fn CFStringGetCString(s: *const c_void, buf: *mut c_char, size: isize, encoding: u32) -> bool;
     }
@@ -1414,6 +1445,92 @@ mod ax {
             let s = std::ffi::CStr::from_ptr(buf.as_ptr()).to_string_lossy();
             let s: String = s.split_whitespace().collect::<Vec<_>>().join(" ").chars().filter(|c| !c.is_control()).take(80).collect();
             (!s.is_empty()).then_some(s)
+        }
+    }
+
+    /// A string attribute exactly as it is, whole.
+    fn whole_text(el: *mut c_void, name: &std::ffi::CStr) -> Option<String> {
+        let v = copy(el, name)?;
+        unsafe {
+            if CFGetTypeID(v.0) != CFStringGetTypeID() {
+                return None;
+            }
+            let mut buf = vec![0 as c_char; CFStringGetLength(v.0).max(0) as usize * 4 + 1];
+            CFStringGetCString(v.0, buf.as_mut_ptr(), buf.len() as isize, UTF8).then(|| std::ffi::CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned())
+        }
+    }
+
+    /// Runs `f` on each element of a list attribute (the list owns them: only used in here).
+    fn each(el: *mut c_void, name: &std::ffi::CStr, mut f: impl FnMut(*mut c_void)) -> bool {
+        let Some(list) = copy(el, name) else { return false };
+        unsafe {
+            if CFGetTypeID(list.0) != CFArrayGetTypeID() {
+                return false;
+            }
+            for i in 0..CFArrayGetCount(list.0) {
+                let v = CFArrayGetValueAtIndex(list.0, i);
+                if !v.is_null() {
+                    f(v as *mut c_void);
+                }
+            }
+        }
+        true
+    }
+
+    /// Safari's identifiers carry what the part is showing after a "?" ("TabGroupPickerButton?TabGroup=",
+    /// measured on Safari 27).
+    pub fn is_part(identifier: &str, name: &str) -> bool {
+        identifier.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with('?'))
+    }
+
+    /// Whether a Safari window holding parts with these identifiers is a normal one, not private. A
+    /// normal one has the tab group button in its toolbar, or with the sidebar open the new tab group
+    /// button; a private one has neither, and its sidebar says so (measured 2026-12-25; identifiers,
+    /// the same in every language).
+    pub fn is_normal(ids: &[String]) -> bool {
+        let button = ids.iter().any(|i| is_part(i, "TabGroupPickerButton") || is_part(i, "NewTabGroupButton"));
+        button && !ids.iter().any(|i| i.starts_with("SidebarLibraryItemTabGroup?") && i.contains("isPrivate=true"))
+    }
+
+    /// Adds the identifiers of `el` and the parts it holds down to `depth` levels, outside any web
+    /// page's own parts. `left`: how many parts may still be looked at.
+    fn identifiers(el: *mut c_void, depth: u8, left: &mut u32, out: &mut Vec<String>) {
+        if *left == 0 || depth == 0 {
+            return;
+        }
+        *left -= 1;
+        out.extend(whole_text(el, c"AXIdentifier"));
+        if text(el, c"AXRole").as_deref() == Some("AXWebArea") {
+            return;
+        }
+        each(el, c"AXChildren", |child| identifiers(child, depth - 1, left, out));
+    }
+
+    /// The parts that tell what kind of window it is: the toolbar's, near the top, looked for first (a
+    /// sidebar with hundreds of tabs would use up the look), then the sidebar's.
+    fn window_parts(w: *mut c_void) -> Vec<String> {
+        let mut ids = vec![];
+        identifiers(w, 5, &mut 600, &mut ids);
+        identifiers(w, 10, &mut 600, &mut ids);
+        ids
+    }
+
+    /// How many windows of the app `pid` are normal Safari windows ([`is_normal`]) titled exactly
+    /// `title`: no private window's title is its page's alone. -1: can't look.
+    pub fn safari_normal_windows(pid: i32, title: &str) -> i32 {
+        unsafe {
+            let app = Owned(AXUIElementCreateApplication(pid) as *const c_void);
+            if app.0.is_null() {
+                return -1;
+            }
+            AXUIElementSetMessagingTimeout(app.0 as *mut c_void, 0.5);
+            let mut n = 0;
+            let looked = each(app.0 as *mut c_void, c"AXWindows", |w| {
+                if whole_text(w, c"AXTitle").as_deref() == Some(title) && is_normal(&window_parts(w)) {
+                    n += 1;
+                }
+            });
+            if looked { n } else { -1 }
         }
     }
 
@@ -1498,6 +1615,53 @@ impl napi::Task for ElementTask {
 #[napi]
 pub fn element_at(x: f64, y: f64) -> napi::bindgen_prelude::AsyncTask<ElementTask> {
     napi::bindgen_prelude::AsyncTask::new(ElementTask(x, y))
+}
+
+/// Asks up to `tries` times, `gap` apart, until there's an answer. Off the main thread only: it waits.
+#[cfg(target_os = "macos")]
+fn ask_until<T>(tries: u32, gap: std::time::Duration, mut ask: impl FnMut() -> Option<T>) -> Option<T> {
+    for left in (0..tries).rev() {
+        if let Some(answer) = ask() {
+            return Some(answer);
+        }
+        if left > 0 {
+            std::thread::sleep(gap);
+        }
+    }
+    None
+}
+
+pub struct SafariTask(String);
+
+impl napi::Task for SafariTask {
+    type Output = i32;
+    type JsValue = i32;
+
+    fn compute(&mut self) -> napi::Result<i32> {
+        #[cfg(target_os = "macos")]
+        {
+            // macOS says for a moment that Safari isn't running, just after its windows change
+            // (measured 2026-12-25: 4 times in 20, each right again 60 ms later).
+            let pid = ask_until(6, std::time::Duration::from_millis(60), || mac::pid_of("com.apple.Safari"));
+            Ok(pid.map_or(-1, |pid| ax::safari_normal_windows(pid, &self.0)))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = &self.0;
+            Ok(-1)
+        }
+    }
+
+    fn resolve(&mut self, _env: napi::Env, output: i32) -> napi::Result<i32> {
+        Ok(output)
+    }
+}
+
+/// How many normal (not private) Safari windows on the screen are titled exactly this; -1 when that
+/// can't be told (Safari isn't open, no Accessibility permission, another system).
+#[napi]
+pub fn safari_normal_windows(title: String) -> napi::bindgen_prelude::AsyncTask<SafariTask> {
+    napi::bindgen_prelude::AsyncTask::new(SafariTask(title))
 }
 
 /// One step of the mouse, off Electron's main thread (it waits between the mouse's events).
@@ -1699,7 +1863,7 @@ pub fn frontmost_pid() -> i64 {
 pub fn notification_request_result() -> Option<String> {
     #[cfg(target_os = "macos")]
     {
-        mac::REQUEST_RESULT.lock().unwrap().take()
+        locked(&mac::REQUEST_RESULT).take()
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -2311,4 +2475,60 @@ impl napi::Task for SelectionTask {
 #[napi]
 pub fn selected_text(max: u32) -> napi::bindgen_prelude::AsyncTask<SelectionTask> {
     napi::bindgen_prelude::AsyncTask::new(SelectionTask(max))
+}
+
+#[cfg(test)]
+mod lock_tests {
+    #[test]
+    fn a_lock_a_panic_left_marked_still_opens() {
+        let m = std::sync::Mutex::new(7);
+        let _ = std::thread::scope(|s| {
+            s.spawn(|| {
+                let _held = m.lock().unwrap();
+                panic!("made up, while holding the lock");
+            })
+            .join()
+        });
+        assert!(m.is_poisoned());
+        assert_eq!(*super::locked(&m), 7);
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod safari_tests {
+    #[test]
+    fn a_part_is_known_whatever_it_shows() {
+        let is = |id| super::ax::is_part(id, "TabGroupPickerButton");
+        assert!(is("TabGroupPickerButton") && is("TabGroupPickerButton?TabGroup=") && is("TabGroupPickerButton?TabGroup=Work"));
+        assert!(!is("TabGroupPickerButtonOther") && !is("SidebarButton") && !is(""));
+    }
+
+    #[test]
+    fn a_moment_without_an_answer_is_asked_again() {
+        let ask = |answers_on: u32| {
+            let mut asked = 0;
+            let got = super::ask_until(4, std::time::Duration::from_millis(1), || {
+                asked += 1;
+                (asked == answers_on).then_some("pid")
+            });
+            (got, asked)
+        };
+        assert_eq!(ask(1), (Some("pid"), 1), "no waiting when it's there");
+        assert_eq!(ask(3), (Some("pid"), 3));
+        assert_eq!(ask(9), (None, 4), "then it gives up");
+    }
+
+    /// Safari 27's own windows, measured 2026-12-25 (the parts that differ, and some that don't).
+    #[test]
+    fn a_normal_window_is_known_with_the_sidebar_open_too() {
+        let normal = |ids: &[&str]| super::ax::is_normal(&ids.iter().map(|i| i.to_string()).collect::<Vec<_>>());
+        let side = |private| format!("SidebarLibraryItemTabGroup?isPrivate={private}&isSyncable=false");
+        assert!(normal(&["SafariWindow?IsSecure=false", "SidebarButton", "TabGroupPickerButton?TabGroup=", "ShareButton"]));
+        assert!(normal(&["LibraryView", &side(false), "NewTabGroupButton", "SidebarButton", "ShareButton"]), "the sidebar open");
+        assert!(!normal(&["SafariWindow?IsSecure=false", "SidebarButton", "PrivacyReportShieldButton", "ShareButton"]), "private");
+        assert!(!normal(&["LibraryView", &side(true), "SidebarButton", "PrivacyReportShieldButton"]), "private, the sidebar open");
+        // Whatever else a window shows, one whose sidebar says it's private is.
+        assert!(!normal(&["TabGroupPickerButton?TabGroup=", &side(true)]) && !normal(&[&side(true), "NewTabGroupButton"]));
+        assert!(!normal(&["LibraryView", &side(false)]) && !normal(&[]), "a sidebar row alone isn't enough");
+    }
 }

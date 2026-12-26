@@ -54,10 +54,11 @@ fn min_read_time() -> Duration {
 /// `look.theme`: Hope's colours: unset is dark; "light", or "system" to follow the computer.
 /// `dictation.key`: the key dictation listens for (dictation::CHOICES; unset is Right ⌥ / Right Ctrl).
 /// `updates.check`: "off" stops the app asking GitHub once a day for a newer version (unset is on).
+/// `updates.beta`: "on" counts pre-releases too, for people testing betas (unset is off).
 /// `updates.latest`: the newer version GitHub last named ("0.2.0"), "" when there's none.
 /// `crew`: Hope's pill at the top of the screen: "off" is off, anything else on. ("right" and "left"
 /// are from when your agents stood on the screen's edge; the app saves "right" for on.)
-pub const PREFS: [&str; 19] = [
+pub const PREFS: [&str; 21] = [
     "agent",
     "agent.anthropicModel",
     "agent.openaiModel",
@@ -73,11 +74,14 @@ pub const PREFS: [&str; 19] = [
     "look.theme",
     crate::dictation::KEY_PREF,
     "updates.check",
+    "updates.beta",
     "updates.latest",
     "crew",
     // How Hope's words look on the screen (tools/notes.rs cloud_style).
     crate::tools::notes::SIZE_PREF,
     crate::tools::notes::THEME_PREF,
+    // The password manager's fill shortcut (tools/fill.rs).
+    crate::tools::fill::PREF,
 ];
 
 /// "0.2.0": three numbers and two dots, nothing else.
@@ -731,15 +735,30 @@ impl App {
         self.db(|d| d.get_setting(&format!("mode.{}", a.key())))
             .ok()
             .flatten()
+            .filter(|v| a.choices().contains(&v.as_str()))
             .and_then(|v| Mode::from_key(&v))
             .unwrap_or_else(|| a.default_mode())
+    }
+
+    /// Why this chat isn't one of the user's own ("a schedule started", "another bot handed over"),
+    /// whoever's turn it is now; None when it is.
+    pub fn not_own_chat(&self, thread: &Thread) -> Option<&'static str> {
+        use crate::asked::Origin;
+        if self.db(|d| d.is_scheduled(&thread.id)).unwrap_or(true) {
+            return Some("a schedule started");
+        }
+        match crate::asked::origin(&thread.id) {
+            Origin::User => None,
+            Origin::Schedule => Some("a schedule started"),
+            Origin::Bot => Some("another bot handed over"),
+        }
     }
 
     pub fn set_mode(&self, action: &str, mode: &str) -> anyhow::Result<()> {
         let a = Action::from_key(action).ok_or_else(|| anyhow!("unknown action \"{action}\""))?;
         let m = Mode::from_key(mode).ok_or_else(|| anyhow!("unknown mode \"{mode}\""))?;
-        if m == Mode::Auto && a != Action::RunCommand {
-            bail!("Auto is only for commands");
+        if !a.choices().contains(&m.key()) {
+            bail!("\"{}\" can be set to {}, not \"{mode}\"", a.label(), a.choices().join(" or "));
         }
         self.db(|d| d.set_setting(&format!("mode.{}", a.key()), m.key()))?;
         self.db(|d| d.ledger_add(None, "settings", a.key(), m.key(), "changed in Settings"))?;
@@ -750,12 +769,7 @@ impl App {
         let modes: Vec<Value> = Action::ALL
             .iter()
             .map(|a| {
-                let choices: &[&str] = if *a == Action::RunCommand {
-                    &["auto", "ask", "always", "never"]
-                } else {
-                    &["ask", "always", "never"]
-                };
-                json!({ "action": a.key(), "label": a.label(), "mode": self.mode(*a).key(), "choices": choices, "mac": a.mac_only(), "beta": a.beta() })
+                json!({ "action": a.key(), "label": a.label(), "mode": self.mode(*a).key(), "choices": a.choices(), "mac": a.mac_only(), "beta": a.beta() })
             })
             .collect();
         let mut prefs = serde_json::Map::new();
@@ -840,11 +854,17 @@ impl App {
         if key == crate::tools::notes::THEME_PREF {
             crate::tools::notes::check_theme(value)?;
         }
+        if key == crate::tools::fill::PREF {
+            crate::tools::fill::check_keys(value)?;
+        }
         if key == "crew" && !matches!(value, "right" | "left" | "off") {
             bail!("crew is \"right\", \"left\" or \"off\"");
         }
         if key == "updates.check" && !matches!(value, "on" | "off") {
             bail!("updates.check is \"on\" or \"off\"");
+        }
+        if key == "updates.beta" && !matches!(value, "on" | "off") {
+            bail!("updates.beta is \"on\" or \"off\"");
         }
         if key == "updates.latest" && !(value.is_empty() || is_version(value)) {
             bail!("updates.latest is a version like 0.2.0, or empty");
@@ -1212,7 +1232,7 @@ pub fn more_pressing(a: &'static str, b: &str) -> &'static str {
 mod countdown_tests {
     use std::{sync::Arc, time::Duration};
 
-    use serde_json::Value;
+    use serde_json::{json, Value};
     use tokio::sync::mpsc;
 
     use super::App;
@@ -1385,6 +1405,59 @@ mod countdown_tests {
         let run = tokio::spawn(async move { a.gate_command(&tt, "rm notes.md", "in /tmp", crate::policy::Kind::last("Deleting files"), None).await });
         assert_eq!(next(&mut rx, "countdown.started").await["label"], "Deleting files");
         assert_eq!(run.await.unwrap(), Ok(()));
+    }
+
+    /// Answers the next card in the chat, as the user would, and gives what the card said.
+    async fn answer(app: &App, t: &str, rx: &mut mpsc::UnboundedReceiver<String>, decision: &str) -> Value {
+        let card = next(rx, "approval.request").await;
+        let shown = card_meta(app, t);
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        app.respond(card["approvalId"].as_str().unwrap(), decision).unwrap();
+        shown
+    }
+
+    /// The user's choice, 2026-12-01: a card before every fill from the password manager. No setting,
+    /// no earlier yes and no "for this chat" takes it away.
+    #[tokio::test]
+    async fn a_password_fill_shows_its_own_card_every_time() {
+        let (app, t, mut rx) = rig();
+        let fill = Action::from_key("password-fill").expect("its own permission");
+        let row = app.settings_json()["modes"].as_array().unwrap().iter().find(|m| m["action"] == "password-fill").cloned().unwrap();
+        assert_eq!((row["mode"].clone(), row["choices"].clone()), (json!("ask"), json!(["ask", "never"])), "Permissions offers no Always");
+        assert!(app.set_mode("password-fill", "always").is_err(), "and the core takes none");
+        // Written straight into the settings: still a card.
+        app.db(|d| d.set_setting("mode.password-fill", "always")).unwrap();
+        // A yes that covers the rest of the task (a sign-in page was just read) doesn't cover it.
+        app.taint(&t, crate::policy::Taint::WebPage);
+        let (a, tt) = (app.clone(), t.clone());
+        let click = tokio::spawn(async move { a.gate(&tt, Action::Click, "Chrome", "click at (10, 10)").await });
+        assert_eq!(answer(&app, &t, &mut rx, "once").await["forTask"], true);
+        assert_eq!(click.await.unwrap(), Ok(()));
+        // "For this chat" counts once: the second fill asks again.
+        for _ in 0..2 {
+            let (a, tt) = (app.clone(), t.clone());
+            let run = tokio::spawn(async move { a.gate(&tt, fill, "Chrome", "").await });
+            let shown = answer(&app, &t, &mut rx, "chat").await;
+            assert_eq!((shown["action"].clone(), shown["onceOnly"].clone()), (json!("password-fill"), json!(true)));
+            assert_eq!(run.await.unwrap(), Ok(()));
+        }
+        app.set_mode("password-fill", "never").unwrap();
+        assert!(app.gate(&t, fill, "Chrome", "").await.unwrap_err().contains("turned off"));
+    }
+
+    #[tokio::test]
+    async fn a_yes_to_a_password_fill_covers_nothing_else() {
+        let (app, t, mut rx) = rig();
+        let fill = Action::from_key("password-fill").expect("its own permission");
+        app.taint(&t, crate::policy::Taint::WebPage);
+        let (a, tt) = (app.clone(), t.clone());
+        let run = tokio::spawn(async move { a.gate(&tt, fill, "Chrome", "").await });
+        assert_ne!(answer(&app, &t, &mut rx, "once").await["forTask"], true);
+        assert_eq!(run.await.unwrap(), Ok(()));
+        let (a, tt) = (app.clone(), t.clone());
+        let click = tokio::spawn(async move { a.gate(&tt, Action::Click, "Chrome", "click at (10, 10)").await });
+        assert_eq!(answer(&app, &t, &mut rx, "deny").await["why"], "Hope just read a web page", "the click still asks");
+        assert!(click.await.unwrap().is_err());
     }
 
     /// The user's choice, 2026-12-17: after outside text, one yes covers the rest of the task in every

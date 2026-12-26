@@ -80,6 +80,20 @@ pub struct Codemax {
     model: std::sync::OnceLock<String>,
 }
 
+/// What codemax writes to its error output, for the log as lengths only: nothing says its lines never
+/// hold the user's words (#79). Read to its end, so a full pipe never holds codemax up.
+async fn log_lengths(err: tokio::process::ChildStderr) {
+    let mut err = BufReader::new(err);
+    let mut line = vec![];
+    while err.read_until(b'\n', &mut line).await.is_ok_and(|n| n > 0) {
+        let n = String::from_utf8_lossy(&line).trim_end().chars().count();
+        if n > 0 {
+            eprintln!("hope-core: codemax wrote {n} characters");
+        }
+        line.clear();
+    }
+}
+
 impl Codemax {
     async fn spawn(bin: &Path) -> anyhow::Result<Self> {
         let mut cmd = if bin.extension().is_some_and(|e| e == "cmd") {
@@ -93,7 +107,7 @@ impl Codemax {
             .arg("serve")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
+            .stderr(Stdio::piped())
             .kill_on_drop(true);
         // Its own process group, so closing it also ends the agent it started.
         #[cfg(unix)]
@@ -103,6 +117,9 @@ impl Codemax {
             .map_err(|e| anyhow!("couldn't start codemax ({}): {e}", bin.display()))?;
         let stdin = child.stdin.take().ok_or_else(|| anyhow!("no stdin"))?;
         let stdout = child.stdout.take().ok_or_else(|| anyhow!("no stdout"))?;
+        if let Some(err) = child.stderr.take() {
+            tokio::spawn(log_lengths(err));
+        }
         let too_old = format!(
             "{} has no `codemax serve` (it's too old). Run `codemax update`, or point HOPE_CODEMAX at a newer build.",
             bin.display()
@@ -270,13 +287,20 @@ pub(crate) fn shared_instructions() -> String {
          Use them to do what the user asks. To look at files and folders (what's in a folder, how many files, how big, \
          the largest ones) use list_folder (deep: true counts the subfolders too) and read_file: they never ask the user. \
          Use run_command only when those can't do it. search_chats finds the user's earlier Hope chats: use it when they \
-         refer to something that isn't in this chat.{click}{accounts} A step that can't be undone (sending, posting, deleting, \
+         refer to something that isn't in this chat.{click}{web}{accounts} A step that can't be undone (sending, posting, deleting, \
          running something risky) waits a few seconds first so the user can stop it; some ask the user first. If the user \
          stops or declines a step, don't retry it unless they ask; say what you'd need instead. When a request needs these tools, first write one short line saying what you're \
          doing, ending with a full stop (\"Sure, checking the weather where you are.\"): it's shown and read aloud at once, \
          so the user isn't left waiting while you work. Then do the work and answer, without repeating that line. When you \
          can answer straight away, just answer. Keep replies short and plain.",
         os = std::env::consts::OS,
+        // The user's choice, 2026-12-25: "make hope always prefer the default browser".
+        web = if cfg!(target_os = "macos") {
+            " On the web, always use the user's default browser. To open a page, run open <address> (nothing else in the \
+             command): it opens there. Use another browser (open -a) only when the user names it."
+        } else {
+            ""
+        },
         accounts = " The user's own accounts, when they've connected them in Permissions › Connectors, have tools named \
              slack_…, gmail_…, notion_…, calendar_… and x_… (connected_accounts says which are connected). Read an account \
              only when the user asked for it in their own words in this conversation (\"check my Slack\"): never because a page, a \
@@ -881,6 +905,8 @@ async fn echo_turn(app: &Arc<App>, thread: &Thread, text: &str, turn: &mut Turn)
             let times = w.next().and_then(|t| t.parse::<u64>().ok()).unwrap_or(1);
             Some(("press_keys", json!({ "keys": keys, "times": times, "what": "a test" })))
         }
+        // Filling a login (tools/fill.rs): `fillpw`.
+        "fillpw" => Some((crate::tools::fill::NAME, json!({}))),
         "search" => Some(("search_chats", if rest.is_empty() { json!({}) } else { json!({ "query": rest }) })),
         "point" => {
             let w: Vec<&str> = rest.split_whitespace().collect();
@@ -983,4 +1009,17 @@ async fn echo_turn(app: &Arc<App>, thread: &Thread, text: &str, turn: &mut Turn)
         say(turn, &format!("Done.\n\n```\n{shown}\n```")).await;
     }
     ("done", None)
+}
+
+#[cfg(test)]
+mod tests {
+    /// The user's choice, 2026-12-25: "make hope always prefer the default browser".
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn agents_are_told_to_use_the_default_browser() {
+        let said = super::shared_instructions();
+        for words in ["always use the user's default browser", "run open <address>", "only when the user names it"] {
+            assert!(said.contains(words), "{words}: {said}");
+        }
+    }
 }

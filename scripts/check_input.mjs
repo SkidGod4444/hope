@@ -340,6 +340,56 @@ function waylandRig({ missing = "", caps = false, glide = async () => 0, cancell
   ok(mail?.note === "Mail|com.apple.mail", `Hope in front: the app the user came from (${JSON.stringify(mail)})`);
 }
 {
+  // A browser with no name in the core's list is still said to be one ("|web").
+  const rigged = (isBrowser) => createInput({
+    addon: () => ({ frontmostPid: () => 9 }), screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }) }, platform: "darwin",
+    refuseOwn: () => {}, refuseKeyboard: () => {}, needAccess: () => {}, cancelled: () => false, stub: () => false,
+    appOfPid: async () => "/Applications/Nova.app/Contents/MacOS/Nova", bundleOf: async () => "example.nova", isBrowser,
+  });
+  const web = await rigged(async (dir) => dir === "/Applications/Nova.app").frontApp({});
+  ok(web.note === "Nova|example.nova|web", `an app that is a browser says so (${JSON.stringify(web)})`);
+  const not = await rigged(async () => false).frontApp({});
+  ok(not.note === "Nova|example.nova", `one that isn't doesn't (${JSON.stringify(not)})`);
+  const broken = await rigged(async () => { throw new Error("made up"); }).frontApp({});
+  ok(broken.note === "Nova|example.nova", `a check that fails leaves the name and id (${JSON.stringify(broken)})`);
+}
+{
+  // Which apps are browsers: the user's default, or one carrying Chromium's scripting description.
+  const { isBrowser } = await import("../electron/browsers.mjs").catch(() => ({}));
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hope-browsers-"));
+  const app = (name, sdef) => {
+    const at = path.join(dir, `${name}.app`);
+    fs.mkdirSync(path.join(at, "Contents", "Resources"), { recursive: true });
+    if (sdef) fs.writeFileSync(path.join(at, "Contents", "Resources", "scripting.sdef"), sdef);
+    return at;
+  };
+  const chromium = '<suite code="CrSu"><class code="cwin"><property name="mode"/><property name="active tab"/></class><class code="CrTb"/></suite>';
+  const [nova, terminal, usual] = [app("Nova", chromium), app("Terminal", '<suite code="Itrm"/>'), app("Foxlike")];
+  const is = async (at) => (await isBrowser?.(at, async () => usual)) ?? "missing";
+  const said = [await is(nova), await is(terminal), await is(usual), await is(path.join(dir, "Gone.app"))];
+  ok(JSON.stringify(said) === "[true,false,true,false]", `a Chromium one, a terminal, the default one, none (${JSON.stringify(said)})`);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+{
+  // Safari's windows before its tab is read (macapps/browser.rs): only a count goes back.
+  const asked = [];
+  const rigged = (answer, allowed = true) => createInput({
+    addon: () => (answer === undefined ? {} : { safariNormalWindows: async (t) => (asked.push(t), answer) }), screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }) }, platform: "darwin",
+    refuseOwn: () => {}, refuseKeyboard: () => {}, cancelled: () => false, stub: () => false,
+    needAccess: () => { if (!allowed) throw new Error("Turn on Accessibility"); },
+  });
+  const said = await rigged(2).safariWindows?.({ title: "My bank" });
+  ok(said?.note === "2" && asked[0] === "My bank" && !/bank/i.test(said.log), `how many normal windows have the name; the log doesn't say the name (${JSON.stringify(said)})`);
+  const fails = async (r) => { try { return `answered ${JSON.stringify(await r.safariWindows({ title: "x" }))}`; } catch (e) { return e.message; } };
+  const [none, off, old] = [await fails(rigged(-1)), await fails(rigged(1, false)), await fails(rigged(undefined))];
+  ok(/can't tell/.test(none), `an answer that isn't a count: refused (${none})`);
+  ok(/Turn on Accessibility/.test(off), `no permission to look: says so (${off})`);
+  ok(/can't tell/.test(old), `an add-on without it: refused (${old})`);
+}
+{
   const { appName } = await import("../electron/input.mjs");
   const cases = [
     ["/System/Applications/Messages.app/Contents/MacOS/Messages", "Messages"],

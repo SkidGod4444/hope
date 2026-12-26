@@ -77,7 +77,9 @@ jobs:
           python3 -I scripts/core_messages_turn.py core/target/debug/hope-core "$(mktemp -d)"
           python3 -I scripts/core_shortcuts_turn.py core/target/debug/hope-core "$(mktemp -d)"
           python3 -I scripts/core_browser_turn.py core/target/debug/hope-core "$(mktemp -d)"
+          python3 -I scripts/core_fill_turn.py core/target/debug/hope-core "$(mktemp -d)"
           python3 -I scripts/core_quit_turn.py core/target/debug/hope-core "$(mktemp -d)"
+          python3 -I scripts/core_agent_log_turn.py core/target/debug/hope-core "$(mktemp -d)"
       - name: Pages
         run: bunx tsc --noEmit -p . && bun run account && bunx vite build
       # Sign-in (Clerk): only Clerk's keys in its token file, Hope's page keeps its strict policy and no
@@ -193,7 +195,11 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1440x900x24" node scripts/snapshots.mjs snapshots
           else node scripts/snapshots.mjs snapshots; fi
           # The Mac also draws the Windows and Linux versions of the pages, the reference for those systems.
-          if [ "$RUNNER_OS" = macOS ]; then node scripts/snapshots.mjs snapshots win32 && node scripts/snapshots.mjs snapshots linux; fi
+          # On lines of their own: joined by "&&", a problem in the first skips the second and still passes.
+          if [ "$RUNNER_OS" = macOS ]; then
+            node scripts/snapshots.mjs snapshots win32
+            node scripts/snapshots.mjs snapshots linux
+          fi
           node scripts/audit.mjs snapshots --max cursor=0,name=0,keyboard=0,focus=0,contrast=0,clipped=0,offWindow=0
       - name: Packaged app (unpacked folder) checks itself and draws the same pages
         shell: bash

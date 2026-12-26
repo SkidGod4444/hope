@@ -6,12 +6,13 @@ What Hope lets an agent do, what waits a moment first, and what it never does. D
 ## Hope does it; what can't be undone counts down
 
 (the user's choice, 2026-12-17; `policy::decide` in `core/src/policy.rs`, `App::count_down` in
-`core/src/app.rs`). There are no "Allow once / Don't allow" cards in normal use. Each step is one of:
+`core/src/app.rs`). There are no "Allow once / Don't allow" cards in normal use, except before a fill
+from your password manager ([below](#signing-in-with-your-password-manager)). Each step is one of:
 
 | | When | What happens |
 |---|---|---|
 | **Refuse** | the permission is **Never**; or it reaches an off-limits place (below), a password or a payment | not done; the agent is told not to try another way |
-| **Ask** | only where you set **Ask** in Permissions; scheduled chats' commands, files, screen, clicks, typing and every step that can't be undone; and after outside text (below) | the OK card, as before |
+| **Ask** | every fill from your password manager; where you set **Ask** in Permissions; scheduled chats' commands, files, screen, clicks, typing and every step that can't be undone; and after outside text (below) | the OK card, as before |
 | **Count down** | a step that can't be undone: sending or posting to other people (Gmail, Slack, X, invitations), deleting in an account, running a shortcut, connector changes, a risky command (deleting, running code, sending data online, installs, git, admin, other apps), a click on Buy or Send (below), Return in Messages or Mail | the pill says "Sending email in 3… Esc to stop" and ticks 3, 2, 1; then it runs |
 | **Do** | everything else: reading, a file written or changed (its old copy is kept for Undo), notes, drafts, events and reminders added, a command that only looks | done at once |
 
@@ -54,7 +55,8 @@ selection (you put them there).
 
 **A look at the screen** (the user's middle ground, 2026-12-17; `policy::screen_taint`): a picture
 taken with a browser in front (Safari, Chrome, Arc, Firefox, Edge, Brave, Aside, Opera, Vivaldi,
-Orion and others, known by bundle id or name), Mail or Messages counts, but weaker. Only that turn's
+Orion and others, known by bundle id or name; your default browser; and any other built on Chromium,
+known by its scripting commands: `electron/browsers.mjs`), Mail or Messages counts, but weaker. Only that turn's
 commands, steps that count down (send, delete, Buy/Pay, Submit, Return in Messages or Mail) and
 changes in an account (Gmail, Slack, Notion, Calendar, X, Outlook, even a draft) ask, saying
 "Asking because Hope just looked at a web page". Plain clicks, typing, keys and scrolls stay free,
@@ -210,15 +212,44 @@ input. Schedules and new bots can't run one; what it gives back is fenced as dat
 ## Your browser's front tab
 
 (macOS: `read_browser_tab`, `core/src/macapps/browser.rs`): its
-address and title in Safari, Chrome or Brave, through each browser's own scripting (macOS asks
-once per browser). Only once you point at it in the chat: "this", "current" or "my" with page,
-tab or site ("summarise this page"), or the browser named ("in Safari"); a bare "page" or "link"
-doesn't count. It reads the browser named, else the one in front (asking from the bar gives the
-keyboard back to it), else the only one open; with two open it asks. Never the page's text
-(Chrome and Brave would need "Allow JavaScript from Apple Events", which Hope never turns
-on), never an incognito window in Chrome or Brave, never a browser that isn't open. Safari
-doesn't say whether a window is private, so a private Safari window's address and title can be
-read. An address can hold a sign-in token, so it goes only to the agent: never the activity log.
+address and title in Safari and in any browser built on Chromium (Chrome, Arc, Brave, Edge,
+Vivaldi, Aside and new ones: Hope looks for Chromium's own scripting commands in the app, not for a
+name on a list), through each browser's own scripting (macOS asks once per browser). Only once you
+point at it in the chat: "this", "current" or "my" with page, tab or site ("summarise this page"),
+or the browser named ("in Safari"); a bare "page" or "link" doesn't count, nor does another app that
+opens web links, such as a terminal ("in Terminal"). It reads the browser
+named, else the one in front (asking from the bar gives the keyboard back to it), else your default
+browser if it's open, else the only one open; otherwise it asks. A default browser it can't read
+(Firefox) is said, never swapped for another. Never the page's text (that would need "Allow
+JavaScript from Apple Events", which Hope never turns on) and never a browser that isn't open. To
+open a page, agents use your default browser unless you name another.
+
+Never a private window. A Chromium window is read only when it says its mode is "normal". Safari's
+scripting doesn't say, so Hope counts Safari's normal windows on the screen through Accessibility
+(they have a tab group button, or a new tab group button with the sidebar open; private ones have
+neither) and reads the tab only when every window with
+that name is a normal one. When it can't tell (no Accessibility, Safari on another desktop or
+minimised), it doesn't read, and says so. An address can hold a sign-in token, so it goes only to
+the agent: never the activity log.
+
+## Signing in with your password manager
+
+(Beta; macOS: `fill_login`, `core/src/tools/fill.rs`.) Hope presses your password manager's own fill
+shortcut on the sign-in page in front, and the manager finds the login for that site. Hope never
+holds, reads or asks for a password, and never uses a manager's command line. Pick the shortcut in
+Permissions: 1Password (⌘\), Bitwarden or Dashlane (⇧⌘L), KeePassXC (⌃⇧U), or press your own.
+
+- **A card before every fill**, naming the browser in front as macOS reports it (never in the
+  agent's words): an unlocked manager may fill without asking for Touch ID. There is no "Always"
+  and no "for this chat", and no other yes covers it.
+- Only in a web browser, and only if the browser the card named is still in front after your yes.
+- Only in your own chats, never a schedule's or a bot's.
+- `press_keys` refuses those shortcuts (and KeePassXC's ⌃⇧P), whatever app is in front, so ⇧⌘L won't
+  toggle Safari's sidebar for an agent either.
+
+Not covered, said plainly: the card guards Hope's own tool and those shortcuts. While your manager is
+unlocked, an agent can still click its menus and windows, open its quick search or browser pop-up
+(⌥⌘\, ⇧⌘X, Keeper's ⇧⌘K), or run a command that presses keys (that counts down).
 
 ## Your clipboard
 
@@ -359,5 +390,8 @@ without asking, and agents are told to use it instead of a command.
 back as expired.
 - A replaced file is backed up first (`<data>/journal/<chat>/`).
 - Every attempt is in the Activity log.
+- What codemax (the program that runs Claude Code and Codex) writes to its error output isn't kept,
+  only how long it was: it can hold what you typed or asked. With your own API key, Hope's own agent
+  program runs instead, and its error lines do go to Hope's log.
 - The windows have a strict CSP: model output can't load remote images or scripts. Replies are plain
 Markdown, and nothing in a reply is ever run or loaded ([Replies](development.md#replies)).

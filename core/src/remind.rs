@@ -30,7 +30,6 @@ use tokio::sync::oneshot;
 
 use crate::{
     app::App,
-    asked::Origin,
     policy::Action,
     store::{Reminder, Thread},
 };
@@ -255,16 +254,7 @@ pub fn text_of(args: &Value) -> Result<String, String> {
 /// Only the user's own chats: refused (and logged) in a chat a schedule started or another bot was
 /// handed, whoever's turn it is now.
 fn own_chat(app: &App, thread: &Thread, target: &str) -> Result<(), String> {
-    let why = if app.db(|d| d.is_scheduled(&thread.id)).unwrap_or(true) {
-        Some("a schedule started")
-    } else {
-        match crate::asked::origin(&thread.id) {
-            Origin::User => None,
-            Origin::Schedule => Some("a schedule started"),
-            Origin::Bot => Some("another bot handed over"),
-        }
-    };
-    let Some(why) = why else { return Ok(()) };
+    let Some(why) = app.not_own_chat(thread) else { return Ok(()) };
     app.ledger(&thread.id, Action::QuickReminders, target, "blocked (not your chat)", "");
     Err(format!(
         "Quick reminders are only for the user's own chats, never one {why}: text read there (a web page, an email) mustn't be able to put a notification on their screen. If they want one, they ask in a chat of their own."
