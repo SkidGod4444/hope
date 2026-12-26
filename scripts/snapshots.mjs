@@ -178,6 +178,7 @@ const SHOTS = [
   ["settings-dictation-key", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "settings-dictation-key.js"), HOPE_SNAPSHOT_APPLE_DICTATION: "1" }],
   // Settings › Account with Hope's server (made-up answers, no server): nothing bought, credits, a refused card, out of reach.
   ["account-start", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "account.js"), HOPE_SNAPSHOT_ACCOUNT: "{\"known\": {\"access\": {\"ownAgent\": false, \"hopeAI\": false, \"voice\": false, \"selected\": null, \"topUp\": \"none\"}}, \"account\": {\"signedIn\": true, \"access\": {\"ownAgent\": false, \"hopeAI\": false, \"voice\": false, \"selected\": null, \"topUp\": \"none\"}, \"credits\": null, \"prices\": {\"currency\": \"USD\", \"taxOnTop\": true, \"start\": {\"cents\": 2000, \"credits\": 25}, \"topUp\": {\"cents\": 1000, \"credits\": 10}, \"ownAgent\": {\"cents\": 599, \"every\": \"month\"}}, \"ownAgent\": {\"status\": null, \"access\": false, \"paidThrough\": null, \"renews\": false}}}" }],
+  ["plan-tools", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "plan-tools.js"), HOPE_SNAPSHOT_ACCOUNT: "{\"known\": {\"access\": {\"ownAgent\": false, \"hopeAI\": false, \"voice\": false, \"selected\": null, \"topUp\": \"none\"}}, \"account\": {\"signedIn\": true, \"access\": {\"ownAgent\": false, \"hopeAI\": false, \"voice\": false, \"selected\": null, \"topUp\": \"none\"}, \"credits\": null, \"prices\": {\"currency\": \"USD\", \"taxOnTop\": true, \"start\": {\"cents\": 2000, \"credits\": 25}, \"topUp\": {\"cents\": 1000, \"credits\": 10}, \"ownAgent\": {\"cents\": 599, \"every\": \"month\"}}, \"ownAgent\": {\"status\": null, \"access\": false, \"paidThrough\": null, \"renews\": false}}}" }],
   ["account-credits", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "account.js"), HOPE_SNAPSHOT_ACCOUNT: "{\"known\": {\"access\": {\"ownAgent\": true, \"hopeAI\": true, \"voice\": true, \"selected\": \"hope_ai\", \"topUp\": \"none\"}}, \"account\": {\"signedIn\": true, \"access\": {\"ownAgent\": true, \"hopeAI\": true, \"voice\": true, \"selected\": \"hope_ai\", \"topUp\": \"none\"}, \"credits\": {\"available\": 12.5}, \"topUpDollars\": 25, \"prices\": {\"currency\": \"USD\", \"taxOnTop\": true, \"start\": {\"cents\": 2000, \"credits\": 25}, \"topUp\": {\"cents\": 1000, \"credits\": 10}, \"topUpDollars\": {\"min\": 5, \"max\": 100}, \"ownAgent\": {\"cents\": 599, \"every\": \"month\"}}, \"ownAgent\": {\"status\": null, \"access\": false, \"paidThrough\": null, \"renews\": false}}}" }],
   ["account-card", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "account.js"), HOPE_SNAPSHOT_ACCOUNT: "{\"known\": {\"access\": {\"ownAgent\": true, \"hopeAI\": false, \"voice\": false, \"selected\": null, \"topUp\": \"card_failed\"}}, \"account\": {\"signedIn\": true, \"access\": {\"ownAgent\": true, \"hopeAI\": false, \"voice\": false, \"selected\": null, \"topUp\": \"card_failed\"}, \"credits\": {\"available\": 0}, \"prices\": {\"currency\": \"USD\", \"taxOnTop\": true, \"start\": {\"cents\": 2000, \"credits\": 25}, \"topUp\": {\"cents\": 1000, \"credits\": 10}, \"ownAgent\": {\"cents\": 599, \"every\": \"month\"}}, \"ownAgent\": {\"status\": \"active\", \"access\": true, \"paidThrough\": \"2027-01-09T00:00:00.000Z\", \"renews\": true}}}" }],
   ["account-unreachable", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "account.js"), HOPE_SNAPSHOT_ACCOUNT: "{\"known\": {\"reason\": \"unreachable\"}, \"account\": {\"unreachable\": true}}" }],
@@ -668,9 +669,11 @@ for (const theme of ["light", "dark"])
         hidden(res.bare) &&
         res.usual.none === null &&
         // Hope Basic with no AI app here: says what to do, as a key was the other way.
-        (basic ? /Install Claude Code or Codex/.test(res.bare.none ?? "") : res.bare.none === null) &&
+        (basic ? /Install one \(Claude Code, Codex, .*Antigravity\)/.test(res.bare.none ?? "") : res.bare.none === null) &&
         res.saved.keys.includes("Your own API keys") &&
-        res.saved.ais.includes("Claude (your API key)");
+        // Hope Basic runs on AI tools only: a saved key can be removed there, not picked, by a bot either.
+        res.saved.ais.includes("Claude (your API key)") === !basic &&
+        (!basic || (res.onKey?.missing?.includes("not on an API key") && res.bot && !res.bot.some((e) => /API key/.test(e)) && res.bot.some((e) => /Claude Code/.test(e))));
       if (!ok) problems.push(`${name} ${theme}: own keys should be hidden, but not a saved one (${JSON.stringify(res)})`);
       else note += " own keys hidden; a saved one still shown";
     }
@@ -729,6 +732,20 @@ for (const theme of ["light", "dark"])
       }
       if (why.length) problems.push(`${name} ${theme}: ${why.join("; ")} (${JSON.stringify(res)})`);
       else note += " the logo at the left edge, two columns of cards, short times that move, nothing cut";
+    }
+    if (name === "plan-tools") {
+      // Hope Basic is only sold where it can run: no AI tool on this computer, no Start (a saved key isn't one).
+      let res = null;
+      try {
+        res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
+      } catch {}
+      const ok =
+        res?.none?.button === "Check again" && /Needs an AI tool on this computer, and there's none yet/.test(res.none.text) &&
+        res.keyOnly.button === "Check again" &&
+        res.grok.button === "Start" && /On this computer: Grok\./.test(res.grok.text) && /Antigravity/.test(res.grok.text) &&
+        res.unknown.button === "Start" && !/On this computer:/.test(res.unknown.text);
+      if (!ok) problems.push(`${name} ${theme}: Hope Basic should need an AI tool here (${JSON.stringify(res)})`);
+      else note += " Hope Basic: Start only with an AI tool here";
     }
     if (name === "settings-updates") {
       // The switch saves "off" and "on"; a newer version shows with a link to the releases page; and

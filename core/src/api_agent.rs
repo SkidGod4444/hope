@@ -51,6 +51,11 @@ pub fn runs_claude(engine: &str) -> bool {
     engine == CLAUDE_ENGINE || engine == HOPE_ENGINE
 }
 
+/// Whether an engine runs on the user's own API key.
+pub fn on_own_key(engine: &str) -> bool {
+    engine != HOPE_ENGINE && provider(engine).is_some()
+}
+
 /// What a working agent (a bot, and the chats it's handed tasks in) runs on there: (model, name
 /// shown), the first the default. The main agent and the user's own chats keep Settings › AI's
 /// model. The user's choice (2026-12-09): Opus 5.5 for the main agent, Sonnet 5.5 or Haiku 5.5 for

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { KEYS, agentName, agreeToVoice, errorText, hopeServerBuild, keysLabel, loadAgents, noVoicePlan, pickAi, savePref, useStore, voiceAsks, type Agent } from "./store";
-import { HOPE_AI, OWN_KEY_AIS, aiChoices, currentAi, offersOwnKeys } from "./ai";
+import { AI_TOOLS, HOPE_AI, OWN_KEY_AIS, aiChoices, currentAi, offersOwnKeys } from "./ai";
 import { useBots } from "./bots";
 import { HopePlans } from "./HopeAccount";
 import { lockedBy, lockNoun, Segmented, PageShell, SectionTitle, Card, Row, Disclosure } from "./ui";
@@ -235,7 +235,8 @@ function AiChoice() {
     if (!agents) loadAgents().catch(() => {});
   }, []);
   const now = currentAi(agents, picked);
-  const ownKeys = useOwnKeys();
+  // Hope Basic runs on AI tools only: a key saved earlier can be removed below, not picked.
+  const ownKeys = useOwnKeys() && !basic;
   const list = aiChoices(agents, ownKeys);
   const hope = list.find((a) => a.id === HOPE_AI);
   const others = list.filter((a) => a.id !== HOPE_AI);
@@ -259,13 +260,15 @@ function AiChoice() {
         {agents && !list.length && <p className="px-4 py-2.5 text-[13.5px] text-muted">No AI found on this computer.{ownKeys && " Add a key below."}</p>}
         {agents && now && !list.some((a) => a.id === now) && (
           <p data-ai-missing className="px-4 py-2 text-[13px] leading-snug text-ink">
-            Hope is set to run on {agentName(now)}, which isn't on this computer. Pick another.
+            {basic && OWN_KEY_AIS.includes(now)
+              ? `Hope is set to run on ${agentName(now)}. Hope Basic runs on an AI tool on this computer, not on an API key. Pick one.`
+              : `Hope is set to run on ${agentName(now)}, which isn't on this computer. Pick another.`}
           </p>
         )}
-        {/* Hope Basic runs on an AI app here, and there's none ready. */}
-        {agents && basic && !ownKeys && !usual && (
+        {/* Hope Basic runs on an AI tool here, and there's none ready. */}
+        {agents && basic && !usual && (
           <p data-ai-none className="px-4 py-2 text-[13px] leading-snug text-ink">
-            Hope Basic runs on an AI app on this computer. Install Claude Code or Codex, sign in to it, then{" "}
+            Hope Basic runs on an AI tool on this computer. Install one ({AI_TOOLS}), sign in to it, then{" "}
             <button type="button" className="underline underline-offset-2" onClick={loadAgents}>
               check again
             </button>
@@ -376,6 +379,7 @@ function OwnVoiceSettings() {
 function AiSettings() {
   const server = useStore(hopeServerBuild);
   const onKey = useStore((s) => OWN_KEY_AIS.includes(s.prefs.agent ?? ""));
+  const basic = useStore(noVoicePlan);
   const ownKeys = useOwnKeys();
   // The agent picker shows them ready once a key is saved.
   const saved = () => void loadAgents();
@@ -389,7 +393,9 @@ function AiSettings() {
         summary={
           <span className="min-w-0 flex-1">
             <span className="block text-[15px] font-medium">Your own API keys</span>
-            <span className="mt-0.5 block text-[13px] text-muted">Run Hope on your own Anthropic or OpenAI account.</span>
+            <span className="mt-0.5 block text-[13px] text-muted">
+              {basic ? "Hope Basic doesn't use these. You can remove a saved one here." : "Run Hope on your own Anthropic or OpenAI account."}
+            </span>
           </span>
         }
       >

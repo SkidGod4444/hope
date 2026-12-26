@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pencil, Plus } from "lucide-react";
-import { agentName, call, errorText, loadAgents, toast, useStore } from "./store";
-import { currentAi } from "./ai";
+import { agentName, call, errorText, loadAgents, noVoicePlan, toast, useStore } from "./store";
+import { OWN_KEY_AIS, currentAi } from "./ai";
 import { Disclosure } from "./ui";
 import { BOT_MODELS, runsClaude, MAY, MAY_ACCOUNTS, MAY_NEW, mayText, modelText, useBots, type Bot } from "./bots";
 import { DeleteButton, MascotAvatar } from "./parts";
@@ -19,7 +19,8 @@ export function BotsSettings() {
   useEffect(() => {
     if (!agents) loadAgents().catch(() => {});
   }, []);
-  const engines = (agents ?? []).filter((a) => a.installed);
+  const basic = useStore(noVoicePlan); // Hope Basic: AI tools only, no API key
+  const engines = (agents ?? []).filter((a) => a.installed && !(basic && OWN_KEY_AIS.includes(a.id)));
   // A new bot starts on the AI from Settings (the editor still lets it be another).
   const firstEngine = () => currentAi(agents, prefAgent) ?? "";
 

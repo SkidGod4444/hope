@@ -545,6 +545,8 @@ impl App {
             .filter(|a| a["installed"] == true)
             .filter_map(|a| a["id"].as_str())
             .filter(|id| *id != crate::agent::ECHO && *id != crate::api_agent::HOPE_ENGINE)
+            // With Hope's server the AI here is a tool, never a saved API key (hope_gate.rs).
+            .filter(|id| !(self.hope_gate.on() && crate::api_agent::on_own_key(id)))
             .collect();
         let was = self.db(|d| d.get_setting(AI_HERE)).ok().flatten().unwrap_or_else(|| "claude".into());
         if ready.is_empty() || ready.contains(&was.as_str()) || self.db(|d| d.set_setting(AI_HERE, ready[0])).is_err() {
