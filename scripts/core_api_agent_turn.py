@@ -336,12 +336,21 @@ def countdown_turn(name, stop=None):
     app.send("threads.send", id=t_c, text=f"delete {name}")
     started = app.wait(lambda m: m.get("event") == "countdown.started" and m.get("threadId") == t_c, 30) or {}
     still = os.path.exists(path)
-    said = None
-    if stop == "app": said = app.call("countdowns.stop", id=started.get("id"))
-    elif stop == "typed": said = app.call("threads.send", id=t_c, text="No, stop.")
-    elif stop == "turn": said = app.call("threads.cancel", id=t_c)
-    ended = app.wait(lambda m: m.get("event") == "countdown.ended" and m.get("id") == started.get("id"), 10) or {}
-    end = app.wait(lambda m: m.get("event") == "turn.ended" and m.get("threadId") == t_c, 30) or {}
+    ask = None
+    if stop == "app": ask = app.send("countdowns.stop", id=started.get("id"))
+    elif stop == "typed": ask = app.send("threads.send", id=t_c, text="No, stop.")
+    elif stop == "turn": ask = app.send("threads.cancel", id=t_c)
+    # The answer, the step's end and the turn's end, in any order: a stopped turn ends about 2 ms after
+    # its step, from another thread, so a busy computer can say them the other way round.
+    got = {}
+    def all_in(m):
+        if ask and m.get("id") == ask and "event" not in m: got["said"] = m
+        elif m.get("event") == "countdown.ended" and m.get("id") == started.get("id"): got["ended"] = m
+        elif m.get("event") == "turn.ended" and m.get("threadId") == t_c: got["end"] = m
+        return len(got) == (3 if ask else 2)
+    app.wait(all_in, 40)
+    if "error" in got.get("said", {}): raise RuntimeError(got["said"]["error"])
+    said, ended, end = got.get("said", {}).get("result"), got.get("ended", {}), got.get("end", {})
     nxt = fake.requests[n_req + 1]["body"] if len(fake.requests) > n_req + 1 else {}
     return dict(started=started, still=still, ended=ended, end=end, said=said, cards=len(app.cards) - n_cards, exists=os.path.exists(path), next=json.dumps(nxt))
 r = countdown_turn("doomed.txt")
