@@ -15,7 +15,7 @@ let refuse = "";
     },
   },
 };
-const { aiChoices, currentAi } = await import("../ui/src/ai");
+const { aiChoices, currentAi, offersOwnKeys } = await import("../ui/src/ai");
 const { get, pickAi, pickMainEngine, set } = await import("../ui/src/store");
 
 let failed = 0;
@@ -40,6 +40,17 @@ eq("no Hope server and nothing here: the test engine", currentAi([row("claude", 
 eq("nothing at all", currentAi([row("claude", false)], undefined), null);
 eq("not looked yet", currentAi(null, undefined), null);
 eq("Settings lists Hope's AI first, what isn't ready last, the test engine after that", aiChoices([row("grok", false), ...local, row("hope-ai", false), echo]).map((a: any) => a.id), ["hope-ai", "claude", "codex", "grok", "echo"]);
+
+// The user's own Anthropic and OpenAI keys: hidden for now in a build with Hope's server, but never
+// from someone still on one, who has to be able to change or remove it.
+const keyed = (saved: boolean) => [...local, row("hope-ai"), row("anthropic-api", saved), row("openai-api", false)];
+eq("own keys, Hope's server: hidden", offersOwnKeys(true, keyed(false), ["hope-ai", "claude", null, undefined]), false);
+eq("own keys, Hope's server, a key saved: shown", offersOwnKeys(true, keyed(true), []), true);
+eq("own keys, Hope's server, something still runs on one: shown", offersOwnKeys(true, keyed(false), ["claude", "openai-api"]), true);
+eq("own keys, not known yet whether there's a server: hidden (no flash)", offersOwnKeys(undefined, null, []), false);
+eq("own keys, no Hope server: shown", offersOwnKeys(false, keyed(false), []), true);
+eq("hidden: Settings' list leaves them out", aiChoices([...keyed(false), echo], false).map((a: any) => a.id), ["hope-ai", "claude", "codex", "echo"]);
+eq("shown: they're in it", aiChoices([...keyed(false), echo], true).map((a: any) => a.id), ["hope-ai", "claude", "codex", "anthropic-api", "openai-api", "echo"]);
 
 // Picking one in Settings moves the main agent too, so the bar never stays on the old one.
 set({ threads: [{ id: "m1", title: "Main", agent: "hope-ai", main: true } as any, { id: "w", title: "Work", agent: "codex" } as any], prefs: {} });

@@ -133,7 +133,9 @@ helper's name in its header) and pick **Move to …**, or **Let Hope pick** to g
 the look, keys and dictation, voice, and updates. **Permissions**, beside it, keeps everything about what
 may be done: each action, your connected accounts, your bots, and what's off limits.
 
-With your own Anthropic key, **Settings › AI › Your own API keys › Claude model** is what your main agent and your own
+Your own Anthropic and OpenAI keys are hidden for now in the app that comes with Hope's server, except
+where one is already saved or in use; a build without the server has them. With your own Anthropic
+key, **Settings › AI › Your own API keys › Claude model** is what your main agent and your own
 chats run on (Opus 5.5 unless you change it). A bot on Claude runs on its own, cheaper model,
 picked in **Permissions › Bots**: Sonnet 5.5 (the default) or Haiku 5.5 for small, quick jobs. Bots
 think at medium effort, which keeps them quick and cheap. The tasks your agents hand to that bot run

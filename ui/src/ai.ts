@@ -5,6 +5,14 @@ import type { Agent } from "./store";
 export const HOPE_AI = "hope-ai";
 /** Hope's own agent on the user's own keys (the same file's ENGINES). */
 export const OWN_KEY_AIS = ["anthropic-api", "openai-api"];
+/** Whether Settings offers those keys. In a build with Hope's server they're hidden for now (the user,
+ * 2026-12-26), but not from someone still on one: a key saved, or the pick, an agent or a bot running
+ * on it (`using`), so it can be changed or removed. A build with no Hope server has them.
+ * `server`: undefined until that's known (hidden, so nothing flashes by). */
+export function offersOwnKeys(server: boolean | undefined, agents: Agent[] | null, using: (string | null | undefined)[]): boolean {
+  if (server === false) return true;
+  return using.some((id) => !!id && OWN_KEY_AIS.includes(id)) || !!agents?.some((a) => a.installed && OWN_KEY_AIS.includes(a.id));
+}
 /** The test engine (no AI). */
 const ECHO = "echo";
 
@@ -21,8 +29,9 @@ export function currentAi(agents: Agent[] | null, picked: string | null | undefi
   return (ready.find((a) => a.id !== ECHO) ?? ready[0])?.id ?? null;
 }
 
-/** Settings' list: Hope's own first, then what's ready here, then what isn't, the test engine last. */
-export function aiChoices(agents: Agent[] | null): Agent[] {
+/** Settings' list: Hope's own first, then what's ready here, then what isn't, the test engine last.
+ * `ownKeys`: with the ones on the user's own keys (offersOwnKeys). */
+export function aiChoices(agents: Agent[] | null, ownKeys = true): Agent[] {
   const rank = (a: Agent) => (a.id === HOPE_AI ? 0 : a.id === ECHO ? 3 : a.installed ? 1 : 2);
-  return [...(agents ?? [])].sort((a, b) => rank(a) - rank(b));
+  return (agents ?? []).filter((a) => ownKeys || !OWN_KEY_AIS.includes(a.id)).sort((a, b) => rank(a) - rank(b));
 }
