@@ -83,6 +83,8 @@ Tick each line. Write down anything that differs, with the time (the server's lo
 
 Use a second account so the plans don't mix.
 
+- [ ] On a computer with none of the AI tools (Claude Code, Codex, …), Hope Basic says to install one
+  and has **Check again**, not **Start**.
 - [ ] Pick Your own agent, pay with `4242…`. Hope runs with your own Claude or ChatGPT subscription.
 - [ ] Hope runs on Claude Code (or the first AI on this Mac) without picking anything.
 - [ ] Hope's AI and all voice stay off on this plan.

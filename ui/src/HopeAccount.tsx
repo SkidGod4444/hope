@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { errorText } from "./errors";
-import { set, useStore } from "./store";
+import { AI_TOOLS, toolsHere } from "./ai";
+import { loadAgents, set, useStore } from "./store";
 import { topUpPick, topUpSplit } from "./top-up";
 
 /** An amount from Hope's server (cents) in the user's own way of writing money. */
@@ -108,6 +109,14 @@ export function HopePlans() {
   const [acct, setAcct] = useState<HopeAccount | null | undefined>(undefined);
   const [busy, setBusy] = useState<HopePage | null>(null);
   const [said, setSaid] = useState<string | null>(null);
+  // Hope Basic runs on an AI tool on this computer: which there are, once known.
+  const agents = useStore((s) => s.agents);
+  const problem = useStore((s) => s.agentsProblem);
+  const tools = toolsHere(agents, problem);
+  const [checking, setChecking] = useState(false);
+  useEffect(() => {
+    if (!agents) void loadAgents();
+  }, []);
   const load = useCallback(() => {
     window.hope.server
       ?.account()
@@ -169,6 +178,9 @@ export function HopePlans() {
   const credits = acct.credits?.available ?? 0;
   const startedHopeAi = access.hopeAI || credits > 0 || access.topUp !== "none" || access.selected === "hope_ai";
   const own = acct.ownAgent;
+  // Not sold where it couldn't run: with no AI tool here, installing one comes first.
+  const noTool = tools?.length === 0 && !own?.access && own?.status !== "on_hold";
+  const basicPrice = `${money(prices.ownAgent.cents, prices.currency)} a ${prices.ownAgent.every}${tax}.`;
   const paidThrough = own?.paidThrough ? new Date(own.paidThrough).toLocaleDateString(undefined, { dateStyle: "medium" }) : null;
   return (
     <>
@@ -208,10 +220,23 @@ export function HopePlans() {
                   ? `Paid through ${paidThrough}${own.renews ? ", and renews then." : ". It doesn't renew."}`
                   : own?.status === "on_hold"
                     ? "Payment failed and the plan is paused. Update your card to resume."
-                    : `Claude Code or Codex on this computer, without Hope's AI or voice. ${money(prices.ownAgent.cents, prices.currency)} a ${prices.ownAgent.every}${tax}.`}
+                    : noTool
+                      ? `Needs an AI tool on this computer, and there's none yet. Install one (${AI_TOOLS}), sign in to it, then check again. ${basicPrice}`
+                      : `Runs on an AI tool on this computer (${AI_TOOLS}), without Hope's AI or voice. ${basicPrice}${tools?.length ? ` On this computer: ${tools.map((a) => a.name).join(", ")}.` : ""}`}
               </p>
             </div>
-            {own?.status === "on_hold" ? button("ownAgentCard", "Update card") : own?.access ? button("portal", "Manage", true) : button("ownAgent", "Start")}
+            {own?.status === "on_hold" ? button("ownAgentCard", "Update card") : own?.access ? button("portal", "Manage", true) : noTool ? (
+              <button
+                disabled={checking}
+                onClick={() => {
+                  setChecking(true);
+                  void loadAgents().finally(() => setChecking(false));
+                }}
+                className="h-9 shrink-0 rounded-full border border-line px-4 text-[13.5px] font-semibold hover:bg-black/[.04] disabled:opacity-50"
+              >
+                {checking ? "Checking…" : "Check again"}
+              </button>
+            ) : button("ownAgent", "Start")}
           </div>
         </div>
       )}

@@ -16,6 +16,16 @@ export function offersOwnKeys(server: boolean | undefined, agents: Agent[] | nul
 /** The test engine (no AI). */
 const ECHO = "echo";
 
+/** The AI tools Hope can run here, as people know them (codemax finds them; one it learns later counts too). */
+export const AI_TOOLS = "Claude Code, Codex, Cursor, OpenCode, Grok or Antigravity";
+/** The AI tools ready on this computer: all Hope Basic runs on (the user, 2026-12-26: any of them, but
+ * no API key; the core refuses one too, hope_gate.rs). Null when that isn't known: not looked yet, or
+ * the look failed (`problem`). */
+export function toolsHere(agents: Agent[] | null, problem?: string): Agent[] | null {
+  if (!agents || problem) return null;
+  return agents.filter((a) => a.installed && a.id !== HOPE_AI && a.id !== ECHO && !OWN_KEY_AIS.includes(a.id));
+}
+
 /** The AI Hope runs on: the one picked in Settings › AI (the only place to pick one), else Hope's
  * own, whether or not the account can use it yet (asking then says what's missing). A build with no
  * Hope server: the first one on this computer. Null while they're being looked for, or with none.

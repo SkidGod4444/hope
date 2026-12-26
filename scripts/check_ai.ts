@@ -15,7 +15,7 @@ let refuse = "";
     },
   },
 };
-const { aiChoices, currentAi, offersOwnKeys } = await import("../ui/src/ai");
+const { aiChoices, currentAi, offersOwnKeys, toolsHere } = await import("../ui/src/ai");
 const { get, pickAi, pickMainEngine, set } = await import("../ui/src/store");
 
 let failed = 0;
@@ -51,6 +51,14 @@ eq("own keys, not known yet whether there's a server: hidden (no flash)", offers
 eq("own keys, no Hope server: shown", offersOwnKeys(false, keyed(false), []), true);
 eq("hidden: Settings' list leaves them out", aiChoices([...keyed(false), echo], false).map((a: any) => a.id), ["hope-ai", "claude", "codex", "echo"]);
 eq("shown: they're in it", aiChoices([...keyed(false), echo], true).map((a: any) => a.id), ["hope-ai", "claude", "codex", "anthropic-api", "openai-api", "echo"]);
+
+// Hope Basic runs on an AI tool on this computer, any of them: a saved API key, Hope's own AI and the
+// test engine don't count (the user, 2026-12-26).
+const ids = (l: any) => l?.map((a: any) => a.id) ?? null;
+eq("tools here: the ones ready, whichever they are", ids(toolsHere([row("claude", false), row("grok"), row("a-tool-added-later"), row("hope-ai"), row("anthropic-api"), row("openai-api"), echo])), ["grok", "a-tool-added-later"]);
+eq("tools here: none", ids(toolsHere([row("claude", false), row("hope-ai"), row("anthropic-api"), echo])), []);
+eq("tools here: not looked yet", toolsHere(null), null);
+eq("tools here: the look failed, so not known", toolsHere([row("hope-ai"), echo], "codemax isn't installed"), null);
 
 // Picking one in Settings moves the main agent too, so the bar never stays on the old one.
 set({ threads: [{ id: "m1", title: "Main", agent: "hope-ai", main: true } as any, { id: "w", title: "Work", agent: "codex" } as any], prefs: {} });
