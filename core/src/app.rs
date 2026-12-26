@@ -829,22 +829,38 @@ impl App {
         }
         // The AI in use, picked or not: the pages show it as it is, never working one out themselves.
         prefs.insert("agent".into(), json!(self.ai()));
+        // Not a saved one: Settings › Voice offers to turn the online voice on.
+        prefs.insert("voice.asks".into(), if self.voice_asks() { json!("1") } else { Value::Null });
         json!({ "modes": modes, "prefs": prefs })
+    }
+
+    /// "This computer" was picked for voice in an older Hope, which promised that nothing said leaves
+    /// it. That voice is gone: nothing is sent to the online one, whatever keys are saved or plan is
+    /// paid, until the user agrees in Settings › Voice (`voice_agree`). Unreadable settings count as it.
+    pub fn voice_asks(&self) -> bool {
+        self.db(|d| d.get_setting(OLD_VOICE_PICK)).map_or(true, |v| v.as_deref() == Some("local"))
+    }
+
+    /// The user's yes to the online voice.
+    pub fn voice_agree(&self) -> anyhow::Result<()> {
+        self.db(|d| d.set_setting(OLD_VOICE_PICK, ""))?;
+        self.out.event("prefs.updated", json!({ "prefs": self.settings_json()["prefs"] }));
+        Ok(())
     }
 
     /// Whether voice goes through Sarvam: a key was handed over, or Hope's server is there for it.
     pub fn sarvam_on(&self) -> bool {
-        self.sarvam.usable()
+        self.sarvam.usable() && !self.voice_asks()
     }
 
     /// Sarvam will listen: its key is in, or the app is still unlocking it (sarvam.rs).
     pub fn sarvam_may_listen(&self) -> bool {
-        self.sarvam.usable() || (!self.sarvam.via_hope() && self.sarvam.keys_pending())
+        (self.sarvam.usable() || (!self.sarvam.via_hope() && self.sarvam.keys_pending())) && !self.voice_asks()
     }
 
     /// Deepgram's American voice reads English answers (deepgram.rs).
     pub fn deepgram_on(&self) -> bool {
-        self.deepgram.usable()
+        self.deepgram.usable() && !self.voice_asks()
     }
 
     /// The mascots kept so far (ui/src/mascot/saved.ts), by id: what the windows draw from.
@@ -1251,6 +1267,8 @@ impl App {
 const MAIN_AGENT: &str = "main.agent";
 /// The AI on this Mac that Hope runs on when its own isn't the default (`agents_here`).
 const AI_HERE: &str = "ai.here";
+/// Who listened and read aloud in an older Hope ("local": this computer). Only read now (`voice_asks`).
+const OLD_VOICE_PICK: &str = "pref.voice.engine";
 
 /// A chat's own state: asking for an OK, working, or how its last turn ended if the user hasn't
 /// looked since ("done", "failed"); else idle. Stopped by the user is idle.

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { KEYS, agentName, errorText, hopeServerBuild, keysLabel, loadAgents, noVoicePlan, pickAi, savePref, useStore, type Agent } from "./store";
+import { KEYS, agentName, agreeToVoice, errorText, hopeServerBuild, keysLabel, loadAgents, noVoicePlan, pickAi, savePref, useStore, voiceAsks, type Agent } from "./store";
 import { HOPE_AI, OWN_KEY_AIS, aiChoices, currentAi } from "./ai";
 import { HopePlans } from "./HopeAccount";
 import { lockedBy, lockNoun, Segmented, PageShell, SectionTitle, Card, Row, Disclosure } from "./ui";
@@ -278,9 +278,32 @@ function VoiceSettings() {
   return <OwnVoiceSettings />;
 }
 
+/** Voice kept off for someone who had picked this computer's voice, which is gone: where speech would
+ *  go now, and the one button that agrees to it. */
+function VoiceAsks({ goes }: { goes: string }) {
+  return (
+    <Row
+      title="Listening and reading aloud"
+      control={
+        <button onClick={() => void agreeToVoice()} className="h-8 shrink-0 rounded-full bg-ink px-3.5 text-[13px] font-semibold text-white hover:bg-black">
+          Turn on
+        </button>
+      }
+      note={`Off: this computer's own voice is gone from Hope. With the online one, ${goes} Hope keeps no recording.`}
+    />
+  );
+}
+
 /** With Hope's server: Hope's voices through it, paid from credits. Voice comes with Hope Plus. */
 function HopeVoiceSettings() {
   const voice = useStore((s) => s.hopeKnown?.access?.voice === true);
+  const asks = useStore(voiceAsks);
+  if (voice && asks)
+    return (
+      <Card>
+        <VoiceAsks goes="what you say goes through Hope's server to Sarvam AI, and answers go to Sarvam or Deepgram to be read aloud. It uses your credits." />
+      </Card>
+    );
   return (
     <Card>
       <Row
@@ -303,18 +326,23 @@ function OwnVoiceSettings() {
   const [dg, setDg] = useState<SarvamStatus | null>(null);
   const sarvam = !!st?.saved;
   const american = !!dg?.saved;
+  const asks = useStore(voiceAsks);
   return (
     <Card>
-      <Row
-        title="Listening and reading aloud"
-        note={
-          sarvam
-            ? `What you say goes to Sarvam AI (English, Hindi and other Indian languages). ${
-                american ? "Deepgram reads English answers in an American voice." : "Add a Deepgram key below for an American English voice."
-              } Hope keeps no recording.`
-            : "Add a Sarvam key below to talk to Hope. Without one, Hope can't listen."
-        }
-      />
+      {asks ? (
+        <VoiceAsks goes="what you say goes to Sarvam AI, and answers go to Sarvam or Deepgram to be read aloud, with your own keys." />
+      ) : (
+        <Row
+          title="Listening and reading aloud"
+          note={
+            sarvam
+              ? `What you say goes to Sarvam AI (English, Hindi and other Indian languages). ${
+                  american ? "Deepgram reads English answers in an American voice." : "Add a Deepgram key below for an American English voice."
+                } Hope keeps no recording.`
+              : "Add a Sarvam key below to talk to Hope. Without one, Hope can't listen."
+          }
+        />
+      )}
       <KeyRow title="Sarvam key" api={window.hope.sarvam} placeholder="Paste your key from dashboard.sarvam.ai" onStatus={setSt} />
       <KeyRow title="Deepgram key" hint="American English voice" api={window.hope.deepgram} placeholder="Paste your key from console.deepgram.com" onStatus={setDg} />
     </Card>

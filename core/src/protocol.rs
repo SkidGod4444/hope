@@ -217,6 +217,11 @@ pub(crate) async fn handle(app: &Arc<App>, method: &str, p: &Value) -> anyhow::R
             }
             app.settings_json()
         }
+        // The user's yes to the online voice, after "This computer" in an older Hope (App::voice_asks).
+        "voice.agree" => {
+            app.voice_agree()?;
+            app.settings_json()
+        }
         "voice.status" => crate::voice::status(app),
         "voice.test" => {
             let app = app.clone();

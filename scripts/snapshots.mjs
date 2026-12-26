@@ -183,6 +183,10 @@ const SHOTS = [
   // Hope Basic has no voice: nothing in the bar or Settings offers to talk or dictate.
   ["bar-no-voice", "bar", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "no-voice.js"), HOPE_SNAPSHOT_ACCOUNT: JSON.stringify({ known: { access: { ownAgent: true, hopeAI: false, voice: false, selected: "own_agent", topUp: "none" } }, account: { unreachable: true } }) }],
   ["settings-no-voice", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "no-voice.js"), HOPE_SNAPSHOT_ACCOUNT: JSON.stringify({ known: { access: { ownAgent: true, hopeAI: false, voice: false, selected: "own_agent", topUp: "none" } }, account: { unreachable: true } }) }],
+  // Voice kept off for someone who had picked this computer's voice, until they turn it on: with Hope's
+  // server, and with their own keys.
+  ["settings-voice-asks", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "voice-asks.js"), HOPE_SNAPSHOT_ACCOUNT: "{\"known\": {\"access\": {\"ownAgent\": true, \"hopeAI\": true, \"voice\": true, \"selected\": \"hope_ai\", \"topUp\": \"none\"}}, \"account\": {\"signedIn\": true, \"access\": {\"ownAgent\": true, \"hopeAI\": true, \"voice\": true, \"selected\": \"hope_ai\", \"topUp\": \"none\"}, \"credits\": {\"available\": 12.5}, \"topUpDollars\": 25, \"prices\": {\"currency\": \"USD\", \"taxOnTop\": true, \"start\": {\"cents\": 2000, \"credits\": 25}, \"topUp\": {\"cents\": 1000, \"credits\": 10}, \"topUpDollars\": {\"min\": 5, \"max\": 100}, \"ownAgent\": {\"cents\": 599, \"every\": \"month\"}}, \"ownAgent\": {\"status\": null, \"access\": false, \"paidThrough\": null, \"renews\": false}}}" }],
+  ["settings-voice-asks-own", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "voice-asks.js") }],
   // Settings › Updates: the new-version check turned off and on, and the line once a newer version is known.
   ["settings-updates", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "settings-updates.js") }],
   // Permissions › Bots (three bots, one open in the editor), and the bar's picker with them in it.
@@ -624,6 +628,16 @@ for (const theme of ["light", "dark"])
       const ok = res?.found && res.form && !res.secretBox && res.notSetUp && res.redirect === "http://localhost/callback" && res.beta && res.betaNote && res.opened;
       if (!ok) problems.push(`${name} ${theme}: Microsoft 365's form should say it isn't set up, ask for a client ID with no secret box, show http://localhost/callback and the Beta mark (${JSON.stringify(res)})`);
       else note += " not set up yet; client ID, no secret box; http://localhost/callback; Beta";
+    }
+    if (name.startsWith("settings-voice-asks")) {
+      let res = null;
+      try {
+        res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
+      } catch {}
+      const goes = name.endsWith("-own") ? /what you say goes to Sarvam AI/ : /what you say goes through Hope's server to Sarvam AI/;
+      const ok = res?.usual?.text && !res.usual.turnOn && res.asked.turnOn && /this computer's own voice/i.test(res.asked.text) && goes.test(res.asked.text) && !res.agreed.turnOn && res.agreed.text === res.usual.text;
+      if (!ok) problems.push(`${name} ${theme}: voice should be off with one "Turn on", saying where speech goes, and be as usual after it (${JSON.stringify(res)})`);
+      else note += " off until Turn on is pressed";
     }
     if (name.endsWith("-no-voice")) {
       let res = null;

@@ -594,7 +594,7 @@ const ALLOWED = new Set([
   "threads.cancel", "threads.changes", "threads.undo", "agents.stopAll", "fixes.list", "fixes.add", "fixes.set", "fixes.edit", "fixes.delete",
   "schedules.list", "schedules.add", "schedules.set", "schedules.edit", "schedules.delete", "schedules.run", "approvals.respond", "settings.get", "settings.set", "prefs.set", "agents.list", "ledger.list",
   "bots.list", "bots.save", "bots.delete", "looks.list", "looks.keep",
-  "voice.start", "voice.stop", "voice.cancel", "voice.say",
+  "voice.agree", "voice.start", "voice.stop", "voice.cancel", "voice.say",
   "voice.streamOpen", "voice.streamSay", "voice.streamClose",
   "connectors.list", "connectors.connect", "connectors.cancel", "connectors.disconnect",
 ]);

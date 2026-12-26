@@ -168,8 +168,12 @@ mod engine {
         json!({ "available": true, "ready": app.sarvam_may_listen(), "recording": app.voice.rec.lock().unwrap().is_some() })
     }
 
-    /// Why nothing can listen: no Sarvam key, or Hope's server isn't there for it yet.
+    /// Why nothing can listen: the online voice wasn't agreed to, no Sarvam key, or Hope's server isn't
+    /// there for it yet.
     fn cant_listen(app: &App) -> &'static str {
+        if app.voice_asks() {
+            return "This computer's own voice is gone from Hope. Settings › Voice turns on the online one.";
+        }
         if app.sarvam.via_hope() { "Voice isn't ready yet. Try again in a moment." } else { "Talking to Hope needs a Sarvam key. Add one in Settings › Voice." }
     }
 
@@ -568,11 +572,8 @@ mod tests {
 
     #[cfg(feature = "voice")]
     #[tokio::test]
-    async fn a_key_on_its_way_counts_and_an_old_pick_of_this_computer_doesnt() {
+    async fn a_key_on_its_way_counts() {
         let (app, dir) = an_app("listens");
-        // "This computer" picked in an older Hope: that voice is gone, and so is the setting.
-        app.db(|d| d.set_setting("pref.voice.engine", "local")).unwrap();
-        assert!(app.set_pref("voice.engine", "local").is_err());
         assert!(!app.sarvam_may_listen());
         app.sarvam.keys_coming(true);
         assert!(app.sarvam_may_listen(), "a key being unlocked: record now");
@@ -581,6 +582,74 @@ mod tests {
         app.sarvam.set_key(Some("sk_test_key".into())).unwrap();
         assert!(app.sarvam_may_listen() && app.sarvam_on());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// "This computer" picked in an older Hope promised that nothing said leaves it. That voice is
+    /// gone, so there's none until the user agrees to the online one: saved keys change nothing.
+    #[cfg(feature = "voice")]
+    #[tokio::test]
+    async fn an_old_pick_of_this_computers_voice_sends_nothing_until_the_user_agrees() {
+        use crate::protocol::handle;
+        let (app, dir) = an_app("local-pick");
+        app.db(|d| d.set_setting("pref.voice.engine", "local")).unwrap();
+        app.sarvam.set_key(Some("sk_test_key".into())).unwrap();
+        app.deepgram.set_key(Some("dg_test_key_0123456789".into())).unwrap();
+        app.sarvam.keys_coming(true);
+        let asks = |v: &serde_json::Value| v["prefs"]["voice.asks"].clone();
+        assert_eq!(asks(&app.settings_json()), "1", "Settings offers to turn it on");
+        assert!(!app.sarvam_on() && !app.sarvam_may_listen() && !app.deepgram_on());
+
+        // Talking, the mic button and dictation; then a recording that got that far.
+        let off = "This computer's own voice is gone from Hope. Settings › Voice turns on the online one.";
+        for source in ["chord", "button", "dictation"] {
+            assert_eq!(start(&app, source).unwrap_err().to_string(), off, "{source}");
+        }
+        let speech: Vec<f32> = tone(RATE, 0.5, 220.0, 0.002).into_iter().chain(tone(RATE, 1.0, 220.0, 0.3)).collect();
+        let a = app.clone();
+        let heard = tokio::task::spawn_blocking(move || transcribe(&a, &speech, RATE, crate::sarvam::Words::AsSaid)).await.unwrap();
+        assert_eq!(heard.unwrap_err().to_string(), off, "turned back before any upload");
+        // Reading aloud: whole sentences and streamed.
+        for (method, p) in [("voice.say", serde_json::json!({ "text": "Hi" })), ("voice.streamOpen", serde_json::json!({})), ("voice.streamSay", serde_json::json!({ "stream": "x", "text": "Hi" }))] {
+            assert!(handle(&app, method, &p).await.unwrap_err().to_string().contains("off"), "{method}");
+        }
+        // Saving a key again isn't a yes to sending speech, and the old choice can't be made again.
+        app.sarvam.set_key(Some("sk_other_key".into())).unwrap();
+        assert!(!app.sarvam_on());
+        assert!(app.set_pref("voice.engine", "sarvam").is_err());
+
+        // The user's yes, in Settings: on from then on.
+        assert!(asks(&handle(&app, "voice.agree", &serde_json::json!({})).await.unwrap()).is_null());
+        assert!(app.sarvam_on() && app.sarvam_may_listen() && app.deepgram_on());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Settings that can't be read may hold that pick: nothing is sent.
+    #[cfg(feature = "voice")]
+    #[tokio::test]
+    async fn voice_is_off_while_the_settings_cant_be_read() {
+        let (app, dir) = an_app("unreadable");
+        app.sarvam.set_key(Some("sk_test_key".into())).unwrap();
+        assert!(app.sarvam_on());
+        rusqlite::Connection::open(dir.join("t.db")).unwrap().execute_batch("drop table settings").unwrap();
+        assert!(app.db(|d| d.get_setting("x")).is_err());
+        assert!(!app.sarvam_on() && !app.sarvam_may_listen() && !app.deepgram_on());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Everyone else hears no question: nothing picked, or the online voice picked.
+    #[cfg(feature = "voice")]
+    #[tokio::test]
+    async fn without_that_old_pick_voice_works_as_before() {
+        for old in [None, Some("sarvam")] {
+            let (app, dir) = an_app("no-local-pick");
+            if let Some(v) = old {
+                app.db(|d| d.set_setting("pref.voice.engine", v)).unwrap();
+            }
+            app.sarvam.set_key(Some("sk_test_key".into())).unwrap();
+            assert!(app.sarvam_on() && app.sarvam_may_listen(), "{old:?}");
+            assert!(app.settings_json()["prefs"]["voice.asks"].is_null(), "{old:?}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]

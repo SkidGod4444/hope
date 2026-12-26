@@ -164,6 +164,16 @@ export async function savePref(key: string, value: string | null): Promise<boole
   }
 }
 
+/** Settings › Voice, "Turn on": the user's yes to the online voice (the core's App::voice_asks). */
+export async function agreeToVoice() {
+  try {
+    const r = await call<{ prefs: Record<string, string | null> }>("voice.agree");
+    set({ prefs: r.prefs });
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
 let toastTimer: number | undefined;
 export function toast(text: string) {
   set({ toast: text });
@@ -199,6 +209,9 @@ export async function loadThreads(): Promise<Thread[]> {
 export const hopeServerBuild = (s: State) => s.hopeKnown != null;
 /** Hope Basic (the own-agent plan) has no voice: nothing offers to talk or dictate there. */
 export const noVoicePlan = (s: State) => s.hopeKnown?.access?.selected === "own_agent";
+
+/** "This computer" was picked for voice in an older Hope: voice is off until the user turns the online one on. */
+export const voiceAsks = (s: State) => s.prefs["voice.asks"] === "1";
 
 window.hope?.server
   ?.known()
