@@ -134,7 +134,9 @@ the look, keys and dictation, voice, and updates. **Permissions**, beside it, ke
 may be done: each action, your connected accounts, your bots, and what's off limits.
 
 Your own Anthropic and OpenAI keys are hidden for now in the app that comes with Hope's server, except
-where one is already saved or in use; a build without the server has them. With your own Anthropic
+where one is already saved or in use; a build without the server has them. Hope Basic, the $5.99 plan,
+runs on an AI tool on this computer (Claude Code, Codex, Cursor, OpenCode, Grok or Antigravity) and
+never on an API key; it can only be started once one of them is installed. With your own Anthropic
 key, **Settings › AI › Your own API keys › Claude model** is what your main agent and your own
 chats run on (Opus 5.5 unless you change it). A bot on Claude runs on its own, cheaper model,
 picked in **Permissions › Bots**: Sonnet 5.5 (the default) or Haiku 5.5 for small, quick jobs. Bots

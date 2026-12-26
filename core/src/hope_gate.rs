@@ -1,7 +1,7 @@
 //! Hope's server gate: in a build that has Hope's server (main starts the core with HOPE_GATE=1),
 //! nothing runs until the user's Hope account allows it. Signed out, or signed in with no plan:
-//! nothing. The own-agent plan: their own agents (Claude Code, Codex, their own API keys), no Hope's
-//! AI and no voice. Hope's AI with credits: everything. Hope's server out of reach: nothing,
+//! nothing. The own-agent plan: the AI tools on their computer (Claude Code, Codex, any other codemax
+//! runs), no API keys, no Hope's AI and no voice. Hope's AI with credits: everything. Hope's server out of reach: nothing,
 //! until it's back.
 //!
 //! The core never talks to the server for this: it asks the app (`hope.access`, answered with
@@ -51,8 +51,10 @@ const FRESH_FOR_LISTENING: Duration = Duration::from_secs(600);
 /// What a start needs from the account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Need {
-    /// The user's own agent: Claude Code, Codex, their own API key.
+    /// An AI tool on this computer: Claude Code, Codex, any other.
     OwnAgent,
+    /// The user's own API key. Not on the own-agent plan (the user, 2026-12-26: AI tools only).
+    OwnKey,
     /// Hope's AI (the `hope-ai` engine), paid from credits.
     HopeAi,
     /// Listening or reading aloud: Hope's voices.
@@ -64,6 +66,8 @@ impl Need {
     pub fn for_engine(engine: &str) -> Need {
         if engine == crate::api_agent::HOPE_ENGINE {
             Need::HopeAi
+        } else if crate::api_agent::on_own_key(engine) {
+            Need::OwnKey
         } else {
             Need::OwnAgent
         }
@@ -87,6 +91,8 @@ pub enum Refusal {
     NoPlan,
     /// The own-agent plan, and this chat runs on Hope's AI.
     NeedsHopeAi,
+    /// The own-agent plan, and this chat runs on an API key.
+    NeedsAiTool,
     /// The own-agent plan, and voice comes with Hope's AI only.
     NoVoice,
     /// Credits ran out and the card was refused for more.
@@ -101,6 +107,7 @@ impl Refusal {
             Refusal::SignedOut => "signed-out",
             Refusal::NoPlan => "no-plan",
             Refusal::NeedsHopeAi => "needs-hope-ai",
+            Refusal::NeedsAiTool => "needs-ai-tool",
             Refusal::NoVoice => "no-voice",
             Refusal::CardFailed => "card-failed",
             Refusal::Unreachable => "unreachable",
@@ -112,6 +119,7 @@ impl Refusal {
             Refusal::SignedOut => "Sign in to Hope in Settings › Account to use it.",
             Refusal::NoPlan => "Hope needs a plan or credits to do this. See Settings › Account.",
             Refusal::NeedsHopeAi => "This chat runs on Hope's AI, which needs credits. Add them in Settings › Account, or pick another AI in Settings › AI.",
+            Refusal::NeedsAiTool => "Hope Basic runs on an AI tool on this computer, like Claude Code or Codex, not on an API key. Pick one in Settings › AI.",
             Refusal::NoVoice => "Talking to Hope comes with Hope Plus. Start it in Settings › Account.",
             Refusal::CardFailed => "Hope couldn't add credits: your card was refused. Update it in Settings › Account.",
             Refusal::Unreachable => "Hope can't reach its server, so it can't check your account. It works again once it reconnects.",
@@ -148,6 +156,7 @@ impl Known {
         };
         let ok = match need {
             Need::OwnAgent => own_agent,
+            Need::OwnKey => own_agent && hope_ai,
             Need::HopeAi => hope_ai,
             Need::Voice => voice,
         };
@@ -157,6 +166,8 @@ impl Known {
             Err(Refusal::CardFailed)
         } else if own_agent && need == Need::HopeAi {
             Err(Refusal::NeedsHopeAi)
+        } else if own_agent && need == Need::OwnKey {
+            Err(Refusal::NeedsAiTool)
         } else if own_agent && need == Need::Voice {
             Err(Refusal::NoVoice)
         } else {
@@ -605,6 +616,38 @@ mod through_the_core {
         // A recording that got through is turned back too.
         let (text, note) = crate::voice::transcribe(&r.app, &vec![0.3; 16_000], 16_000, crate::sarvam::Words::AsSaid).unwrap();
         assert_eq!((text.as_str(), note), ("", Some(Refusal::NoVoice.sentence())));
+    }
+
+    /// The user, 2026-12-26: on the own-agent plan, only the AI tools on this Mac, any of them.
+    #[tokio::test]
+    async fn the_own_agent_plan_runs_any_ai_tool_here_but_no_api_key() {
+        let mut r = Rig::new();
+        r.plan(true, false);
+        for tool in ["claude", "codex", "cursor", "opencode", "grok", "antigravity", "a-tool-added-later"] {
+            assert_eq!(r.app.hope_gate.check(Need::for_engine(tool), How::Use).await, Ok(()), "{tool}");
+        }
+        for key in ["anthropic-api", "openai-api"] {
+            let chat = r.app.create_thread(key, "t", None).unwrap();
+            let e = r.call("threads.send", json!({ "id": chat.id, "text": "hello" })).await.unwrap_err();
+            assert_eq!(e, "Hope Basic runs on an AI tool on this computer, like Claude Code or Codex, not on an API key. Pick one in Settings › AI.", "{key}");
+            assert_eq!(r.said(&chat.id), 0);
+        }
+        assert_eq!(r.refused().into_iter().map(|(k, _)| k).collect::<Vec<_>>(), ["needs-ai-tool", "needs-ai-tool"]);
+        // With Hope Plus a key saved earlier still runs.
+        r.plan(true, true);
+        assert_eq!(r.app.hope_gate.check(Need::for_engine("anthropic-api"), How::Use).await, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn a_saved_api_key_is_never_the_ai_the_own_agent_plan_falls_to() {
+        let mut r = Rig::new();
+        *r.reply.lock().unwrap() = Some(news(Some("own_agent")));
+        r.call("hope.accessResult", news(Some("own_agent"))).await.unwrap();
+        let here = |claude: bool, grok: bool| json!({ "agents": [{ "id": "claude", "installed": claude }, { "id": "anthropic-api", "installed": true }, { "id": "grok", "installed": grok }] });
+        r.app.agents_here(&here(false, true)).await;
+        assert_eq!(r.app.ai(), "grok");
+        r.app.agents_here(&here(false, false)).await;
+        assert_eq!(r.app.ai(), "grok", "nothing else here: not the key");
     }
 
     #[tokio::test]

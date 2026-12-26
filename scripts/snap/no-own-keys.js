@@ -1,6 +1,6 @@
 // Hope's app offers nobody their own Anthropic or OpenAI key for now: no box to paste one in, no such
 // AI to pick, and no words sending anyone to look for either, on both plans. Someone with a key saved
-// still sees it, to change or remove it. The plan comes the way it does for real
+// still sees it, to change or remove it; Hope Basic doesn't run on one. The plan comes the way it does for real
 // (window.hope.server.known); the AIs on this computer are made up.
 (async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -41,12 +41,30 @@
   await find(() => document.querySelector("[data-ai-choice]"));
   await sleep(500);
   const saved = await show(true, true);
-  // The last one is the picture: on Hope Basic, no AI app here.
   const basic = dm.get().hopeKnown?.access?.selected === "own_agent";
+  let onKey = null;
+  let bot = null;
+  if (basic) {
+    // Still set to a key from before: it says that doesn't run here. And a bot can't be put on one.
+    const was = dm.get().prefs;
+    dm.set({ prefs: { ...was, agent: "anthropic-api" } });
+    await sleep(200);
+    onKey = { missing: document.querySelector("[data-ai-missing]")?.innerText ?? null };
+    dm.set({ prefs: was, view: "permissions" });
+    (await find(() => [...document.querySelectorAll("main [role=tab]")].find((b) => b.innerText.trim() === "Bots"))).click();
+    await sleep(300);
+    dm.set({ agents: list(true, true), agentsProblem: undefined });
+    (await find(() => [...document.querySelectorAll("main button")].find((b) => /new bot|add a bot/i.test(b.innerText))))?.click();
+    const pick = await find(() => document.querySelector("main select"));
+    bot = pick ? [...pick.options].map((o) => o.textContent) : null;
+    dm.set({ view: "settings" });
+    await find(() => document.querySelector("[data-ai-choice]"));
+  }
+  // The last one is the picture: on Hope Basic, no AI tool here.
   let usual = await show(false, true);
   const bare = await show(false, false);
   if (!basic) usual = await show(false, true);
   document.querySelector("main .overflow-y-auto")?.scrollTo(0, 0);
   await sleep(300);
-  return { plan: dm.get().hopeKnown?.access?.selected ?? null, usual, bare, saved };
+  return { plan: dm.get().hopeKnown?.access?.selected ?? null, usual, bare, saved, onKey, bot };
 })();
