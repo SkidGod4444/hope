@@ -5,6 +5,8 @@
 (async () => {
   const dm = window.__dm;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // The page's own (empty) list of chats first: arriving later, it would wipe the ones made up here.
+  for (let i = 0; i < 100 && !dm.get().ready; i++) await sleep(100);
   const t = (n, title, state, extra = {}) => ({
     id: `pill${n}`, title, agent: "claude", cwd: "~", createdAt: n, updatedAt: 0, preview: "SAID-SOMETHING-PRIVATE", state, overall: state, ...extra,
   });
