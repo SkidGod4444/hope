@@ -9,17 +9,23 @@
  * @param {{
  *   hush: () => void,
  *   micBlocked: () => boolean,
+ *   noVoice: () => boolean,
  *   openSetup: () => void,
  *   call: (method: string, params?: any) => Promise<any>,
  *   keysReady: () => Promise<any>,
  * }} h
  */
 export function createVoiceStart(h) {
+  // Hope Basic has no voice, so setup has no microphone step there: the core is asked instead, and
+  // says in words that talking comes with Hope Plus (nothing is recorded).
+  const needsSetup = () => !h.noVoice() && h.micBlocked();
   return {
+    /** Whether the microphone must be allowed in setup before anything can listen. */
+    needsSetup,
     /** Starts recording for `source` ("dictation", "chord", "button"). */
     async start(source) {
       h.hush(); // the mic mustn't hear Hope
-      if (h.micBlocked()) {
+      if (needsSetup()) {
         h.openSetup();
         throw new Error("Allow the microphone in setup first.");
       }

@@ -150,7 +150,7 @@ export function drawEyes(family: EyeFamily, state: AgentState, ctx: EyeCtx): Par
       const mx = o.rx - o.prx - 0.45, my = o.ry - o.pry - 0.4;
       const px = cx + o.gx * mx, py = cy + o.gy * my;
       let s = ellipse(cx, cy, o.rx, o.ry, `fill="${WHITE}"`);
-      // The pupil sits in a gaze group a live face moves (ui/src/mascot/live.ts), clipped to its white.
+      // The pupil sits in a gaze group that could move, clipped to its white.
       // __ID__ is the mascot's own id (mascot.ts), so two mascots on a page never share a clip.
       const clip = `__ID__-w${side < 0 ? "l" : "r"}`;
       s += `<clipPath id="${clip}">${ellipse(cx, cy, o.rx, o.ry, "")}</clipPath>`;

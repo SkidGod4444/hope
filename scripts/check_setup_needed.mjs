@@ -2,7 +2,7 @@
 // macOS forgot an answer it had given at setup (the mic or notifications back to "not asked"). A
 // question left unanswered at Done used to open setup at every launch, forever.
 //   node scripts/check_setup_needed.mjs
-import { answersNow, needsSetup } from "../electron/setup-needed.mjs";
+import { answersNow, asksFor, needsSetup } from "../electron/setup-needed.mjs";
 
 let failed = 0;
 const ok = (cond, what) => {
@@ -34,6 +34,11 @@ ok(needsSetup({ done: true, asked: undefined, mic: N, notifications: "granted" }
 // forgot isn't overwritten by "not-determined".
 ok(answersNow("granted", "granted", at(N, "granted")) === at("granted", "granted"), "an answer given after setup is kept from then on");
 ok(answersNow(N, "granted", at("granted", "granted")) === at("granted", "granted"), "a forgotten answer stays on record (setup keeps opening until it's answered)");
+
+// Hope Basic has no voice: setup doesn't ask for a microphone nothing would use.
+const mac = { mic: true, notifications: true, folders: true, screen: true };
+ok(asksFor(mac, "own_agent").mic === false && asksFor(mac, "own_agent").screen === true, "Hope Basic: everything but the microphone is asked for");
+for (const plan of ["hope_ai", null, undefined]) ok(asksFor(mac, plan).mic === true, `the microphone is asked for (plan ${plan})`);
 
 console.log(failed ? `${failed} FAILED` : "ALL PASS");
 process.exit(failed ? 1 : 0);

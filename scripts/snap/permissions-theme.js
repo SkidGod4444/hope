@@ -12,7 +12,7 @@
   let row;
   while (Date.now() < until && !(row = [...document.querySelectorAll("span")].find((s) => s.textContent === "Theme"))) await sleep(100);
   if (!row) return { found: false };
-  const card = row.closest(".rounded-2xl");
+  const card = row.closest("[data-setting]"); // Theme's own row (the card holds the other Appearance settings too)
   const buttons = [...card.querySelectorAll("button")].map((b) => b.textContent);
   const before = { dark: dark(), body: getComputedStyle(document.body).backgroundColor };
   const target = before.dark ? "Light" : "Dark";

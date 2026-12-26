@@ -6,6 +6,9 @@
   const waitFor = async (pred, ms = 5000) => { const end = Date.now() + ms; while (Date.now() < end) { if (pred()) return true; await sleep(50); } return false; };
   await waitFor(() => dm.get().modes.length);
   dm.set({ view: "permissions" });
+  // The Mac's own apps are on the Apps part.
+  await waitFor(() => [...document.querySelectorAll("main [role=tab]")].some((b) => b.textContent === "Apps"));
+  [...document.querySelectorAll("main [role=tab]")].find((b) => b.textContent === "Apps")?.click();
   const label = "Fill logins from your password manager";
   await waitFor(() => document.querySelector(`[role=radiogroup][aria-label="${label}"]`));
   const modes = document.querySelector(`[role=radiogroup][aria-label="${label}"]`);

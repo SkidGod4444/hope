@@ -180,6 +180,9 @@ const SHOTS = [
   // A start the Hope account refused: the card in the main window, the line in the bar.
   ["refusal", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "refusal.js") }],
   ["bar-refusal", "bar", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "refusal.js") }],
+  // Hope Basic has no voice: nothing in the bar or Settings offers to talk or dictate.
+  ["bar-no-voice", "bar", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "no-voice.js"), HOPE_SNAPSHOT_ACCOUNT: JSON.stringify({ known: { access: { ownAgent: true, hopeAI: false, voice: false, selected: "own_agent", topUp: "none" } }, account: { unreachable: true } }) }],
+  ["settings-no-voice", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "no-voice.js"), HOPE_SNAPSHOT_ACCOUNT: JSON.stringify({ known: { access: { ownAgent: true, hopeAI: false, voice: false, selected: "own_agent", topUp: "none" } }, account: { unreachable: true } }) }],
   // Settings › Updates: the new-version check turned off and on, and the line once a newer version is known.
   ["settings-updates", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "settings-updates.js") }],
   // Permissions › Bots (three bots, one open in the editor), and the bar's picker with them in it.
@@ -256,10 +259,10 @@ for (const theme of ["light", "dark"])
       }
     }
     if (name === "caption-sarvam") {
-      // "speech: 2 queued, 2 started, 2 ended, …; sarvam read 2, 0 to the system voice"
-      const m = log.match(/speech: .*sarvam read (\d+), (\d+) to the system voice/);
+      // "speech: 2 queued, 2 started, 2 ended, …; sarvam read 2, 0 not read"
+      const m = log.match(/speech: .*sarvam read (\d+), (\d+) not read/);
       if (!m) problems.push(`${name} ${theme}: no "speech:" line in the log`);
-      else if (m[1] !== "2" || m[2] !== "0") problems.push(`${name} ${theme}: Sarvam read ${m[1]}, ${m[2]} went to the system voice (blob audio blocked?)`);
+      else if (m[1] !== "2" || m[2] !== "0") problems.push(`${name} ${theme}: Sarvam read ${m[1]}, ${m[2]} not read (blob audio blocked?)`);
       else note += " sarvam played 2 of 2";
     }
     if (name === "caption-voice-ask") {
@@ -427,8 +430,8 @@ for (const theme of ["light", "dark"])
       } catch {}
       const good =
         name === "bots"
-          ? res?.rows?.join() === "Researcher,Writer" && res.editor && res.editing === "Ops" && res.pressed?.join() === "Run commands,Read files" && res.handCursor
-          : res?.groups?.join() === "Bots" && res.options?.join() === "Researcher,Writer,Ops" && res.picked && /Wr\s*Writer/.test(res.label ?? "") && res.handCursor;
+          ? res?.rows?.join() === "Researcher,Writer" && res.editor && res.editing === "Ops" && res.pressed?.join() === "Run commands,Read files" && res.handCursor && res.line === "May: run commands, read files"
+          : res?.groups?.join() === "Bots" && res.options?.join() === "Hope,Researcher,Writer,Ops" && res.picked && /Wr\s*Writer/.test(res.label ?? "") && res.handCursor;
       if (!good) problems.push(`${name} ${theme}: ${JSON.stringify(res)}`);
       else note += name === "bots" ? " three bots, Ops in the editor, hand cursor on every button" : " bots in the picker, Writer picked";
     }
@@ -439,9 +442,9 @@ for (const theme of ["light", "dark"])
       } catch {}
       const has = (what, decided) => res?.rows?.some(([w, d]) => w === what && d === decided);
       // A new file in the chat's own folder needs no yes since the cards went (b3a8f95).
-      const good = has("File change", "Allowed (a new file in the chat's own folder)") && has("Schedule", "Added") && has("Bot", "Added") && !res.rows.some(([w]) => /^[a-z]+(-[a-z]+)+$/.test(w ?? ""));
+      const good = has("File change", "Allowed: its own folder") && has("Schedule", "Added") && has("Bot", "Added") && !res.rows.some(([w]) => /^[a-z]+(-[a-z]+)+$/.test(w ?? ""));
       if (!good) problems.push(`${name} ${theme}: ${JSON.stringify(res)}`);
-      else note += " plain words: File change · Allowed (a new file in the chat's own folder), Schedule · Added, Bot · Added";
+      else note += " plain words: File change · Allowed: its own folder, Schedule · Added, Bot · Added";
     }
     if (name === "bots-new" || name === "schedules-delete" || name === "chat-draft") {
       let res = null;
@@ -451,7 +454,7 @@ for (const theme of ["light", "dark"])
       const accounts = ["slack-write", "gmail-write", "notion-write", "calendar-write", "x-post", "outlook-mail-write", "outlook-calendar-write"];
       const good =
         name === "bots-new"
-          ? res?.groups?.join() === "What it may do,Changes in your accounts (sending, posting, editing)" &&
+          ? res?.groups?.join() === "On this computer,Changes in your accounts (sending, posting, editing)" &&
             res.pills?.join() === (res.platform === "darwin" ? BOT_PILLS_MAC : "15,7") &&
             res.on?.[0]?.length === botCore(res).length &&
             res.on?.[1]?.length === 0 &&
@@ -460,7 +463,12 @@ for (const theme of ["light", "dark"])
             res.summary?.some((s) => /^Runs on Claude \(your API key\) · Haiku 5\.5 · /.test(s)) &&
             res.model?.value === "claude-haiku-5-5" &&
             res.model?.options?.join() === "On Sonnet 5.5,On Haiku 5.5" &&
-            res.newBotModel === false
+            res.newBotModel === false &&
+            // The chips are behind one line until it's opened: closed first, no chip showing, the line saying where they stand.
+            res.closed?.is === true &&
+            res.closed.chips === 0 &&
+            /No account changes(, Messages or running Shortcuts)?; the rest Permissions allows$/.test(res.closed.line ?? "") &&
+            res.opened === true
           : name === "schedules-delete"
             ? res?.dialog === "Delete this schedule?" && /won't run again/.test(res.text ?? "") && res.focused === "Cancel" && res.faded === 0 && res.rows === 5 && res.left === 5 && res.inView === true
             : res?.started === true &&
@@ -493,11 +501,17 @@ for (const theme of ["light", "dark"])
       try {
         res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
       } catch {}
-      const want = "Appearance,Shortcuts,AI,Voice,Updates";
+      const want = "AI,Voice,Appearance,Shortcuts,Updates";
+      // Permissions' parts are tabs now (Apps: the Mac's own apps, on a Mac's page only): Connectors
+      // and Bots each open from theirs, and off limits is the last section of This computer.
+      const mac = res?.permissions?.tabs?.includes("Apps");
       const ok =
         res?.byKey === "Settings" &&
         res.permissions.title === "Permissions" &&
-        res.permissions.sections.join() === "Connectors,Bots,Off limits to file tools" &&
+        res.permissions.tabs.join() === (mac ? "This computer,Apps,Connectors,Bots" : "This computer,Connectors,Bots") &&
+        res.permissions.opens.Connectors === true &&
+        res.permissions.opens.Bots === true &&
+        res.permissions.sections.at(-1) === "Off limits to file tools" &&
         !res.permissions.theme &&
         res.settings.title === "Settings" &&
         res.settings.sections.join() === want &&
@@ -610,6 +624,15 @@ for (const theme of ["light", "dark"])
       const ok = res?.found && res.form && !res.secretBox && res.notSetUp && res.redirect === "http://localhost/callback" && res.beta && res.betaNote && res.opened;
       if (!ok) problems.push(`${name} ${theme}: Microsoft 365's form should say it isn't set up, ask for a client ID with no secret box, show http://localhost/callback and the Beta mark (${JSON.stringify(res)})`);
       else note += " not set up yet; client ID, no secret box; http://localhost/callback; Beta";
+    }
+    if (name.endsWith("-no-voice")) {
+      let res = null;
+      try {
+        res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
+      } catch {}
+      const ok = res?.offers?.length === 0 && (res.bar ? res.send : res.needsPlus);
+      if (!ok) problems.push(`${name} ${theme}: Hope Basic should offer nothing to talk or dictate with (${JSON.stringify(res)})`);
+      else note += " Hope Basic: nothing offers to talk or dictate";
     }
     if (name.startsWith("account-") || name === "refusal" || name === "bar-refusal") {
       // What each made-up account shows (scripts/snap/account.js, refusal.js).
@@ -790,10 +813,10 @@ for (const theme of ["light", "dark"])
       else note += " held, then asked by itself";
     }
     if (name === "caption-stream") {
-      // "…; sarvam read 2, 0 to the system voice; streamed 2, first sound 63 ms"
-      const m = log.match(/speech: .*sarvam read (\d+), (\d+) to the system voice;? streamed (\d+), first sound (\d+) ms/);
+      // "…; sarvam read 2, 0 not read; streamed 2, first sound 63 ms"
+      const m = log.match(/speech: .*sarvam read (\d+), (\d+) not read;? streamed (\d+), first sound (\d+) ms/);
       if (!m) problems.push(`${name} ${theme}: no streamed "speech:" line in the log\n${log.split("\n").filter((l) => /speech|stream|audio|error/i.test(l)).slice(-6).join("\n")}`);
-      else if (m[1] !== "2" || m[2] !== "0" || m[3] !== "2") problems.push(`${name} ${theme}: streamed ${m[3]}, sarvam read ${m[1]}, ${m[2]} to the system voice`);
+      else if (m[1] !== "2" || m[2] !== "0" || m[3] !== "2") problems.push(`${name} ${theme}: streamed ${m[3]}, sarvam read ${m[1]}, ${m[2]} not read`);
       else note += ` streamed 2 of 2, first sound ${m[4]} ms`;
     }
     if (extra.HOPE_SNAPSHOT_FOLLOW === "grab") {

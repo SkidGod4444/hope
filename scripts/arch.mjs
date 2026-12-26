@@ -13,12 +13,8 @@ export function buildArch() {
   if (!triple) throw new Error(`HOPE_ARCH must be arm64 or x64, not ${arch}`);
   const cross = arch !== process.arch;
   // Intel: the oldest macOS Electron runs on (its LSMinimumSystemVersion), so nothing is built for a
-  // newer one. Every Intel Mac that runs it has AVX2, so whisper.cpp uses that, not the build
-  // machine's own processor ("native" would mean this Mac's, or nothing at all when cross-built).
-  const intel =
-    arch === "x64"
-      ? { MACOSX_DEPLOYMENT_TARGET: "13.0", GGML_NATIVE: "OFF", GGML_AVX: "ON", GGML_AVX2: "ON", GGML_FMA: "ON", GGML_F16C: "ON" }
-      : {};
+  // newer one.
+  const intel = arch === "x64" ? { MACOSX_DEPLOYMENT_TARGET: "13.0" } : {};
   return {
     arch,
     cross,

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { KEYS, errorText, hopeServerBuild, keysLabel, loadAgents, savePref, useStore } from "./store";
+import { KEYS, agentName, errorText, hopeServerBuild, keysLabel, loadAgents, noVoicePlan, pickAi, savePref, useStore, type Agent } from "./store";
+import { HOPE_AI, OWN_KEY_AIS, aiChoices, currentAi } from "./ai";
 import { HopePlans } from "./HopeAccount";
-import { lockedBy, lockNoun, Segmented, PageShell } from "./ui";
+import { lockedBy, lockNoun, Segmented, PageShell, SectionTitle, Card, Row, Disclosure } from "./ui";
 import { DictationSetting } from "./dictation";
 import { pillOn } from "./pill-state";
 
@@ -10,23 +11,16 @@ const THEMES = [
   ["light", "Light"],
   ["system", "System"],
 ] as const;
+const ON_OFF = [
+  ["on", "On"],
+  ["off", "Off"],
+] as const;
 
 /** Hope's colours in every window: dark unless you pick Light or Match the system. */
 function ThemeSettings() {
   const saved = useStore((s) => s.prefs["look.theme"]);
   const now = THEMES.some(([k]) => k === saved) ? saved : "dark";
-  const pick = (value: string) => savePref("look.theme", value);
-  return (
-    <div className="rounded-2xl border border-line px-4 py-3.5">
-      <div className="flex items-center gap-4">
-        <span className="flex-1 text-[15px] font-medium">Theme</span>
-        <Segmented label="Theme" value={now} options={THEMES} onChange={pick} />
-      </div>
-      <p className="mt-1.5 text-[13px] text-muted">
-        Applies to every Hope window.
-      </p>
-    </div>
-  );
+  return <Row title="Theme" note="Applies to every Hope window." control={<Segmented label="Theme" value={now} options={THEMES} onChange={(v: string) => savePref("look.theme", v)} />} />;
 }
 
 const BAR_PLACES = [
@@ -40,28 +34,26 @@ function BarPlaceSettings() {
   const saved = useStore((s) => s.prefs["bar.place"]);
   const now = BAR_PLACES.some(([k]) => k === saved) ? saved : "bottom";
   return (
-    <div className="rounded-2xl border border-line px-4 py-3.5">
-      <div className="flex items-center gap-4">
-        <span className="flex-1 text-[15px] font-medium">Bar position</span>
-        <Segmented label="Bar position" value={now} options={BAR_PLACES} onChange={(v: string) => savePref("bar.place", v)} />
-      </div>
-      <p className="mt-1.5 text-[13px] text-muted">Where the bar opens: the bottom or top of the screen, or next to the pointer.</p>
-    </div>
+    <Row
+      title="Bar position"
+      note="Where the bar opens: the bottom or top of the screen, or next to the pointer."
+      control={<Segmented label="Bar position" value={now} options={BAR_PLACES} onChange={(v: string) => savePref("bar.place", v)} />}
+    />
   );
 }
 
 /** Setup again: the permissions checklist (moved here from the menu bar menu). */
 function SetupAgain() {
   return (
-    <div className="flex items-center gap-4 rounded-2xl border border-line px-4 py-3.5">
-      <div className="flex-1">
-        <span className="text-[15px] font-medium">Setup</span>
-        <p className="mt-0.5 text-[13px] text-muted">Microphone, screen, notifications and folders.</p>
-      </div>
-      <button onClick={() => window.hope.setup.open()} className="h-8 rounded-full border border-line px-3.5 text-[13px] font-medium hover:bg-bubble">
-        Open setup
-      </button>
-    </div>
+    <Row
+      title="Setup"
+      note="Microphone, screen, notifications and folders."
+      control={
+        <button onClick={() => window.hope.setup.open()} className="h-8 shrink-0 rounded-full border border-line px-3.5 text-[13px] font-medium hover:bg-bubble">
+          Open setup
+        </button>
+      }
+    />
   );
 }
 
@@ -75,18 +67,15 @@ const PILL = [
  * On is saved as "right", a value every version of the core takes. */
 function PillSettings() {
   const on = pillOn(useStore((s) => s.prefs.crew));
+  const mac = window.hope.platform === "darwin";
   return (
-    <div className="mt-2.5 rounded-2xl border border-line px-4 py-3.5">
-      <div className="flex items-center gap-4">
-        <span className="flex-1 text-[15px] font-medium">Hope at the top of the screen</span>
-        <Segmented label="Hope at the top of the screen" value={on} options={PILL} onChange={(value) => savePref("crew", value ? "right" : "off")} />
-      </div>
-      <p className="mt-1.5 text-[13px] text-muted">
-        A small pill under the menu bar while Hope is listening or working, or when another agent needs you or has finished. It has a Stop button
-        {window.hope.platform === "darwin" ? ", and pressing Esc twice within a second stops Hope too" : ""}. Nothing shows when nothing is happening. Hidden from agents' screenshots.
-        {window.hope.platform === "linux" ? " Not available under Wayland." : ""}
-      </p>
-    </div>
+    <Row
+      title="Hope at the top of the screen"
+      note={`A small pill under the menu bar while Hope listens or works, or when an agent needs you or has finished. It has a Stop button${
+        mac ? ", and Esc twice within a second stops Hope too" : ""
+      }. Hidden from agents' screenshots.${window.hope.platform === "linux" ? " Not available under Wayland." : ""}`}
+      control={<Segmented label="Hope at the top of the screen" value={on} options={PILL} onChange={(value) => savePref("crew", value ? "right" : "off")} />}
+    />
   );
 }
 
@@ -101,67 +90,51 @@ function UpdateSettings() {
   const betas = prefs["updates.beta"] === "on";
   const latest = prefs["updates.latest"];
   return (
-    <div className="rounded-2xl border border-line px-4 py-3.5">
-      <div className="flex items-center gap-4">
-        <span className="flex-1 text-[15px] font-medium">Check for new versions</span>
-        <Segmented
-          label="Check for new versions"
-          value={on ? "on" : "off"}
-          options={[
-            ["on", "On"],
-            ["off", "Off"],
-          ] as const}
-          onChange={(value) => savePref("updates.check", value)}
-        />
-      </div>
-      <p className="mt-1.5 text-[13px] text-muted">
-        Checks GitHub once a day. No personal data is sent, and nothing downloads automatically.
-      </p>
-      {on && (
-        <div className="mt-3 flex items-center gap-4">
-          <span className="flex-1 text-[15px] font-medium">Tell me about betas</span>
-          <Segmented
-            label="Tell me about betas"
-            value={betas ? "on" : "off"}
-            options={[
-              ["on", "On"],
-              ["off", "Off"],
-            ] as const}
-            onChange={(value) => savePref("updates.beta", value)}
-          />
-        </div>
-      )}
-      {latest && (
-        <p className="mt-1.5 text-[13px] text-ink">
-          Hope {latest} is available.{" "}
-          <a href={RELEASES + latest} target="_blank" rel="noreferrer" className="underline underline-offset-2">
-            Download
-          </a>
-        </p>
-      )}
-    </div>
+    <Card>
+      <Row
+        title="Check for new versions"
+        note="Asks GitHub once a day. No personal data is sent, and nothing downloads on its own."
+        control={<Segmented label="Check for new versions" value={on ? "on" : "off"} options={ON_OFF} onChange={(value) => savePref("updates.check", value)} />}
+      >
+        {latest && (
+          <p className="mt-1.5 text-[13px] text-ink">
+            Hope {latest} is available.{" "}
+            <a href={RELEASES + latest} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+              Download
+            </a>
+          </p>
+        )}
+      </Row>
+      {on && <Row title="Tell me about betas" control={<Segmented label="Tell me about betas" value={betas ? "on" : "off"} options={ON_OFF} onChange={(value) => savePref("updates.beta", value)} />} />}
+    </Card>
   );
 }
 
-/** Settings: Hope's own choices (the look, keys, voice, updates). Everything about what may be done
- *  (agents, connected accounts, bots) stays on Permissions, in one place. */
+/** Settings: Hope's own choices (the AI it runs on, voice, the look, keys, updates). Everything about
+ *  what may be done (agents, connected accounts, bots) stays on Permissions, in one place. */
 export function SettingsPage() {
+  const noVoice = useStore(noVoicePlan);
   return (
-    <PageShell title="Settings" intro="Appearance, shortcuts, AI keys, voice and updates.">
+    <PageShell title="Settings" intro="The AI Hope runs on, voice, appearance, shortcuts and updates.">
       <AccountSetting />
-      <h2 className="mt-6 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Appearance</h2>
-      <ThemeSettings />
-      <PillSettings />
-      <BarPlaceSettings />
-      <h2 className="mt-8 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Shortcuts</h2>
-      {window.hope.platform === "darwin" && <KeySettings />}
-      <DictationSetting />
-      <SetupAgain />
-      <h2 className="mt-8 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">AI</h2>
+      <SectionTitle first>AI</SectionTitle>
+      <AiChoice />
       <AiSettings />
-      <h2 className="mt-8 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Voice</h2>
+      <SectionTitle>Voice</SectionTitle>
       <VoiceSettings />
-      <h2 className="mt-8 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Updates</h2>
+      <SectionTitle>Appearance</SectionTitle>
+      <Card>
+        <ThemeSettings />
+        <PillSettings />
+        <BarPlaceSettings />
+      </Card>
+      <SectionTitle>Shortcuts</SectionTitle>
+      <Card>
+        {window.hope.platform === "darwin" && <KeySettings />}
+        {!noVoice && <DictationSetting />}
+        <SetupAgain />
+      </Card>
+      <SectionTitle>Updates</SectionTitle>
       <UpdateSettings />
     </PageShell>
   );
@@ -184,14 +157,14 @@ function AccountSetting() {
   if (!available) return null;
   return (
     <>
-      <h2 className="mt-6 mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase">Account</h2>
+      <SectionTitle first>Account</SectionTitle>
       <div className="divide-y divide-line rounded-2xl border border-line">
         <div className="flex items-center gap-4 px-4 py-3.5">
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             <span className="text-[15px] font-medium">Hope account</span>
             <p className="mt-0.5 text-[13px] text-muted">Email code or Google.</p>
           </div>
-          <button onClick={() => window.hope.account?.open()} className="h-9 rounded-full bg-ink px-4 text-[13.5px] font-semibold text-white hover:bg-black">
+          <button onClick={() => window.hope.account?.open()} className="h-9 shrink-0 rounded-full bg-ink px-4 text-[13.5px] font-semibold text-white hover:bg-black">
             Sign in or out
           </button>
         </div>
@@ -206,124 +179,180 @@ function AccountSetting() {
 function KeySettings() {
   const prefs = useStore((s) => s.prefs);
   const now = keysLabel(prefs);
-  const pick = (value: string) => savePref("keys.chord", value);
+  const noVoice = useStore(noVoicePlan);
   return (
-    <div className="rounded-2xl border border-line px-4 py-3.5">
-      <div className="flex items-center gap-4">
-        <span className="flex-1 text-[15px] font-medium">Tap to ask, hold to talk</span>
-        <Segmented label="Keys to ask and talk" value={KEYS.find(([, l]) => l === now)?.[0]} options={KEYS} onChange={pick} />
+    <Row
+      title={noVoice ? "Tap to ask" : "Tap to ask, hold to talk"}
+      note="Change these if another app uses the same keys."
+      control={<Segmented label="Keys to ask and talk" value={KEYS.find(([, l]) => l === now)?.[0]} options={KEYS} onChange={(value: string) => savePref("keys.chord", value)} />}
+    />
+  );
+}
+
+/** One AI in the list: a radio with its name, "Default" on the one a person gets without picking, and
+ * why it can't be picked when it can't. */
+function AiRow({ a, on, isDefault, note, locked, onPick }: { a: Agent; on: boolean; isDefault: boolean; note?: string; locked: boolean; onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={on}
+      disabled={locked && !on}
+      onClick={onPick}
+      className="flex w-full items-center gap-3 px-4 py-2.5 text-left enabled:hover:bg-black/[.03]"
+    >
+      <span aria-hidden className={`grid size-[18px] shrink-0 place-items-center rounded-full border ${on ? "border-ink" : locked ? "border-line" : "border-muted/60"}`}>
+        {on && <span className="size-2.5 rounded-full bg-ink" />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-x-2">
+          <span className={`text-[14.5px] font-medium ${locked && !on ? "text-muted" : "text-ink"}`}>{a.name.replace(/\s*\(test, no AI\)/, "")}</span>
+          {isDefault && <span className="rounded-full bg-black/[.06] px-1.5 py-px text-[10.5px] font-semibold tracking-wide text-ink/70 uppercase">Default</span>}
+        </span>
+        {note && <span className="block text-[12.5px] leading-snug text-muted">{note}</span>}
+      </span>
+    </button>
+  );
+}
+
+/** Settings › AI: the AI Hope runs on, the only place to pick one. Hope's own comes first and is what
+ * a person gets without picking (on Hope Basic: the AI on this computer); the ones on this computer
+ * and the person's own keys come after it. One that isn't ready says why and can't be picked. */
+function AiChoice() {
+  const agents = useStore((s) => s.agents);
+  const picked = useStore((s) => s.prefs.agent);
+  const basic = useStore(noVoicePlan); // Hope Basic: no Hope's AI either
+  useEffect(() => {
+    if (!agents) loadAgents().catch(() => {});
+  }, []);
+  const now = currentAi(agents, picked);
+  const list = aiChoices(agents);
+  const hope = list.find((a) => a.id === HOPE_AI);
+  const others = list.filter((a) => a.id !== HOPE_AI);
+  // What a person gets without picking: Hope's own, or on Hope Basic the first one ready here.
+  const usual = basic || !hope ? others.find((a) => a.installed && a.id !== "echo")?.id : HOPE_AI;
+  const row = (a: Agent) => {
+    const isHope = a.id === HOPE_AI;
+    // Hope's own stays pickable while it isn't ready (asking then says what's missing), except on a plan without it.
+    const locked = isHope ? basic && !a.installed : !a.installed;
+    const note = isHope && basic ? "Needs Hope Plus" : a.id === "echo" ? "Test, no AI" : !a.installed ? (OWN_KEY_AIS.includes(a.id) ? "Add a key below" : (a.note ?? a.problem ?? "Not installed")) : undefined;
+    return <AiRow key={a.id} a={a} on={now === a.id} isDefault={usual === a.id} note={note} locked={locked} onPick={() => now !== a.id && pickAi(a.id)} />;
+  };
+  // Hope's own leads and the rest fold away under it, open when one of them is the pick. On Hope Basic,
+  // or in a build without Hope's server, they are the choice: all listed.
+  const fold = !!hope && !basic && others.length > 0;
+  return (
+    <Card className="mb-2.5">
+      <Row title="Hope runs on" note="Picking another AI starts the Main agent fresh on it. Its old messages stay above a line." />
+      <div data-ai-choice role="radiogroup" aria-label="Hope runs on" className="py-1">
+        {!agents && <p data-loading className="px-4 py-2.5 text-[13.5px] text-muted">Looking for AIs…</p>}
+        {agents && !list.length && <p className="px-4 py-2.5 text-[13.5px] text-muted">No AI found on this computer. Add a key below.</p>}
+        {agents && now && !list.some((a) => a.id === now) && (
+          <p data-ai-missing className="px-4 py-2 text-[13px] leading-snug text-ink">
+            Hope is set to run on {agentName(now)}, which isn't on this computer. Pick another.
+          </p>
+        )}
+        {hope && row(hope)}
+        {fold ? (
+          <Disclosure
+            startOpen={now !== HOPE_AI}
+            buttonClass="w-full gap-2 px-4 py-2 text-[13px] font-medium text-muted hover:text-ink"
+            summary={<span className="flex-1">Use another AI: on this computer, or your own key</span>}
+          >
+            {others.map(row)}
+          </Disclosure>
+        ) : (
+          others.map(row)
+        )}
       </div>
-      <p className="mt-1.5 text-[13px] text-muted">
-        Change these if another app uses the same keys.
-      </p>
-    </div>
+    </Card>
   );
 }
 
 type KeyApi = { status: () => Promise<SarvamStatus>; save: (key: string) => Promise<SarvamStatus>; remove: () => Promise<SarvamStatus> };
 
-/** Who listens and reads aloud (Settings › Voice). */
+/** Where speech goes (Settings › Voice). */
 function VoiceSettings() {
   const server = useStore(hopeServerBuild);
   if (server) return <HopeVoiceSettings />;
   return <OwnVoiceSettings />;
 }
 
-/** With Hope's server: Hope's voices through it, paid from credits (the user's own voice keys
- *  aren't used, and stay saved), or this computer. Either way, voice comes with Hope's AI. */
+/** With Hope's server: Hope's voices through it, paid from credits. Voice comes with Hope Plus. */
 function HopeVoiceSettings() {
-  const engine = useStore((s) => s.prefs["voice.engine"]) === "local" ? "local" : "sarvam";
   const voice = useStore((s) => s.hopeKnown?.access?.voice === true);
-  const pick = (value: "sarvam" | "local") => savePref("voice.engine", value);
   return (
-    <div className="rounded-2xl border border-line px-4 py-3.5">
-      <div className="flex items-center gap-4">
-        <span className="flex-1 text-[15px] font-medium">Listening and reading aloud</span>
-        <Segmented
-          label="Listening and reading aloud"
-          value={engine}
-          options={[
-            ["sarvam", "Hope's voice"],
-            ["local", "This computer"],
-          ] as const}
-          onChange={pick}
-        />
-      </div>
-      <p className="mt-1.5 text-[13px] text-muted">
-        {!voice
-          ? "Voice requires Hope Plus (Settings › Account)."
-          : engine === "sarvam"
-            ? "What you say goes through Hope's server to Sarvam AI; answers go to Sarvam or Deepgram to be read aloud. It uses your credits. Hope keeps no recording. If they're unavailable, this computer takes over."
-            : "English only. Nothing leaves this computer, and no credits are used."}
-      </p>
-    </div>
+    <Card>
+      <Row
+        title="Listening and reading aloud"
+        control={<span className="text-[13px] font-medium text-ink">{voice ? "On" : "Needs Hope Plus"}</span>}
+        note={
+          voice
+            ? "What you say goes through Hope's server to Sarvam AI; answers go to Sarvam or Deepgram to be read aloud. It uses your credits. Hope keeps no recording."
+            : "Voice comes with Hope Plus (Settings › Account)."
+        }
+      />
+    </Card>
   );
 }
 
-/** Who listens and reads aloud with no Hope server: Sarvam AI and Deepgram (the user's own keys)
- *  or this computer. */
+/** With no Hope server: Sarvam AI listens and reads aloud, Deepgram reads English in an American
+ *  voice (the user's own keys). Without a Sarvam key there is no listening. */
 function OwnVoiceSettings() {
-  const engine = useStore((s) => s.prefs["voice.engine"]) === "local" ? "local" : "sarvam";
   const [st, setSt] = useState<SarvamStatus | null>(null);
   const [dg, setDg] = useState<SarvamStatus | null>(null);
-  const pick = (value: "sarvam" | "local") => savePref("voice.engine", value);
-  const sarvam = engine === "sarvam" && !!st?.saved;
-  const american = engine === "sarvam" && !!dg?.saved;
+  const sarvam = !!st?.saved;
+  const american = !!dg?.saved;
   return (
-    <div className="divide-y divide-line rounded-2xl border border-line">
-      <div className="px-4 py-3.5">
-        <div className="flex items-center gap-4">
-          <span className="flex-1 text-[15px] font-medium">Listening and reading aloud</span>
-          <Segmented
-            label="Listening and reading aloud"
-            value={engine}
-            options={[
-              ["sarvam", "Sarvam AI"],
-              ["local", "This computer"],
-            ] as const}
-            onChange={pick}
-          />
-        </div>
-        <p className="mt-1.5 text-[13px] text-muted">
-          {sarvam
+    <Card>
+      <Row
+        title="Listening and reading aloud"
+        note={
+          sarvam
             ? `What you say goes to Sarvam AI (English, Hindi and other Indian languages). ${
                 american ? "Deepgram reads English answers in an American voice." : "Add a Deepgram key below for an American English voice."
-              } Hope keeps no recording. If they're unavailable, this computer takes over.`
-            : engine === "sarvam"
-              ? `Add a Sarvam key below. Until then, this computer listens (English)${american ? " and Deepgram reads English answers." : " and reads aloud."}`
-              : "English only. Nothing leaves this computer."}
-        </p>
-      </div>
+              } Hope keeps no recording.`
+            : "Add a Sarvam key below to talk to Hope. Without one, Hope can't listen."
+        }
+      />
       <KeyRow title="Sarvam key" api={window.hope.sarvam} placeholder="Paste your key from dashboard.sarvam.ai" onStatus={setSt} />
       <KeyRow title="Deepgram key" hint="American English voice" api={window.hope.deepgram} placeholder="Paste your key from console.deepgram.com" onStatus={setDg} />
-    </div>
+    </Card>
   );
 }
 
 /** Claude and OpenAI with the user's own API keys: Hope's own agent, no codemax needed
- *  (core/src/api_agent.rs). The keys stay in the app, locked by the keychain. */
+ *  (core/src/api_agent.rs). The keys stay in the app, locked by the keychain. Most people never need
+ *  one with Hope's server, so there it's one line, open when Hope runs on one of them. */
 function AiSettings() {
-  const [claude, setClaude] = useState<SarvamStatus | null>(null);
-  const [openai, setOpenai] = useState<SarvamStatus | null>(null);
+  const server = useStore(hopeServerBuild);
+  const onKey = useStore((s) => OWN_KEY_AIS.includes(s.prefs.agent ?? ""));
   // The agent picker shows them ready once a key is saved.
-  const saved = (set: (s: SarvamStatus) => void) => (s: SarvamStatus) => {
-    set(s);
-    loadAgents();
-  };
+  const saved = () => void loadAgents();
   return (
-    <div className="divide-y divide-line rounded-2xl border border-line">
-      <div className="px-4 py-3.5">
-        <span className="text-[15px] font-medium">Your own API keys</span>
-        <p className="mt-1.5 text-[13px] text-muted">
-          Use "Claude (your API key)" or "OpenAI (your API key)" as an engine. Your messages, screenshots and tool results go to Anthropic or OpenAI, billed to
-          your account.
-        </p>
-      </div>
-      <KeyRow title="Anthropic key" api={window.hope.anthropic} placeholder="Paste your key from platform.claude.com (sk-ant-…)" onStatus={saved(setClaude)} />
-      <ModelRow pref="agent.anthropicModel" title="Claude model" fallback="claude-opus-5-5" />
-      <KeyRow title="OpenAI key" api={window.hope.openai} placeholder="Paste your key from platform.openai.com (sk-…)" onStatus={saved(setOpenai)} />
-      <ModelRow pref="agent.openaiModel" title="OpenAI model" fallback="gpt-6.2-astra" />
-    </div>
+    <Card>
+      <Disclosure
+        startOpen={!server || onKey}
+        name="Your own API keys"
+        buttonClass="w-full gap-4 px-4 py-3.5"
+        summary={
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-medium">Your own API keys</span>
+            <span className="mt-0.5 block text-[13px] text-muted">Run Hope on your own Anthropic or OpenAI account.</span>
+          </span>
+        }
+      >
+        <div className="divide-y divide-line border-t border-line">
+          <p className="px-4 py-3 text-[13px] leading-snug text-muted">
+            Your messages, screenshots and tool results then go to Anthropic or OpenAI, billed to your account. A model name applies to new chats; leave it empty for the default shown.
+          </p>
+          <KeyRow title="Anthropic key" api={window.hope.anthropic} placeholder="Paste your key from platform.claude.com (sk-ant-…)" onStatus={saved} />
+          <ModelRow pref="agent.anthropicModel" title="Claude model" fallback="claude-opus-5-5" />
+          <KeyRow title="OpenAI key" api={window.hope.openai} placeholder="Paste your key from platform.openai.com (sk-…)" onStatus={saved} />
+          <ModelRow pref="agent.openaiModel" title="OpenAI model" fallback="gpt-6.2-astra" />
+        </div>
+      </Disclosure>
+    </Card>
   );
 }
 
@@ -338,15 +367,15 @@ function ModelRow({ pref, title, fallback }: { pref: string; title: string; fall
     if (v !== saved && !(await savePref(pref, v))) setValue(saved);
   };
   return (
-    <div className="px-4 py-3.5">
+    <div data-setting className="px-4 py-3.5">
       <form
-        className="flex items-center gap-4"
+        className="flex flex-wrap items-center gap-x-4 gap-y-2"
         onSubmit={(e) => {
           e.preventDefault();
           save();
         }}
       >
-        <label htmlFor={pref} className="flex-1 text-[15px] font-medium">
+        <label htmlFor={pref} className="min-w-[7rem] flex-1 text-[15px] font-medium">
           {title}
         </label>
         <input
@@ -357,10 +386,9 @@ function ModelRow({ pref, title, fallback }: { pref: string; title: string; fall
           autoComplete="off"
           spellCheck={false}
           placeholder={fallback}
-          className="h-9 w-56 rounded-full border border-line bg-transparent px-3.5 text-[14px] outline-none placeholder:text-muted hover:border-muted/50 focus:border-muted/60"
+          className="h-9 w-56 max-w-full rounded-full border border-line bg-transparent px-3.5 text-[14px] outline-none placeholder:text-muted hover:border-muted/50 focus:border-muted/60"
         />
       </form>
-      <p className="mt-1.5 text-[13px] text-muted">Default: {fallback}. Applies to new chats.</p>
     </div>
   );
 }
@@ -392,44 +420,44 @@ function KeyRow({ title, hint, api, placeholder, onStatus }: { title: string; hi
     }
   };
   return (
-    <div className="px-4 py-3.5">
-      <div className="flex items-center gap-4">
-        <span className="min-w-0 flex-1 text-[15px] font-medium">
+    <div data-setting className="px-4 py-3.5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="text-[15px] font-medium">
           {title}
-          {hint && <span className="ml-2 text-[13px] font-normal text-muted">{hint}</span>}
+          {hint && <span className="block text-[12.5px] font-normal text-muted">{hint}</span>}
         </span>
         {st?.saved && (
           <>
-            <span className="text-[13px] text-ink">Saved, locked by {lockedBy()}</span>
-            <button onClick={() => run(api.remove)} disabled={saving} className="h-8 rounded-full px-3 text-[13px] font-semibold text-ink hover:bg-black/[.05]">
+            <span className="min-w-0 flex-1 text-right text-[13px] text-ink">Saved, locked by {lockedBy()}</span>
+            <button onClick={() => run(api.remove)} disabled={saving} aria-label={`Remove ${title}`} className="h-8 rounded-full px-3 text-[13px] font-semibold text-ink hover:bg-black/[.05]">
               Remove
             </button>
           </>
         )}
+        {st && !st.saved && st.canSave && (
+          <form
+            className="flex min-w-[15rem] flex-1 items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (key.trim()) run(() => api.save(key));
+            }}
+          >
+            <input
+              type="password"
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              aria-label={title}
+              placeholder={placeholder}
+              className="h-9 min-w-0 flex-1 rounded-full border border-line bg-transparent px-3.5 text-[14px] outline-none placeholder:text-muted hover:border-muted/50 focus:border-muted/60"
+            />
+            <button disabled={!key.trim() || saving} aria-label={`Save ${title}`} className="h-9 rounded-full bg-ink px-4 text-[13.5px] font-semibold text-white hover:bg-black disabled:bg-muted/40">
+              Save
+            </button>
+          </form>
+        )}
       </div>
-      {st && !st.saved && st.canSave && (
-        <form
-          className="mt-2.5 flex items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (key.trim()) run(() => api.save(key));
-          }}
-        >
-          <input
-            type="password"
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-            aria-label={title}
-            placeholder={placeholder}
-            className="h-9 min-w-0 flex-1 rounded-full border border-line bg-transparent px-3.5 text-[14px] outline-none placeholder:text-muted"
-          />
-          <button disabled={!key.trim() || saving} className="h-9 rounded-full bg-ink px-4 text-[13.5px] font-semibold text-white hover:bg-black disabled:bg-muted/40">
-            Save
-          </button>
-        </form>
-      )}
       {st && !st.saved && !st.canSave && (
         <p className="mt-1.5 text-[13px] text-ink">No {lockNoun()} available, so keys can't be saved.</p>
       )}

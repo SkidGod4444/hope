@@ -46,7 +46,7 @@ Tick each line. Write down anything that differs, with the time (the server's lo
 ### 2. No plan yet
 
 - [ ] Signed in, no plan: asking Hope is refused with a message pointing at Settings › Account.
-- [ ] No voice: Talk and Dictate don't start, not even on this computer.
+- [ ] No voice: Talk and Dictate don't start.
 - [ ] A scheduled task or a bot handoff is refused and leaves no chat behind.
 
 ### 3. Hope's AI ($20 start)
@@ -62,14 +62,13 @@ Tick each line. Write down anything that differs, with the time (the server's lo
 - [ ] Ask again mid-answer.
 - [ ] Each answer takes a fraction of a credit off (watch the balance).
 - [ ] An agent task (agents & activity, Hope at the top of the screen) runs on Hope's AI.
-- [ ] Switch the engine to your own Claude or ChatGPT subscription: it runs, no credits taken.
+- [ ] Settings › AI: pick your own Claude Code or Codex. It runs, no credits taken.
 
 ### 5. Voice on Hope's AI (credits, 3x)
 
 - [ ] Talk: hold the key, speak, get an answer read aloud (streamed).
 - [ ] Dictate into another app: the text is typed where the cursor is.
 - [ ] Read-aloud on each voice: Sarvam, then Deepgram.
-- [ ] On-device dictation (Whisper): works and takes no credits.
 - [ ] Credits drop by about what the provider's usage page shows × 3.
 
 ### 6. Top-ups ($10 for 10 credits)
@@ -85,6 +84,7 @@ Tick each line. Write down anything that differs, with the time (the server's lo
 Use a second account so the plans don't mix.
 
 - [ ] Pick Your own agent, pay with `4242…`. Hope runs with your own Claude or ChatGPT subscription.
+- [ ] Hope runs on Claude Code (or the first AI on this Mac) without picking anything.
 - [ ] Hope's AI and all voice stay off on this plan.
 - [ ] Cancel in the billing portal: Hope keeps working until the paid month ends.
 - [ ] A failed renewal (card `…0341`, renewal simulated in Dodo): Hope stops (or keeps going for

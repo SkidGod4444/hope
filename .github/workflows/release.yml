@@ -55,7 +55,7 @@ jobs:
         with:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
-      # Built C++ (whisper.cpp) remembers the compiler's full path, which changes with the runner image:
+      # Built C (SQLite) remembers the compiler's full path, which changes with the runner image:
       # a cache from an older image fails to build, so each image keeps its own.
       - name: Runner image, for the build cache
         shell: bash

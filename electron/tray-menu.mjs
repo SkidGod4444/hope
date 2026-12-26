@@ -18,7 +18,7 @@ export function trayItems(s) {
   items.push({
     id: "ask",
     label: "Ask Hope",
-    ...(s.mac && s.keys ? { sublabel: `Tap ${s.keys} to ask, hold to talk` } : {}),
+    ...(s.mac && s.keys ? { sublabel: `Tap ${s.keys} to ask${s.plan === "own_agent" ? "" : ", hold to talk"}` } : {}),
   });
   if (s.need > 0) items.push({ id: "approvals", label: `${s.need} awaiting approval` });
   if (s.busy > 0) items.push({ id: "stop", label: s.busy > 1 ? `Stop all ${s.busy} agents` : "Stop agent" });

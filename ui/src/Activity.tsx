@@ -1,49 +1,9 @@
 import { useEffect, useState } from "react";
-import { call, errorText, type LedgerRow } from "./store";
+import { decided, place, what } from "./activity-words";
+import { call, errorText, openThread, useStore, type LedgerRow } from "./store";
 import { LoadProblem } from "./parts";
 import { when } from "./format";
 import { PageShell } from "./ui";
-
-/** Activity's words for the core's action keys and decisions (core/src/app.rs ledger): short enough
- * for their column, the core's full words in the tooltip. */
-const DONE_WHAT: Record<string, string> = {
-  "run-command": "Command",
-  "write-file": "File change",
-  "read-file": "Read file",
-  "list-folder": "Folder",
-  "search-chats": "Chat search",
-  "look-screen": "Screen look",
-  "find-location": "Location",
-  click: "Click",
-  type: "Typing",
-  point: "Point",
-  "slack-write": "Slack",
-  "gmail-write": "Gmail",
-  "notion-write": "Notion",
-  "calendar-write": "Calendar",
-  "x-post": "Post on X",
-  "outlook-mail-write": "Outlook mail",
-  "outlook-calendar-write": "Outlook calendar",
-  bot: "Bot",
-  // The phone (Telegram) was removed; its rows stay in older activity.
-  phone: "Phone",
-  schedule: "Schedule",
-  settings: "Setting",
-  "quick-reminders": "Reminder",
-  "selection-read": "Selection",
-};
-const DECIDED: Record<string, string> = {
-  "allowed (auto: nothing risky)": "Allowed: not risky",
-  "allowed (always)": "Allowed: Always",
-  "allowed (this chat)": "Allowed: this chat",
-  "approved once": "You allowed it",
-  "approved for this chat": "You allowed the chat",
-  declined: "You said no",
-  "no answer": "No answer",
-  "blocked by settings": "Blocked: Never",
-  "blocked (from your phone)": "Blocked: phone", // older activity, from before the phone was removed
-};
-const decided = (d: string) => DECIDED[d] ?? (d ? d[0].toUpperCase() + d.slice(1) : "");
 
 export function Activity() {
   const [rows, setRows] = useState<LedgerRow[] | null>(null);
@@ -53,30 +13,51 @@ export function Activity() {
       (r) => (setRows(r), setFailed("")),
       (e) => setFailed(errorText(e)),
     );
+  const threads = useStore((s) => s.threads);
+  // Steps come in while the page is open: read again soon after each one, once for a burst.
   useEffect(() => {
     load();
+    let soon: number | undefined;
+    const off = window.hope.onEvent((m) => {
+      if (soon || !/^(message|thread|approval|turn|bots|schedule|connectors)\b/.test(m.event ?? "")) return;
+      soon = window.setTimeout(() => ((soon = undefined), load()), 400);
+    });
+    return () => {
+      off();
+      window.clearTimeout(soon);
+    };
   }, []);
   const tone = (d: string) =>
-    d.startsWith("declined") || d.startsWith("blocked") || d === "no answer" ? "bg-ink text-white" : d.startsWith("approved") || d.startsWith("allowed") ? "bg-ink/10 text-ink" : "bg-black/[.05] text-ink/70";
+    /^(declined|blocked|stopped|not done|no answer)/.test(d) ? "bg-ink text-white" : d.startsWith("approved") || d.startsWith("allowed") ? "bg-ink/10 text-ink" : "bg-black/[.05] text-ink/70";
   return (
     <PageShell title="Activity" wide intro="Everything agents did or tried, newest first.">
       <div className="mt-6 divide-y divide-line rounded-2xl border border-line">
         {!rows && failed && <LoadProblem what="the activity" why={failed} retry={load} />}
         {rows?.length === 0 && <p className="px-4 py-6 text-center text-[14px] text-muted">Nothing yet.</p>}
-        {rows?.map((r) => (
-          <div key={r.id} className="flex items-center gap-3 px-4 py-2.5">
-            <span className="w-16 shrink-0 text-[12px] text-muted">{when(r.at)}</span>
-            <span className="w-24 shrink-0 truncate text-[13px] font-medium" title={r.action}>
-              {DONE_WHAT[r.action] ?? r.action}
-            </span>
-            <code className="min-w-0 flex-1 truncate font-mono text-[12px] text-ink/70 select-text" title={r.target}>
-              {r.target}
-            </code>
-            <span title={r.decision} className={`shrink-0 rounded-full px-2.5 py-0.5 text-[12px] font-medium ${tone(r.decision)}`}>
-              {decided(r.decision)}
-            </span>
-          </div>
-        ))}
+        {rows?.map((r) => {
+          const chat = r.threadId ? threads.find((t) => t.id === r.threadId) : undefined;
+          return (
+            <div key={r.id} className="flex items-center gap-3 px-4 py-2.5">
+              <span className="w-16 shrink-0 text-[12px] text-muted">{when(r.at)}</span>
+              <span className="w-28 shrink-0 truncate text-[13px] font-medium" title={r.action}>
+                {what(r.action)}
+              </span>
+              <div className="min-w-0 flex-1">
+                <code className="block truncate font-mono text-[12px] text-ink/70 select-text" title={r.target}>
+                  {place(r.target, r.action)}
+                </code>
+                {chat && (
+                  <button onClick={() => openThread(chat.id)} title="Open this chat" className="block max-w-full truncate text-[12px] text-muted underline-offset-2 hover:text-ink hover:underline">
+                    {chat.title}
+                  </button>
+                )}
+              </div>
+              <span title={r.decision} className={`shrink-0 rounded-full px-2.5 py-0.5 text-[12px] font-medium ${tone(r.decision)}`}>
+                {decided(r.decision)}
+              </span>
+            </div>
+          );
+        })}
       </div>
     </PageShell>
   );

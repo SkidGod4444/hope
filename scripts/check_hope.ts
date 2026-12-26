@@ -1,6 +1,6 @@
 // Hope, drawn for every agent (ui/src/mascot/hope.ts): the three Hopes each have their picture, the
 // main agent is always the blue one and a chat its job's (ui/src/jobs.ts), and every state, Hope and
-// size carries the parts the motion needs (mascot.css, live.ts). Runs bare, with no window, DOM or
+// size carries the parts the motion needs (mascot.css). Runs bare, with no window, DOM or
 // bundler: the pictures' addresses are handed in, which is itself a check.
 // `bun scripts/check_hope.ts`
 import fs from "node:fs";
@@ -95,7 +95,7 @@ every("every state, every Hope, every size: sound, with every hook", cases, ({ w
   if (w.main !== svg.includes('data-main=""')) return `${at}: data-main is wrong`;
   if (!/style="--hm-oy:[\d.]+px;--hm-blink:-?[\d.]+s"/.test(svg)) return `${at}: no pivot or blink offset`;
   for (const c of ["hm-pose", "hm-body", "hm-face", "hm-eyes", "hm-mouth"]) if (svg.split(`class="${c}"`).length !== 2) return `${at}: not exactly one ${c}`;
-  // live.ts sets a transform on these from CSS, which would replace one written on them
+  // a transform set on these from CSS would replace one written on them
   for (const c of ["hm-body", "hm-eyes", "hm-mouth"]) if (!svg.includes(`<g class="${c}">`)) return `${at}: ${c} carries more than its class`;
   const gazes = [...svg.matchAll(/<g class="hm-gaze" data-tx="([\d.]+)" data-ty="([\d.]+)">/g)];
   if (gazes.length !== 2 || svg.split('class="hm-gaze"').length !== 3) return `${at}: the eyes and the mouth each need a bare hm-gaze`;
@@ -131,7 +131,7 @@ check("a look's own colours are not drawn any more (three Hopes, three tiles)", 
 }
 
 // ---- the face: Hope's own, on the plate ------------------------------------------------------------
-check("happy is closed arches (live.ts doesn't blink them); the rest are open eyes", STATES.map((st) => faceIn(st).eyes), ["open", "open", "open", "arch", "open"]);
+check("happy is closed arches; the rest are open eyes", STATES.map((st) => faceIn(st).eyes), ["open", "open", "open", "arch", "open"]);
 check("each state has its own mouth", new Set(STATES.map((st) => faceIn(st).mouth)).size, STATES.length);
 check("didn't finish: brows, smaller eyes, a frown", [faceIn("failed").brows, faceIn("failed").scale < 1, faceIn("failed").mouth], [true, true, "frown"]);
 every("the face stays on the plate, wherever it glances", cases, ({ w, st, v }) => {

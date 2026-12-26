@@ -189,7 +189,7 @@ r = call("voice.say", text="Hello there.")
 if SARVAM:
     check("wrong key: Sarvam reads the sentence instead", "result" in r, r.get("error", ""))
 else:
-    check("wrong key: the sentence fails (the card uses this computer's voice)", "error" in r, r.get("error", ""))
+    check("wrong key: the sentence fails (the card has it, unread)", "error" in r, r.get("error", ""))
 
 leak = any(k and k in blob for k in (DG, SARVAM) for blob in seen + [stderr()])
 check("the keys appear in no reply, event or log", not leak)

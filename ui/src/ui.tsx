@@ -1,4 +1,5 @@
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 
 /**
  * The pill of choices (Theme, Keys, each permission, an account's changes): one is
@@ -121,3 +122,95 @@ export function Level({ level }: { level: number }) {
 /** Enter (without Shift) sends or saves a box. Not while an input method is composing: there Enter
  * picks a word (Japanese, Chinese…). The bar has its own, stricter rule (⌘/Ctrl+Enter too). */
 export const isSendKey = (e: KeyboardEvent) => e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing;
+
+/** A small heading over a group of settings. */
+export function SectionTitle({ children, first }: { children: ReactNode; first?: boolean }) {
+  return <h2 className={`${first ? "mt-6" : "mt-8"} mb-2.5 text-[12px] font-semibold tracking-[.08em] text-muted uppercase`}>{children}</h2>;
+}
+
+/** Settings that belong together: one card, a line between each. */
+export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <div className={`divide-y divide-line rounded-2xl border border-line ${className}`}>{children}</div>;
+}
+
+/** One setting in a card: its name, its control beside it (under it in a narrow window), one line on
+ * what it does, and anything more below. */
+export function Row({ title, control, note, children }: { title: ReactNode; control?: ReactNode; note?: ReactNode; children?: ReactNode }) {
+  return (
+    <div data-setting className="px-4 py-3.5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="min-w-[9rem] flex-1 text-[15px] font-medium">{title}</span>
+        {control}
+      </div>
+      {note && <p className="mt-1.5 text-[13px] leading-snug text-muted">{note}</p>}
+      {children}
+    </div>
+  );
+}
+
+/** The parts of a page, one shown at a time (Permissions: this computer, connectors, bots). Tabs to a
+ * screen reader: the arrow keys move between them and show the one they land on; Tab goes into it. */
+export function Tabs<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void }) {
+  const list = useRef<HTMLDivElement>(null);
+  function move(e: KeyboardEvent) {
+    const at = options.findIndex(([v]) => v === value);
+    const to = e.key === "ArrowRight" ? at + 1 : e.key === "ArrowLeft" ? at - 1 : e.key === "Home" ? 0 : e.key === "End" ? options.length - 1 : null;
+    if (to === null) return;
+    e.preventDefault();
+    const next = (to + options.length) % options.length;
+    onChange(options[next][0]);
+    list.current?.querySelectorAll<HTMLButtonElement>("[role=tab]")[next]?.focus();
+  }
+  return (
+    <div ref={list} role="tablist" aria-label={label} onKeyDown={move} className="mt-5 flex gap-6 border-b border-line">
+      {options.map(([v, text]) => {
+        const on = v === value;
+        return (
+          <button
+            key={v}
+            type="button"
+            role="tab"
+            id={`tab-${v}`}
+            aria-selected={on}
+            aria-controls={on ? `panel-${v}` : undefined}
+            tabIndex={on ? 0 : -1}
+            onClick={() => onChange(v)}
+            className={`-mb-px h-10 border-b-2 text-[14.5px] font-semibold ${on ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"}`}
+          >
+            {text}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A part that opens: a real button that says whether it's open, with what it opens right under it.
+ * `summary` is the button's face; `name` what a screen reader calls it when the face isn't enough. */
+export function Disclosure({
+  summary,
+  name,
+  children,
+  startOpen = false,
+  className = "",
+  buttonClass = "",
+}: {
+  summary: ReactNode;
+  name?: string;
+  children: ReactNode;
+  startOpen?: boolean;
+  className?: string;
+  buttonClass?: string;
+}) {
+  const [open, setOpen] = useState(startOpen);
+  const id = useId();
+  return (
+    <div className={className}>
+      <button type="button" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={name} onClick={() => setOpen(!open)} className={`flex items-center gap-1.5 text-left ${buttonClass}`}>
+        {summary}
+        <ChevronDown size={14} aria-hidden className={`shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && <div id={id}>{children}</div>}
+    </div>
+  );
+}

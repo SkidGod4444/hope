@@ -27,3 +27,9 @@ export function needsSetup({ done, asked, mic, notifications }) {
   const forgot = (was, now) => !!was && was !== "not-determined" && now === "not-determined";
   return forgot(had.mic, mic) || forgot(had.notifications, notifications);
 }
+
+/** What setup asks for on this system: no microphone on Hope Basic, which has no voice.
+ * `plan`: the account's ("hope_ai", "own_agent"), or none known. */
+export function asksFor(system, plan) {
+  return plan === "own_agent" ? { ...system, mic: false } : system;
+}

@@ -11,7 +11,7 @@
   let row;
   while (Date.now() < until && !(row = [...document.querySelectorAll("span")].find((s) => s.firstChild?.textContent === "Dictation key"))) await sleep(100);
   if (!row) return { found: false };
-  const card = row.closest(".rounded-2xl");
+  const card = row.closest("[data-setting]"); // dictation's own row (the card holds the other shortcuts too)
   const pickers = [...row.parentElement.querySelectorAll("button")];
   const buttons = pickers.map((b) => b.textContent);
   const title = () => card.querySelector("span.flex-1")?.textContent ?? null;

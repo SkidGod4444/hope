@@ -4,7 +4,6 @@
 // `bun scripts/check_mascot.ts`
 import { mascotSvg, traitsOf, faceOf, mouthOf, onTile, STATES, lookOf, isLook, repairLook, type Look } from "../ui/src/mascot/mascot";
 import { savedLook, forgetKept, keptLooks } from "../ui/src/mascot/saved";
-import { gazeStep, blinkStep } from "../ui/src/mascot/live";
 import { rng } from "../ui/src/mascot/rng";
 import { bodyOf, circle, lookalike, outlineOf, roundBox, SHAPES, union } from "../ui/src/mascot/shape";
 import { hash } from "../ui/src/mascot/rng";
@@ -421,26 +420,6 @@ check("two mascots on one page never share a clip", (() => {
   const a = ids(mascotSvg("one", "idle")), b = ids(mascotSvg("two", "idle"));
   return a.some((x) => b.includes(x));
 })(), false);
-every("glances stay in the eye and hold a human while", STATES.flatMap((st) => (["left", "right"] as const).map((edge) => ({ st, edge }))), ({ st, edge }) => {
-  const r = rng(`gaze/${st}/${edge}`);
-  for (let i = 0; i < 200; i++) {
-    const g = gazeStep(st, edge, r, i);
-    if (Math.abs(g.x) > 1 || Math.abs(g.y) > 1) return `${st} ${edge} step ${i}: ${g.x}, ${g.y}`;
-    if (g.hold < 300 || g.hold > 4500) return `${st} ${edge} step ${i}: holds ${g.hold} ms`;
-  }
-  return null;
-});
-check("needs you: it looks out at the screen, away from its edge", [gazeStep("needs-you", "right", rng("x"), 0).x < 0, gazeStep("needs-you", "left", rng("x"), 0).x > 0], [true, true]);
-check("working: it reads along, left to right", [0, 1, 2].map((i) => gazeStep("working", "right", rng("x"), i).x).every((x, i, xs) => i === 0 || x > xs[i - 1]), true);
-check("didn't finish: it mostly looks down", [0, 1, 2].every((i) => gazeStep("failed", "right", rng("x"), i).y > 0.5), true);
-every("blinks: every 1.8 to 6.2 s", STATES.map((st) => st), (st) => {
-  const r = rng(`blink/${st}`);
-  for (let i = 0; i < 200; i++) {
-    const b = blinkStep(st, r);
-    if (b.wait < 1800 || b.wait > 6200) return `${st}: ${b.wait}`;
-  }
-  return null;
-});
 
 console.log(failed ? `${failed} FAILED` : "ALL PASS");
 process.exit(failed ? 1 : 0);

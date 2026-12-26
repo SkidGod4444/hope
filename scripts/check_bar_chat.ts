@@ -37,12 +37,12 @@ check("never a new chat from the bar", asked.some((a) => a.method === "threads.c
 set((s) => ({ threads: [...s.threads, { id: "other", title: "Ops", agent: "codex", cwd: "~", createdAt: 0, updatedAt: 0, preview: "" }], activeId: "other" }));
 await sendFromBar("thanks");
 check("another agent's card shown: still the main agent", sentTo() === "m1", true);
-// Its engine picker is the main agent's: never another agent's whose card the bar shows. It moves
-// the main agent (threads.engine: fresh there if it said anything), then new agents' engine too.
-await pickMainEngine("codex");
+// Its picker (your bots) is the main agent's: never another agent's whose card the bar shows. It
+// moves the main agent only; the AI new agents run on is Settings' (scripts/check_ai.ts).
+await pickMainEngine("bot-1");
 const moved = asked.findIndex((a) => a.method === "threads.engine");
-check("another engine: the main agent moved to it", moved >= 0 && asked[moved].params.id === "m1" && asked[moved].params.engine === "codex", true);
-check("then the engine for new agents", asked.findIndex((a, i) => i > moved && a.method === "prefs.set" && a.params.key === "agent" && a.params.value === "codex") > moved, true);
+check("a bot picked: the main agent is that bot", moved >= 0 && asked[moved].params.id === "m1" && asked[moved].params.engine === "bot-1", true);
+check("and nothing else changes", asked.slice(moved + 1).some((a) => a.method === "prefs.set" && a.params.key === "agent"), false);
 check("never another agent moved or started fresh from here", asked.some((a) => (a.method === "threads.fresh" || a.method === "threads.engine") && a.params.id !== "m1"), false);
 mainId = "m2";
 set({ threads: [] }); // the main agent was deleted

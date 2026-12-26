@@ -28,6 +28,7 @@ ok(item({ need: 3, busy: 1 }, "status").label === "Needs approval", "status: app
 ok(item({ topUp: "card_failed" }, "status").label === "Card declined: credits paused", "status: a declined card says so");
 
 ok(item({}, "ask").sublabel === "Tap ⌥⌘ to ask, hold to talk", `ask: the keys in its sublabel (${item({}, "ask").sublabel})`);
+ok(item({ plan: "own_agent" }, "ask").sublabel === "Tap ⌥⌘ to ask", `ask: Hope Basic has no voice, so no talking (${item({ plan: "own_agent" }, "ask").sublabel})`);
 ok(!item({}, "approvals") && !item({}, "stop"), "idle: no approvals or stop line");
 ok(item({ need: 2 }, "approvals")?.label === "2 awaiting approval", "approvals line when some wait");
 ok(item({ busy: 1 }, "stop")?.label === "Stop agent" && item({ busy: 3 }, "stop")?.label === "Stop all 3 agents", "stop line while working");

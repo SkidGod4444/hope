@@ -15,7 +15,7 @@ const ok = (cond, what) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The core numbers each recording (voice.start's answer, and dictation.state's `recording`).
-function harness({ ready = async () => {}, voice = async (n) => ({ ok: true, recording: n }), micBlocked = () => false, front = () => 501 } = {}) {
+function harness({ ready = async () => {}, voice = async (n) => ({ ok: true, recording: n }), micBlocked = () => false, front = () => 501, noVoice = () => false } = {}) {
   const t = { calls: [], voices: 0, shown: 0, hidden: 0, emitted: [], setup: [] };
   const d = createDictation({
     call: async (method, params) => {
@@ -25,6 +25,7 @@ function harness({ ready = async () => {}, voice = async (n) => ({ ok: true, rec
     log: () => {},
     emit: (m) => t.emitted.push(m),
     micBlocked,
+    noVoice,
     openSetup: (step) => t.setup.push(step),
     startVoice: async (source) => {
       t.voices++;
@@ -33,8 +34,6 @@ function harness({ ready = async () => {}, voice = async (n) => ({ ok: true, rec
     },
     showListening: () => t.shown++,
     hideListening: () => t.hidden++,
-    savePref: async () => {},
-    refreshTray: () => {},
     readyToType: ready,
     frontApp: front,
   });
@@ -45,16 +44,12 @@ function harness({ ready = async () => {}, voice = async (n) => ({ ok: true, rec
 // What the core says at start on Wayland: it can't watch a key; dictation is on.
 const WAYLAND_READY = { event: "dictation.ready", available: false, on: true, keys: "Right Ctrl" };
 
-// 1. No shortcut yet: nothing in the menu bar. With one: its name, and the core told (for its notes).
+// 1. The desktop's shortcut, once there is one: the core is told (for its notes).
 {
   const t = harness();
   t.d.onEvent(WAYLAND_READY);
-  ok(t.d.menu().length === 0 && t.d.hint().length === 0, "no shortcut, no key watched: no dictation in the menu bar");
   t.d.setPressKey("Super+Alt+D");
   await sleep(10);
-  const label = t.d.menu().find((i) => i.type === "checkbox")?.label;
-  ok(label === "Press Super+Alt+D to type what you say", `the menu bar says to press it (${label})`);
-  ok(t.d.hint()[0]?.label.endsWith("press Super+Alt+D"), `Talk's hint says press (${t.d.hint()[0]?.label})`);
   ok(t.named("dictation.pressed")[0]?.params.keys === "Super+Alt+D", "the core is told the shortcut (its notes say press, not hold)");
 }
 
@@ -179,7 +174,6 @@ const WAYLAND_READY = { event: "dictation.ready", available: false, on: true, ke
 {
   const t = harness();
   t.d.onEvent({ event: "dictation.ready", available: true, on: true, keys: "Right Ctrl" });
-  ok(t.d.menu().find((i) => i.type === "checkbox")?.label === "Hold Right Ctrl to type what you say", "a held key: the menu bar says hold");
   t.d.onEvent({ event: "dictation", kind: "hold-start" });
   await sleep(20);
   const at = Date.now();
@@ -238,6 +232,28 @@ const WAYLAND_READY = { event: "dictation.ready", available: false, on: true, ke
   ok(/app in front changed/.test(err ?? ""), `another app in front by then: nothing typed (${err})`);
   ok(t.d.checkFront(0, 501) === undefined && t.d.checkFront(undefined, 501) === undefined, "typing that isn't a dictation's isn't checked");
   ok(t.d.checkFront(2, -1) === undefined, "the front app unknown: typed as before");
+}
+
+// Hope Basic has no voice: the key does nothing at all there. No "Listening…", no refusal each time
+// Right ⌥ is held for something else, and no setup asking for a microphone that plan never uses.
+for (const blocked of [false, true]) {
+  const t = harness({ noVoice: () => true, micBlocked: () => blocked });
+  t.d.onEvent({ event: "dictation.ready", available: true, on: true, keys: "Right ⌥" });
+  t.d.onEvent({ event: "dictation", kind: "hold-start" });
+  await sleep(20);
+  t.d.onEvent({ event: "dictation", kind: "hold-end" });
+  await sleep(20);
+  ok(!t.voices && !t.shown && !t.emitted.length && !t.setup.length && !t.named("dictation.stop").length, `Hope Basic, microphone ${blocked ? "never allowed" : "allowed"}: holding the dictation key does nothing (${JSON.stringify({ voices: t.voices, shown: t.shown, emitted: t.emitted.length, setup: t.setup })})`);
+}
+// The plan is asked at each hold: a move to Hope Plus works at once.
+{
+  let basic = true;
+  const t = harness({ noVoice: () => basic });
+  t.d.onEvent({ event: "dictation.ready", available: true, on: true, keys: "Right ⌥" });
+  basic = false;
+  t.d.onEvent({ event: "dictation", kind: "hold-start" });
+  await sleep(20);
+  ok(t.voices === 1 && t.shown === 1, "after moving to Hope Plus the key listens, with no restart");
 }
 
 console.log(failed ? `${failed} FAIL` : "ALL PASS");

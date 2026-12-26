@@ -1,6 +1,6 @@
 //! Hope core: owns every decision. The Electron shell only draws what this process says.
 //!
-//! Host protocol: one JSON object per line on stdin/stdout (see docs/protocol.md).
+//! Host protocol: one JSON object per line on stdin/stdout.
 //! Agent tools: a loopback MCP endpoint, one bearer token per chat (see mcp.rs).
 
 mod agent;
@@ -58,15 +58,6 @@ async fn main() -> anyhow::Result<()> {
     let out = protocol::Out::start();
     let store = store::Store::open(&data_dir.join("hope.db"))?;
     let app = Arc::new(app::App::new(out, store, data_dir));
-    #[cfg(feature = "voice")]
-    if let [_, flag, file] = std::env::args().collect::<Vec<_>>().as_slice() {
-        if flag == "--transcribe" {
-            let (app, file) = (app.clone(), file.clone());
-            tokio::task::spawn_blocking(move || voice::cli(&app, &file)).await??;
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await; // let stdout flush
-            return Ok(());
-        }
-    }
     let port = mcp::serve(app.clone()).await?;
     app.set_mcp_port(port);
     agent::spawn_reaper(app.clone());

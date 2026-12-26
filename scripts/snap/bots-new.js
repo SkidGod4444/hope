@@ -11,6 +11,16 @@
   let end = Date.now() + 5000;
   while (Date.now() < end && !dm.get().modes.length) await sleep(100);
   dm.set({ view: "permissions" });
+  // Permissions shows one part at a time (This computer, Apps on a Mac, Connectors, Bots): open one by its tab.
+  const part = async (name) => {
+    const by = Date.now() + 5000;
+    let tab;
+    while (Date.now() < by && !(tab = [...document.querySelectorAll("main [role=tab]")].find((b) => b.textContent === name))) await sleep(50);
+    tab?.click();
+    await sleep(200);
+    return !!tab;
+  };
+  await part("Bots");
   // The Claude bot's editor first, then back out to New bot (the picture).
   end = Date.now() + 5000;
   let edit;
@@ -27,6 +37,11 @@
   add?.click();
   await sleep(300);
   const editor = document.querySelector("[data-bot-editor]");
+  // What it may do is one line until it's opened: closed at first with no chip showing, then every chip.
+  const fold = editor?.querySelector("button[aria-expanded]");
+  const closed = { is: fold?.getAttribute("aria-expanded") === "false", chips: editor?.querySelectorAll("[aria-pressed]").length ?? null, line: fold?.querySelector("[data-may-summary]")?.textContent ?? null };
+  fold?.click();
+  await sleep(300);
   editor?.scrollIntoView({ block: "center" });
   await sleep(300);
   const groups = [...(editor?.querySelectorAll("[role=group]") ?? [])];
@@ -39,5 +54,7 @@
     summary: [...document.querySelectorAll("[data-bots] p[title^='Runs on']")].map((p) => p.textContent),
     model,
     newBotModel: !!editor?.querySelector("select[aria-label=Model]"),
+    closed,
+    opened: fold?.getAttribute("aria-expanded") === "true",
   };
 })();

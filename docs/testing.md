@@ -18,7 +18,6 @@ notification checks aren't in it: they use the machine's own screen and clipboar
 
 ```sh
 bun run test:core                     # unit tests (incl. the ⌥⌘ chord) + stdio checks with the test agent
-core/target/debug/hope-core --transcribe some.wav   # voice path on a file (downloads the model once)
 python3 -I scripts/core_real_turn.py core/target/debug/hope-core "$(mktemp -d)" claude
 python3 -I scripts/core_location_turn.py core/target/debug/hope-core "$(mktemp -d)" [claude]
                                       # location answers with a stand-in place, never the real one

@@ -449,14 +449,20 @@ pub fn spawn_reaper(app: Arc<App>) {
     });
 }
 
+/// What's here with codemax or not: Claude and OpenAI with the user's own key (api_agent.rs), and
+/// the test engine unless the app says it's in someone's hands (HOPE_NO_TEST_ENGINE).
+fn built_in(test_engine: bool) -> Vec<Value> {
+    let mut list = crate::api_agent::list();
+    if test_engine {
+        list.push(json!({ "id": ECHO, "name": "Echo (test, no AI)", "installed": true }));
+    }
+    list
+}
+
 pub async fn list_agents() -> Value {
-    let echo = json!({ "id": ECHO, "name": "Echo (test, no AI)", "installed": true });
-    // Claude and OpenAI with the user's own key, codemax or not (api_agent.rs).
-    let mut others = crate::api_agent::list();
-    others.push(echo);
-    let echo = others;
+    let ours = built_in(std::env::var_os("HOPE_NO_TEST_ENGINE").is_none());
     let Some(bin) = codemax_bin() else {
-        return json!({ "agents": echo, "problem": "codemax isn't installed" });
+        return json!({ "agents": ours, "problem": "codemax isn't installed" });
     };
     let r = async {
         let cm = Codemax::spawn(&bin).await.map_err(|e| e.to_string())?;
@@ -467,11 +473,11 @@ pub async fn list_agents() -> Value {
     .await;
     match r {
         Ok(Value::Array(mut list)) => {
-            list.extend(echo);
+            list.extend(ours);
             json!({ "agents": list })
         }
-        Ok(other) => json!({ "agents": echo, "problem": format!("unexpected answer: {other}") }),
-        Err(e) => json!({ "agents": echo, "problem": e }),
+        Ok(other) => json!({ "agents": ours, "problem": format!("unexpected answer: {other}") }),
+        Err(e) => json!({ "agents": ours, "problem": e }),
     }
 }
 
@@ -1013,6 +1019,14 @@ async fn echo_turn(app: &Arc<App>, thread: &Thread, text: &str, turn: &mut Turn)
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_test_engine_is_offered_for_checks_only() {
+        let ids = |test| super::built_in(test).iter().map(|a| a["id"].as_str().unwrap_or("").to_string()).collect::<Vec<_>>();
+        assert!(ids(true).contains(&super::ECHO.to_string()));
+        assert!(!ids(false).contains(&super::ECHO.to_string()));
+        assert_eq!(ids(true).len(), ids(false).len() + 1);
+    }
+
     /// The user's choice, 2026-12-25: "make hope always prefer the default browser".
     #[test]
     #[cfg(target_os = "macos")]

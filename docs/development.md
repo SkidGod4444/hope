@@ -110,7 +110,7 @@ self-check uses temp folders and never touches your chats.
 
 **Intel Macs:** any Mac builds the Intel app with `HOPE_ARCH=x64 bun run package` (once:
 `rustup target add x86_64-apple-darwin`), to `out/Hope-darwin-x64/`. It runs on macOS 13 or
-later, like Electron itself, and whisper.cpp uses AVX2, which every Intel Mac on macOS 13 has.
+later, like Electron itself.
 codemax for it is `codemax-darwin-x64` from codemax-cli's release (pass it as `HOPE_CODEMAX_BIN`,
 or keep it at `../codemax-cli/dist/codemax-darwin-x64`). An Apple Silicon Mac checks the result
 under Rosetta: the self-check above, with `x64` for `arm64`.
@@ -118,8 +118,3 @@ under Rosetta: the self-check above, with `x64` for `arm64`.
 The icon is drawn once from `assets/icon/hope.svg`: `bun run icon` makes the macOS `.icns`, the
 Windows `.ico` and the window icon Linux uses (`electron/assets/icon.png`), and all three are kept in
 the repo. The app's own pages show blue Hope instead (`Mascot` in `ui/src/parts.tsx`).
-
-## Linux on ARM with GCC 12
-
-On Debian 12 in Docker on a Mac, for example, whisper.cpp's "native" CPU setting
-fails to compile. Build with `GGML_NATIVE=OFF GGML_CPU_ARM_ARCH=armv8.2-a+fp16+dotprod`.

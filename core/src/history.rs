@@ -36,7 +36,8 @@ pub fn agent_name(id: &str) -> &str {
         "antigravity" => "Antigravity",
         "copilot" => "Copilot",
         "echo" => "Echo",
-        other => other,
+        // Hope's own AI, and Claude or OpenAI with the user's key.
+        other => crate::api_agent::name(other).unwrap_or(other),
     }
 }
 

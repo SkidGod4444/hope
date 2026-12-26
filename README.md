@@ -64,7 +64,6 @@ step that can't be undone (sending, posting, deleting) waits 3 seconds in the pi
 | **Windows** | x64 (0.1.0). Not code-signed yet. |
 | **Linux** | x64 (0.1.0). X11; Wayland on GNOME with limits ([Linux](docs/guide.md#linux)). |
 | **An agent** | One coding agent installed and signed in (Claude Code, Codex, Cursor, OpenCode, Grok or Antigravity), or your own Anthropic or OpenAI API key, saved in Settings › AI. |
-| **Disk** | About 190 MB more for the speech model, downloaded once during setup. |
 
 ## Install
 
@@ -132,9 +131,9 @@ watching what you type.
 - Hope at the top of the screen: a small pill under the menu bar while Hope listens or works
   ("Listening…", the step he's on, "Sending email in 3… Esc to stop"), with a Stop button, and what
   your other agents have for you ("2 need you", "1 done"). Nothing shows when nothing is happening.
-  On a Mac, Esc twice within a second stops Hope too; then "Stopped · Undo" shows for 5 seconds. (Settings › Look; not under Wayland yet.) Only states
+  On a Mac, Esc twice within a second stops Hope too; then "Stopped · Undo" shows for 5 seconds. (Settings › Appearance; not under Wayland yet.) Only states
   and counts, never names or answers.
-- Light or dark: dark by default; Settings › Look, or menu bar › Theme.
+- Light or dark: dark by default; Settings › Appearance.
 
 Every detail, including the keys' alternatives when another app uses ⌥⌘: [Using Hope](docs/guide.md).
 
@@ -167,15 +166,13 @@ The full rules, action by action: **[Safety](docs/safety.md)**.
 
 ## Voice
 
-- **On your computer by default:** speech becomes text with whisper.cpp (English), and answers
-  are read with your system's voice.
 - **With your own [Sarvam AI](https://www.sarvam.ai) key** (Settings › Voice): English, Hindi and
-  other Indian languages, mixed too, heard and read aloud in that language.
+  other Indian languages, mixed too, heard and read aloud in that language. Without a key there is
+  no voice; typing works as always.
 - **With a [Deepgram](https://deepgram.com) key too:** English answers in an American voice.
 
 Keys are locked with the system's keychain (Electron `safeStorage`) and handed to the core over its
-stdin, never an environment variable, a page or the log. **Settings › Voice › This computer** keeps
-voice local even with keys saved. Details: [Voice](docs/guide.md#voice).
+stdin, never an environment variable, a page or the log. Details: [Voice](docs/guide.md#voice).
 
 ## Your data
 
@@ -199,12 +196,11 @@ nothing in the cloud.
 |---|---|---|
 | The agent you picked, and its provider (Claude Code to Anthropic, Codex to OpenAI, …) | What you ask, Hope's instructions, and what the agent's tools read, see or find for you (notes, mail, events, pictures of your screen, when you ask) | Every chat |
 | Anthropic or OpenAI directly, on your account | The same, from Hope's own agent | Chats whose agent is **Claude (your API key)** or **OpenAI (your API key)** |
-| Sarvam AI | Your recording, and the words of answers read aloud | With a Sarvam key and Settings › Voice › Sarvam |
+| Sarvam AI | Your recording, and the words of answers read aloud | With a Sarvam key |
 | Deepgram | The words of English answers read aloud | With a Deepgram key |
 | Slack, Notion, Google, X, Microsoft | Requests for what you ask about that account | Once you connect it |
 | GitHub (api.github.com) | A request for the newest version number, nothing about you beyond your internet address | Once a day; Settings › Updates › Off sends nothing |
 | Apple (macOS's geocoder) | The coordinates, to name the area | When an agent finds where you are, on macOS |
-| Hugging Face | A download of the speech model | Once, during setup |
 
 A new chat's first message carries a short record of your chats from the past day (no tool output,
 at most about 4,000 characters), so a follow-up in a fresh chat still knows what you meant.
@@ -218,8 +214,8 @@ macOS, the permissions you gave can be removed in System Settings › Privacy & 
 
 | Problem | What to do |
 |---|---|
-| ⌥⌘ already does something in another app | Pick ⌃⌥, ⌃⌘ or Right ⌘ alone in Settings › Keys (or menu bar › Keys). |
-| No Right ⌥ or Right Ctrl on your keyboard | Settings › Keys › Dictation key › **Ctrl twice**: tap Ctrl, then press it again within 0.4 s and hold. |
+| ⌥⌘ already does something in another app | Pick ⌃⌥, ⌃⌘ or Right ⌘ alone in Settings › Shortcuts. |
+| No Right ⌥ or Right Ctrl on your keyboard | Settings › Shortcuts › **Ctrl twice**: tap Ctrl, then press it again within 0.4 s and hold. |
 | Apple's Dictation also starts on Control twice | Change its shortcut in System Settings › Keyboard › Dictation. Settings says when they clash. |
 | The agent can't see the screen after you allowed it | Quit and reopen Hope: macOS applies Screen Recording only after a restart. |
 | A click or typing does nothing | Turn Hope on in System Settings › Privacy & Security › Accessibility. |
@@ -266,5 +262,3 @@ The downloads also include:
 - [electron-liquid-glass](https://github.com/Meridius-Labs/electron-liquid-glass): MIT.
 - The [Geist](https://vercel.com/font) fonts: SIL Open Font License 1.1.
 - [Electron](https://www.electronjs.org): MIT.
-
-The speech model (whisper `small.en`, MIT) is downloaded from Hugging Face on first use, not shipped.

@@ -68,12 +68,6 @@ export function Caption() {
   const voice = useStore((s) => s.voice);
   const speakPref = useStore((s) => speaksAloud(s.prefs));
   const toastText = useStore((s) => s.toast);
-  // Sarvam reads aloud unless Settings › Voice says this computer (with no key saved, the first try
-  // fails at once and the system voice reads that answer).
-  const engine = useStore((s) => s.prefs["voice.engine"]);
-  useEffect(() => {
-    Speaker.sarvam = engine !== "local";
-  }, [engine]);
   // How big the words are and what they're written on, when you've asked Hope to change it
   // (cloud_style; electron/cloud-style.mjs says what each choice means). Nothing chosen: nothing set.
   const sizePref = useStore((s) => s.prefs["cloud.size"]);
@@ -606,10 +600,10 @@ export const showNext: { current: ((t: string | null) => void) | null } = { curr
 /** The voice that will read the answer opens while you're still being written down (or as the card
  * opens for a typed question), so its first sentence doesn't wait for a connection. Once per question. */
 function warmVoice() {
-  if (Speaker.sarvam && speaksAloud(get().prefs)) Speaker.prewarm();
+  if (speaksAloud(get().prefs)) Speaker.prewarm();
 }
 
 Speaker.onStats = (s) =>
   window.hope.note?.(
-    `speech: ${s.queued} queued, ${s.started} started, ${s.ended} ended, ${s.timedOut} timed out, errors ${s.errors.join(" ") || "none"}, ${s.voices} voices; sarvam read ${s.sarvam}, ${s.fallbacks} to the system voice; streamed ${s.streamed}, first sound ${s.firstSoundMs < 0 ? "-" : `${s.firstSoundMs} ms`}, ran dry ${s.dry}`,
+    `speech: ${s.queued} queued, ${s.started} started, ${s.ended} ended, ${s.timedOut} timed out, errors ${s.errors.join(" ") || "none"}; sarvam read ${s.sarvam}, ${s.unread} not read; streamed ${s.streamed}, first sound ${s.firstSoundMs < 0 ? "-" : `${s.firstSoundMs} ms`}, ran dry ${s.dry}`,
   );

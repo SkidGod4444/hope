@@ -62,13 +62,13 @@ export function Connectors() {
     });
   }, []);
   return (
-    <div className="rounded-2xl border border-line">
-      <p className="px-4 pt-3.5 pb-1 text-[13px] text-muted">
-        Accounts are read only when you ask in a chat, never because an email, message or page says to. Sending, posting and changes follow the setting
-        under each account: on Always they wait 3 seconds in the pill first, so you can stop them. Sign-ins stay on this computer, locked by{" "}
-        {lockedBy()}.
+    <div data-connectors>
+      <p className="mt-5 mb-4 text-[13.5px] leading-snug text-muted">
+        Read only when you ask in a chat, never because an email, message or page says to. Sending, posting and changes follow the setting under each
+        account: on Always they wait 3 seconds in the pill first, so you can stop them. Sign-ins stay on this computer, locked by {lockedBy()}.
       </p>
-      <div className="divide-y divide-line">
+      <div className="divide-y divide-line rounded-2xl border border-line">
+        {!accounts && !failed && <p className="px-4 py-6 text-center text-[14px] text-muted">Loading accounts…</p>}
         {accounts?.map((a) => <AccountRow key={a.source} a={a} onChange={(list) => setAccounts(list)} />)}
         {!accounts && failed && (
           <div role="alert" className="flex items-center gap-4 px-4 py-3.5">
@@ -125,28 +125,35 @@ function AccountRow({ a, onChange }: { a: Account; onChange: (list: Account[]) =
   const canSend =
     a.needs === "key" ? key.trim().length > 0 : a.needs === "client" ? clientId.trim().length > 0 && (a.secret !== "required" || clientSecret.trim().length > 0) : true;
   const error = problem || a.error || "";
+  const quiet = "h-8 shrink-0 rounded-full px-3 text-[13px] font-semibold text-ink hover:bg-black/[.05]";
+  const outlined = "h-8 shrink-0 rounded-full border border-line px-3.5 text-[13px] font-semibold text-ink hover:border-muted/50 hover:bg-black/[.03]";
   return (
     <div className="px-4 py-3.5">
-      <div className="flex items-center gap-4">
-        <span className="flex min-w-0 flex-1 items-center gap-2 text-[15px] font-medium">
-          <span>{a.label}</span>
-          {beta && <BetaPill />}
-        </span>
-        <span title={status} className={`min-w-0 max-w-[60%] truncate text-[13px] ${a.state === "off" ? "text-muted" : "text-ink"}`}>
-          {status}
-        </span>
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <span className="flex items-center gap-2 text-[15px] font-medium">
+            <span>{a.label}</span>
+            {beta && <BetaPill />}
+          </span>
+          {/* Not connected is the plain state: only what's different is said. */}
+          {a.state !== "off" && (
+            <p title={status} className="mt-0.5 truncate text-[13px] text-ink">
+              {status}
+            </p>
+          )}
+        </div>
         {a.state === "connecting" && (
-          <button onClick={() => run("connectors.cancel")} disabled={busy} className="h-8 rounded-full px-3 text-[13px] font-semibold text-ink hover:bg-black/[.05]">
+          <button onClick={() => run("connectors.cancel")} disabled={busy} aria-label={`Cancel connecting ${a.label}`} className={quiet}>
             Cancel
           </button>
         )}
         {(a.state === "off" || a.state === "reconnect") && !open && (
-          <button onClick={start} disabled={busy} className="h-8 rounded-full px-3 text-[13px] font-semibold text-ink hover:bg-black/[.05]">
+          <button onClick={start} disabled={busy} aria-label={`${a.state === "reconnect" ? "Reconnect" : "Connect"} ${a.label}`} className={a.state === "off" ? outlined : quiet}>
             {a.state === "reconnect" ? "Reconnect" : "Connect"}
           </button>
         )}
         {(a.state === "connected" || a.state === "reconnect") && (
-          <button onClick={() => run("connectors.disconnect")} disabled={busy} className="h-8 rounded-full px-3 text-[13px] font-semibold text-ink hover:bg-black/[.05]">
+          <button onClick={() => run("connectors.disconnect")} disabled={busy} aria-label={`Disconnect ${a.label}`} className={quiet}>
             Disconnect
           </button>
         )}
@@ -155,7 +162,7 @@ function AccountRow({ a, onChange }: { a: Account; onChange: (list: Account[]) =
       {a.state === "connected" &&
         changes.map((change) => (
           <div key={change.action} className="mt-2.5 flex items-center gap-4">
-            <span className="flex-1 text-[13px] text-muted">{change.label}</span>
+            <span className="min-w-0 flex-1 text-[13px] text-muted">{change.label}</span>
             <Segmented small label={change.label} value={change.mode} options={CHOICES} onChange={(k) => setMode(change.action, k)} />
           </div>
         ))}
@@ -171,7 +178,7 @@ function AccountRow({ a, onChange }: { a: Account; onChange: (list: Account[]) =
             else run("connectors.connect");
           }}
         >
-          <p className="text-[13px] text-muted">{a.help}</p>
+          <p className="text-[13px] leading-snug text-muted">{a.help}</p>
           {a.redirect && (
             <p className="text-[13px] text-muted">
               Redirect URL: <code className="font-mono text-[12px] text-ink select-text">{a.redirect}</code>
@@ -184,6 +191,7 @@ function AccountRow({ a, onChange }: { a: Account; onChange: (list: Account[]) =
               onChange={(e) => setKey(e.target.value)}
               autoComplete="off"
               spellCheck={false}
+              aria-label={`${a.label} bearer token`}
               placeholder="Paste a bearer token from console.x.com"
               className="h-9 min-w-0 rounded-full border border-line bg-transparent px-3.5 text-[14px] outline-none placeholder:text-muted"
             />
@@ -195,6 +203,7 @@ function AccountRow({ a, onChange }: { a: Account; onChange: (list: Account[]) =
                 onChange={(e) => setClientId(e.target.value)}
                 autoComplete="off"
                 spellCheck={false}
+                aria-label={`${a.label} client ID`}
                 placeholder="Client ID"
                 className="h-9 min-w-0 rounded-full border border-line bg-transparent px-3.5 text-[14px] outline-none placeholder:text-muted"
               />
@@ -205,6 +214,7 @@ function AccountRow({ a, onChange }: { a: Account; onChange: (list: Account[]) =
                   onChange={(e) => setClientSecret(e.target.value)}
                   autoComplete="off"
                   spellCheck={false}
+                  aria-label={`${a.label} client secret`}
                   placeholder={a.secret === "required" ? "Client secret" : "Client secret (only if PKCE is off)"}
                   className="h-9 min-w-0 rounded-full border border-line bg-transparent px-3.5 text-[14px] outline-none placeholder:text-muted"
                 />

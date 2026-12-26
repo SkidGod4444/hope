@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { savePref, useStore } from "./store";
-import { Segmented } from "./ui";
+import { Row, Segmented } from "./ui";
 
 /**
  * Dictation (core/src/dictation.rs): hold Right ⌥ (macOS) or Right Ctrl (Windows, Linux on X11) on its
@@ -50,7 +50,6 @@ export function DictationSetting() {
   const choices = dictationKeys(mac);
   const chosen = choices.find((c) => c.name === picked) ?? choices[0];
   const twice = chosen.name === "ctrl-twice";
-  const ctrl = mac ? "⌃" : "Ctrl";
   // macOS: Apple's own Dictation on, whose shortcut may be Control twice too (looked at again on each pick).
   const [apple, setApple] = useState(false);
   useEffect(() => {
@@ -64,47 +63,30 @@ export function DictationSetting() {
   const save = (key: string, value: string) => savePref(key, value);
   const pick = (value: "on" | "off") => save("dictation", value);
   return (
-    <div className={`rounded-2xl border border-line px-4 py-3.5 ${mac ? "mt-2.5" : ""}`}>
-      <div className="flex items-center gap-4">
-        <span className="flex-1 text-[15px] font-medium">{wayland ? "Press a key to type what you say" : `${chosen.how} to type what you say`}</span>
-        <Segmented
-          label="Dictation"
-          value={on ? "on" : "off"}
-          options={[
-            ["on", "On"],
-            ["off", "Off"],
-          ] as const}
-          onChange={pick}
-        />
-      </div>
-      <p className="mt-1.5 text-[13px] text-muted">
-        {wayland
+    <Row
+      title={wayland ? "Press a key to type what you say" : `${chosen.how} to type what you say`}
+      control={<Segmented label="Dictation" value={on ? "on" : "off"} options={[["on", "On"], ["off", "Off"]] as const} onChange={pick} />}
+      note={
+        wayland
           ? "Wayland doesn't let apps see which keys are held, so dictation uses a shortcut of GNOME's: press it and talk, press it again, and what you said is typed where your text cursor is, in English. Add it in Set up Hope › Dictation key (GNOME; not yet on other Wayland desktops)."
-          : `${twice ? `Tap ${ctrl}, then press and hold it` : `Hold ${chosen.label}`} and talk. Release to type what you said at the cursor, in English. Nothing is sent to an agent. Any other key or click cancels.${mac ? " Requires Accessibility the first time." : platform === "win32" ? " It never types into an app run as administrator." : ""}`}
-      </p>
+          : `Release to type what you said at the cursor, in English. Your words go where your other speech goes (Settings › Voice), never to an agent. Any other key or click cancels.${mac ? " Requires Accessibility the first time." : platform === "win32" ? " It never types into an app run as administrator." : ""}`
+      }
+    >
       {!wayland && (
-        <div className="mt-3 flex items-center gap-4 border-t border-line pt-3">
-          <span className="flex-1 text-[14px] font-medium">
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span className="min-w-[9rem] flex-1 text-[14px] font-medium">
             Dictation key
-            <span className="block text-[13px] font-normal text-muted">
-              {`No ${choices[0].label} key? Pick ${choices[1].label}: tap ${ctrl}, then hold it.`}
-            </span>
+            <span className="block text-[13px] font-normal text-muted">{`No ${choices[0].label} key? Pick ${choices[1].label}.`}</span>
           </span>
-          <Segmented
-            className="shrink-0"
-            label="Dictation key"
-            value={chosen.name}
-            options={choices.map((c) => [c.name, c.label] as const)}
-            onChange={(k) => save("dictation.key", k)}
-          />
+          <Segmented small className="shrink-0" label="Dictation key" value={chosen.name} options={choices.map((c) => [c.name, c.label] as const)} onChange={(k) => save("dictation.key", k)} />
         </div>
       )}
       {apple && (
-        <p data-apple-dictation className="mt-3 rounded-xl border border-line px-3 py-2.5 text-[13px]">
+        <p data-apple-dictation className="mt-3 rounded-xl border border-line px-3 py-2.5 text-[13px] leading-snug">
           Apple's Dictation is also turned on. If its shortcut is Control twice (System Settings › Keyboard › Dictation › Shortcut), ⌃ twice
           starts both: pick another shortcut there, or Right ⌥ here.
         </p>
       )}
-    </div>
+    </Row>
   );
 }
