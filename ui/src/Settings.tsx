@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { KEYS, agentName, agreeToVoice, errorText, hopeServerBuild, keysLabel, loadAgents, noVoicePlan, pickAi, savePref, useStore, voiceAsks, type Agent } from "./store";
-import { HOPE_AI, OWN_KEY_AIS, aiChoices, currentAi } from "./ai";
+import { HOPE_AI, OWN_KEY_AIS, aiChoices, currentAi, offersOwnKeys } from "./ai";
+import { useBots } from "./bots";
 import { HopePlans } from "./HopeAccount";
 import { lockedBy, lockNoun, Segmented, PageShell, SectionTitle, Card, Row, Disclosure } from "./ui";
 import { DictationSetting } from "./dictation";
@@ -215,9 +216,17 @@ function AiRow({ a, on, isDefault, note, locked, onPick }: { a: Agent; on: boole
   );
 }
 
+/** Whether the user's own Anthropic and OpenAI keys are offered here (ai.ts offersOwnKeys). */
+function useOwnKeys() {
+  const bots = useBots();
+  return useStore((s) =>
+    offersOwnKeys(s.hopeKnown === undefined ? undefined : s.hopeKnown !== null, s.agents, [s.prefs.agent, ...s.threads.map((t) => t.agent), ...bots.map((b) => b.engine)]),
+  );
+}
+
 /** Settings › AI: the AI Hope runs on, the only place to pick one. Hope's own comes first and is what
  * a person gets without picking (on Hope Basic: the AI on this computer); the ones on this computer
- * and the person's own keys come after it. One that isn't ready says why and can't be picked. */
+ * and the person's own keys, where they're offered, come after it. One that isn't ready says why and can't be picked. */
 function AiChoice() {
   const agents = useStore((s) => s.agents);
   const picked = useStore((s) => s.prefs.agent);
@@ -226,7 +235,8 @@ function AiChoice() {
     if (!agents) loadAgents().catch(() => {});
   }, []);
   const now = currentAi(agents, picked);
-  const list = aiChoices(agents);
+  const ownKeys = useOwnKeys();
+  const list = aiChoices(agents, ownKeys);
   const hope = list.find((a) => a.id === HOPE_AI);
   const others = list.filter((a) => a.id !== HOPE_AI);
   // What a person gets without picking: Hope's own, or on Hope Basic the first one ready here.
@@ -246,10 +256,20 @@ function AiChoice() {
       <Row title="Hope runs on" note="Picking another AI starts the Main agent fresh on it. Its old messages stay above a line." />
       <div data-ai-choice role="radiogroup" aria-label="Hope runs on" className="py-1">
         {!agents && <p data-loading className="px-4 py-2.5 text-[13.5px] text-muted">Looking for AIs…</p>}
-        {agents && !list.length && <p className="px-4 py-2.5 text-[13.5px] text-muted">No AI found on this computer. Add a key below.</p>}
+        {agents && !list.length && <p className="px-4 py-2.5 text-[13.5px] text-muted">No AI found on this computer.{ownKeys && " Add a key below."}</p>}
         {agents && now && !list.some((a) => a.id === now) && (
           <p data-ai-missing className="px-4 py-2 text-[13px] leading-snug text-ink">
             Hope is set to run on {agentName(now)}, which isn't on this computer. Pick another.
+          </p>
+        )}
+        {/* Hope Basic runs on an AI app here, and there's none ready. */}
+        {agents && basic && !ownKeys && !usual && (
+          <p data-ai-none className="px-4 py-2 text-[13px] leading-snug text-ink">
+            Hope Basic runs on an AI app on this computer. Install Claude Code or Codex, sign in to it, then{" "}
+            <button type="button" className="underline underline-offset-2" onClick={loadAgents}>
+              check again
+            </button>
+            .
           </p>
         )}
         {hope && row(hope)}
@@ -257,7 +277,7 @@ function AiChoice() {
           <Disclosure
             startOpen={now !== HOPE_AI}
             buttonClass="w-full gap-2 px-4 py-2 text-[13px] font-medium text-muted hover:text-ink"
-            summary={<span className="flex-1">Use another AI: on this computer, or your own key</span>}
+            summary={<span className="flex-1">{ownKeys ? "Use another AI: on this computer, or your own key" : "Use another AI on this computer"}</span>}
           >
             {others.map(row)}
           </Disclosure>
@@ -351,12 +371,15 @@ function OwnVoiceSettings() {
 
 /** Claude and OpenAI with the user's own API keys: Hope's own agent, no codemax needed
  *  (core/src/api_agent.rs). The keys stay in the app, locked by the keychain. Most people never need
- *  one with Hope's server, so there it's one line, open when Hope runs on one of them. */
+ *  one with Hope's server: there it's hidden for now, or one line for someone still on a key (open when
+ *  Hope runs on it). */
 function AiSettings() {
   const server = useStore(hopeServerBuild);
   const onKey = useStore((s) => OWN_KEY_AIS.includes(s.prefs.agent ?? ""));
+  const ownKeys = useOwnKeys();
   // The agent picker shows them ready once a key is saved.
   const saved = () => void loadAgents();
+  if (!ownKeys) return null;
   return (
     <Card>
       <Disclosure

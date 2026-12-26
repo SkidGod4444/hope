@@ -41,9 +41,9 @@ step that can't be undone (sending, posting, deleting) waits 3 seconds in the pi
 - **Dictate into any app.** Hold Right ⌥ (macOS) or Right Ctrl, talk, let go: the words are typed
   where your text cursor is.
 - **Uses the agent you have.** codemax, included in every download, runs it with Hope's tools
-  only: its own file and shell tools are switched off. Or save your own Anthropic or OpenAI API key
-  in Settings › AI, and Hope runs the agent itself: on Claude, Opus 5.5 for your main agent and your
-  chats, Sonnet 5.5 or Haiku 5.5 for your bots.
+  only: its own file and shell tools are switched off. A build without Hope's server also takes your
+  own Anthropic or OpenAI API key in Settings › AI, and Hope runs the agent itself: on Claude, Opus
+  5.5 for your main agent and your chats, Sonnet 5.5 or Haiku 5.5 for your bots.
 - **Does it, and lets you stop what can't be undone.** No OK cards in normal use: a send, a post,
   a delete or a risky command shows "Sending email in 3… Esc to stop" in the pill first. Off-limits
   places, passwords and payments are refused. After Hope reads a web page, an email or a downloaded
@@ -63,7 +63,7 @@ step that can't be undone (sending, posting, deleting) waits 3 seconds in the pi
 | **macOS** | 13 or later. Apple Silicon or Intel. |
 | **Windows** | x64 (0.1.0). Not code-signed yet. |
 | **Linux** | x64 (0.1.0). X11; Wayland on GNOME with limits ([Linux](docs/guide.md#linux)). |
-| **An agent** | One coding agent installed and signed in (Claude Code, Codex, Cursor, OpenCode, Grok or Antigravity), or your own Anthropic or OpenAI API key, saved in Settings › AI. |
+| **An agent** | One coding agent installed and signed in (Claude Code, Codex, Cursor, OpenCode, Grok or Antigravity), or, in a build without Hope's server, your own Anthropic or OpenAI API key, saved in Settings › AI. |
 
 ## Install
 

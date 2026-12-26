@@ -183,6 +183,10 @@ const SHOTS = [
   // Hope Basic has no voice: nothing in the bar or Settings offers to talk or dictate.
   ["bar-no-voice", "bar", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "no-voice.js"), HOPE_SNAPSHOT_ACCOUNT: JSON.stringify({ known: { access: { ownAgent: true, hopeAI: false, voice: false, selected: "own_agent", topUp: "none" } }, account: { unreachable: true } }) }],
   ["settings-no-voice", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "no-voice.js"), HOPE_SNAPSHOT_ACCOUNT: JSON.stringify({ known: { access: { ownAgent: true, hopeAI: false, voice: false, selected: "own_agent", topUp: "none" } }, account: { unreachable: true } }) }],
+  // The user's own Anthropic and OpenAI keys, hidden for now: nothing bought (both plans on offer), Hope Plus, Hope Basic.
+  ["no-own-keys-new", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "no-own-keys.js"), HOPE_SNAPSHOT_ACCOUNT: "{\"known\": {\"access\": {\"ownAgent\": false, \"hopeAI\": false, \"voice\": false, \"selected\": null, \"topUp\": \"none\"}}, \"account\": {\"signedIn\": true, \"access\": {\"ownAgent\": false, \"hopeAI\": false, \"voice\": false, \"selected\": null, \"topUp\": \"none\"}, \"credits\": {\"available\": 0}, \"prices\": {\"currency\": \"USD\", \"taxOnTop\": true, \"start\": {\"cents\": 2000, \"credits\": 25}, \"topUp\": {\"cents\": 1000, \"credits\": 10}, \"ownAgent\": {\"cents\": 599, \"every\": \"month\"}}, \"ownAgent\": {\"status\": null, \"access\": false, \"paidThrough\": null, \"renews\": false}}}" }],
+  ["no-own-keys-plus", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "no-own-keys.js"), HOPE_SNAPSHOT_ACCOUNT: "{\"known\": {\"access\": {\"ownAgent\": true, \"hopeAI\": true, \"voice\": true, \"selected\": \"hope_ai\", \"topUp\": \"none\"}}, \"account\": {\"signedIn\": true, \"access\": {\"ownAgent\": true, \"hopeAI\": true, \"voice\": true, \"selected\": \"hope_ai\", \"topUp\": \"none\"}, \"credits\": {\"available\": 12.5}, \"prices\": {\"currency\": \"USD\", \"taxOnTop\": true, \"start\": {\"cents\": 2000, \"credits\": 25}, \"topUp\": {\"cents\": 1000, \"credits\": 10}, \"ownAgent\": {\"cents\": 599, \"every\": \"month\"}}, \"ownAgent\": {\"status\": null, \"access\": false, \"paidThrough\": null, \"renews\": false}}}" }],
+  ["no-own-keys-basic", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "no-own-keys.js"), HOPE_SNAPSHOT_ACCOUNT: "{\"known\": {\"access\": {\"ownAgent\": true, \"hopeAI\": false, \"voice\": false, \"selected\": \"own_agent\", \"topUp\": \"none\"}}, \"account\": {\"signedIn\": true, \"access\": {\"ownAgent\": true, \"hopeAI\": false, \"voice\": false, \"selected\": \"own_agent\", \"topUp\": \"none\"}, \"credits\": {\"available\": 0}, \"prices\": {\"currency\": \"USD\", \"taxOnTop\": true, \"start\": {\"cents\": 2000, \"credits\": 25}, \"topUp\": {\"cents\": 1000, \"credits\": 10}, \"ownAgent\": {\"cents\": 599, \"every\": \"month\"}}, \"ownAgent\": {\"status\": null, \"access\": false, \"paidThrough\": null, \"renews\": false}}}" }],
   // Voice kept off for someone who had picked this computer's voice, until they turn it on: with Hope's
   // server, and with their own keys.
   ["settings-voice-asks", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "voice-asks.js"), HOPE_SNAPSHOT_ACCOUNT: "{\"known\": {\"access\": {\"ownAgent\": true, \"hopeAI\": true, \"voice\": true, \"selected\": \"hope_ai\", \"topUp\": \"none\"}}, \"account\": {\"signedIn\": true, \"access\": {\"ownAgent\": true, \"hopeAI\": true, \"voice\": true, \"selected\": \"hope_ai\", \"topUp\": \"none\"}, \"credits\": {\"available\": 12.5}, \"topUpDollars\": 25, \"prices\": {\"currency\": \"USD\", \"taxOnTop\": true, \"start\": {\"cents\": 2000, \"credits\": 25}, \"topUp\": {\"cents\": 1000, \"credits\": 10}, \"topUpDollars\": {\"min\": 5, \"max\": 100}, \"ownAgent\": {\"cents\": 599, \"every\": \"month\"}}, \"ownAgent\": {\"status\": null, \"access\": false, \"paidThrough\": null, \"renews\": false}}}" }],
@@ -647,6 +651,24 @@ for (const theme of ["light", "dark"])
       const ok = res?.offers?.length === 0 && (res.bar ? res.send : res.needsPlus);
       if (!ok) problems.push(`${name} ${theme}: Hope Basic should offer nothing to talk or dictate with (${JSON.stringify(res)})`);
       else note += " Hope Basic: nothing offers to talk or dictate";
+    }
+    if (name.startsWith("no-own-keys-")) {
+      let res = null;
+      try {
+        res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
+      } catch {}
+      const hidden = (r) => r?.ais.join() === "Hope's AI,Claude Code,Codex" && r.keys.length === 0 && r.boxes === 0;
+      const basic = name.endsWith("-basic");
+      const ok =
+        hidden(res?.usual) &&
+        hidden(res.bare) &&
+        res.usual.none === null &&
+        // Hope Basic with no AI app here: says what to do, as a key was the other way.
+        (basic ? /Install Claude Code or Codex/.test(res.bare.none ?? "") : res.bare.none === null) &&
+        res.saved.keys.includes("Your own API keys") &&
+        res.saved.ais.includes("Claude (your API key)");
+      if (!ok) problems.push(`${name} ${theme}: own keys should be hidden, but not a saved one (${JSON.stringify(res)})`);
+      else note += " own keys hidden; a saved one still shown";
     }
     if (name.startsWith("account-") || name === "refusal" || name === "bar-refusal") {
       // What each made-up account shows (scripts/snap/account.js, refusal.js).

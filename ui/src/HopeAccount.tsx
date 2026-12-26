@@ -208,7 +208,7 @@ export function HopePlans() {
                   ? `Paid through ${paidThrough}${own.renews ? ", and renews then." : ". It doesn't renew."}`
                   : own?.status === "on_hold"
                     ? "Payment failed and the plan is paused. Update your card to resume."
-                    : `Claude Code, Codex or your own API key, without Hope's AI or voice. ${money(prices.ownAgent.cents, prices.currency)} a ${prices.ownAgent.every}${tax}.`}
+                    : `Claude Code or Codex on this computer, without Hope's AI or voice. ${money(prices.ownAgent.cents, prices.currency)} a ${prices.ownAgent.every}${tax}.`}
               </p>
             </div>
             {own?.status === "on_hold" ? button("ownAgentCard", "Update card") : own?.access ? button("portal", "Manage", true) : button("ownAgent", "Start")}
