@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { ClerkFailed, ClerkLoaded, ClerkLoading, ClerkProvider, Show, SignIn, SignOutButton, useUser } from "@clerk/electron/react";
 import garden from "./assets/sign-in/garden.webp";
+import { Logo } from "./logo";
 
 // The Hope account window (electron/account.mjs): Clerk's sign-in, on its own, apart from Hope's
 // other pages. Which ways to sign in show (email code, Google) is set on the Clerk instance.
@@ -85,16 +86,6 @@ const clerkWords = {
   signUp: { start: { title: "Create your account", titleCombined: "Create your account" } },
 };
 
-/** Hope's logo: the H from his sweater, in white on nothing (assets/icon/hope-small.svg; the
- * strokes' ends are the logo's own). Shown wherever the page would otherwise spell the name. */
-function Logo() {
-  return (
-    <svg className="acct-logo" viewBox="-114 -66 228 132" role="img" aria-label="Hope">
-      <path d="M-100 0H100M30-52L-40 52M68-52L-2 52" fill="none" stroke="#fff" strokeWidth="26" strokeLinecap="round" />
-    </svg>
-  );
-}
-
 /** A message in the panel, where the form would be. */
 function Note({ title, children }: { title: string; children?: ReactNode }) {
   return (
@@ -126,7 +117,7 @@ function Frame({ line, children }: { line?: ReactNode; children: ReactNode }) {
       <div className="acct-drag" />
       <img className="acct-picture" src={garden} alt="" width={3840} height={2160} draggable={false} />
       <section className="acct-stage" aria-label="Hope">
-        <Logo />
+        <Logo className="acct-logo" stroke="#fff" />
         {line}
       </section>
       <main className="acct-panel">

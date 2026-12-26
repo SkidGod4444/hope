@@ -1,8 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { CalendarClock, History, Search, Settings, ShieldCheck, Square, SquarePen, Wrench } from "lucide-react";
 import { agentName, call, errorText, get, isOwnAgent, markSeen, openThread, set, shownState, STATE_TEXT, toast, useStore, type AgentState, type Thread } from "./store";
 import { RefusalCard } from "./HopeAccount";
-import { MascotAvatar, type Dot } from "./parts";
+import { DOT_LOOK, MascotAvatar, type Dot } from "./parts";
 import { furOf } from "./jobs";
 import { plainPreview } from "./reply";
 import { Activity } from "./Activity";
@@ -11,7 +11,8 @@ import { Permissions } from "./Permissions";
 import { Schedules } from "./Schedules";
 import { SettingsPage } from "./Settings";
 import { NewChat, ThreadView } from "./chat";
-import { when } from "./format";
+import { ago, when } from "./format";
+import { Logo } from "./logo";
 
 export function App() {
   const view = useStore((s) => s.view);
@@ -78,6 +79,23 @@ export function App() {
   );
 }
 
+/** Now, read again every half minute and when the window comes back (the sidebar's "4m", "2h"). */
+function useNow() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const read = () => setNow(Date.now());
+    const timer = setInterval(read, 30e3);
+    window.addEventListener("focus", read);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", read);
+    };
+  }, []);
+  return now;
+}
+
+/** Your agents as cards (the user's pick, 2026-12-26): the main one wide on top, the rest in two
+ * columns, newest first; Stop and the pages under them. */
 function Sidebar() {
   const threads = useStore((s) => s.threads);
   const activeId = useStore((s) => s.activeId);
@@ -87,33 +105,55 @@ function Sidebar() {
   const query = useStore((s) => s.query);
   const mac = useStore((s) => s.platform) === "darwin";
   const ready = useStore((s) => s.ready);
+  const now = useNow();
   const q = query.trim().toLowerCase();
   const own = threads.filter(isOwnAgent);
-  // The main agent first (the one ⌥⌘ talks to), then the newest.
-  const agents = [...own.filter((t) => t.main), ...own.filter((t) => !t.main)];
+  const main = own.find((t) => t.main); // the one ⌥⌘ talks to
+  const rest = own.filter((t) => t !== main);
   // A search looks through every chat, those filed under an agent or a schedule too.
   const found = q ? threads.filter((t) => (t.title + " " + t.preview).toLowerCase().includes(q)) : null;
-  const under = (id: string) => threads.filter((t) => t.parent === id);
   const stateOf = (t: Thread, overall = true) => shownState(t, !!busy[t.id], (waiting[t.id] ?? 0) > 0, overall);
   const runsNeedYou = threads.some((t) => t.schedule != null && stateOf(t) !== "idle" && stateOf(t) !== "working");
-  const row = (t: Thread, overall = true) => (
-    <AgentRow key={t.id} t={t} active={view === "chat" && t.id === activeId} state={stateOf(t, overall)} />
+  const isOpen = (t: Thread) => view === "chat" && t.id === activeId;
+  // What it handed to its bots shows under it while that's open, still going or news.
+  const kidsOf = (t: Thread) => threads.filter((c) => c.parent === t.id && (c.id === activeId || t.id === activeId || stateOf(c, false) !== "idle"));
+  const card = (t: Thread, { wide = false, overall = true } = {}) => {
+    const kids = overall ? kidsOf(t) : [];
+    const Card = wide ? MainCard : AgentCard;
+    return (
+      <div key={t.id} className="min-w-0">
+        <Card t={t} now={now} mac={mac} active={isOpen(t)} state={stateOf(t, overall)} />
+        {kids.length > 0 && (
+          <div role="group" aria-label={`Asked by ${t.title}`} className={wide ? "ml-[29px] border-l border-line pl-2" : "mt-0.5"}>
+            {kids.map((c) => (
+              <FiledRow key={c.id} t={c} now={now} narrow={!wide} active={isOpen(c)} state={stateOf(c, false)} />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+  const page = (id: "activity" | "fixes" | "schedules" | "permissions" | "settings", label: string, icon: React.ReactNode, note?: string) => (
+    <SideButton icon={icon} label={label} note={note} active={view === id} onClick={() => set({ view: id })} />
   );
+  const logo = <Logo className="h-[19px] w-[33px] shrink-0 text-ink" />;
   return (
     <aside className="dm-sidebar flex w-[268px] shrink-0 flex-col border-r border-line bg-side">
-      <div className={`drag flex h-[56px] shrink-0 items-center pr-3 ${mac ? "pl-[86px]" : "pl-4"}`}>
-        <span className="font-pixel text-[21px] leading-none text-ink">hope</span>
+      {/* A Mac's window buttons have the left of this row (electron/main.mjs), so the logo starts the next. */}
+      <div className="drag flex h-[52px] shrink-0 items-center pt-1 pr-2 pl-[18px]">
+        {!mac && logo}
         <button
           onClick={() => set({ view: "new", activeId: null })}
           title="New agent"
           aria-label="New agent"
           className="ml-auto grid size-8 place-items-center rounded-lg text-ink/70 hover:bg-black/5 hover:text-ink"
         >
-          <SquarePen size={18} />
+          <SquarePen size={16} />
         </button>
       </div>
-      <div className="px-3 pb-2">
-        <label className="flex h-9 items-center gap-2 rounded-xl bg-black/[.045] px-3 text-muted focus-within:bg-white focus-within:ring-1 focus-within:ring-line">
+      <div className={`flex items-center gap-2.5 pr-2 pb-2 ${mac ? "pl-[18px]" : "pl-2"}`}>
+        {mac && logo}
+        <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-xl bg-black/[.045] px-2.5 text-muted focus-within:bg-white focus-within:ring-1 focus-within:ring-line">
           <Search size={15} />
           <input
             value={query}
@@ -125,46 +165,26 @@ function Sidebar() {
           />
         </label>
       </div>
-      <nav aria-label="Agents" className="flex-1 overflow-y-auto px-2 pb-2">
-        {found
-          ? found.map((t) => row(t, false))
-          : agents.map((t) => {
-              // What it handed to its bots shows under it while that's open, still going or news.
-              const kids = under(t.id).filter((c) => c.id === activeId || t.id === activeId || stateOf(c, false) !== "idle");
-              return (
-                <div key={t.id}>
-                  {row(t)}
-                  {kids.length > 0 && (
-                    <div role="group" aria-label={`Asked by ${t.title}`} className="mb-1 ml-[30px] border-l border-line pl-2">
-                      {kids.map((c) => (
-                        <FiledRow key={c.id} t={c} active={view === "chat" && c.id === activeId} state={stateOf(c, false)} />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+      <nav aria-label="Agents" className="flex-1 overflow-y-auto px-2 pb-3">
+        {!found && main && card(main, { wide: true })}
+        <div className={`grid grid-cols-2 gap-2 ${!found && main ? "mt-2" : ""}`}>{found ? found.map((t) => card(t, { overall: false })) : rest.map((t) => card(t))}</div>
         {/* Not before the agents are read: no "No agents yet." flash on start. */}
-        {ready && !agents.length && !found && <p className="px-3 pt-6 text-center text-[13px] text-muted">No agents yet.</p>}
+        {ready && !own.length && !found && <p className="px-2.5 pt-6 text-center text-[13px] text-muted">No agents yet.</p>}
         {found && !found.length && (
-          <p role="status" className="px-3 pt-6 text-center text-[13px] text-muted">
+          <p role="status" className="px-2.5 pt-6 text-center text-[13px] text-muted">
             No agents match “{query.trim()}”.
           </p>
         )}
       </nav>
-      <StopAll count={Object.values(busy).filter(Boolean).length} />
       <div className="border-t border-line p-2">
-        <SideButton icon={<History size={17} />} label="Activity" active={view === "activity"} onClick={() => set({ view: "activity" })} />
-        <SideButton icon={<Wrench size={17} />} label="Fixes" active={view === "fixes"} onClick={() => set({ view: "fixes" })} />
-        <SideButton
-          icon={<CalendarClock size={17} />}
-          label="Schedules"
-          note={runsNeedYou ? "a run has news" : undefined}
-          active={view === "schedules"}
-          onClick={() => set({ view: "schedules" })}
-        />
-        <SideButton icon={<ShieldCheck size={17} />} label="Permissions" active={view === "permissions"} onClick={() => set({ view: "permissions" })} />
-        <SideButton icon={<Settings size={17} />} label="Settings" active={view === "settings"} onClick={() => set({ view: "settings" })} />
+        <StopAll count={Object.values(busy).filter(Boolean).length} />
+        <nav aria-label="Pages" className="grid grid-cols-2 gap-x-2 gap-y-0.5">
+          {page("activity", "Activity", <History size={16} />)}
+          {page("fixes", "Fixes", <Wrench size={16} />)}
+          {page("schedules", "Schedules", <CalendarClock size={16} />, runsNeedYou ? "a run has news" : undefined)}
+          {page("permissions", "Permissions", <ShieldCheck size={16} />)}
+          {page("settings", "Settings", <Settings size={16} />)}
+        </nav>
       </div>
     </aside>
   );
@@ -174,14 +194,16 @@ function Sidebar() {
 function StopAll({ count }: { count: number }) {
   if (!count) return null;
   return (
-    <div className="mx-2 mb-2 flex items-center gap-2 rounded-xl bg-black/[.045] px-3 py-2 text-[13px]">
-      <span className="size-2 animate-pulse rounded-full bg-brand" />
+    <div className="mb-2 flex h-9 items-center gap-2 rounded-xl bg-black/[.045] pr-1 pl-2.5 text-[13px]">
+      <span className="grid w-4 place-items-center">
+        <span className={`size-2 rounded-full ${DOT_LOOK.busy}`} />
+      </span>
       <span className="text-ink">{count === 1 ? "1 agent working" : `${count} agents working`}</span>
       <button
         onClick={() => call("agents.stopAll").catch((e) => toast(errorText(e)))}
-        className="ml-auto flex h-7 items-center gap-1 rounded-full px-2.5 font-medium text-ink hover:bg-black/5"
+        className="ml-auto flex h-7 items-center gap-1.5 rounded-lg px-2 font-medium text-ink hover:bg-black/5"
       >
-        <Square size={11} fill="currentColor" />
+        <Square size={10} fill="currentColor" />
         {count === 1 ? "Stop" : "Stop all"}
       </button>
     </div>
@@ -191,11 +213,11 @@ function StopAll({ count }: { count: number }) {
 /** `note`: something there wants a look (a dot, and said to a screen reader). */
 function SideButton({ icon, label, note, active, onClick }: { icon: React.ReactNode; label: string; note?: string; active: boolean; onClick: () => void }) {
   return (
-    <button onClick={onClick} aria-current={active ? "page" : undefined} className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-[14px] font-medium ${active ? "bg-white text-ink shadow-[0_1px_2px_rgba(0,0,0,.06)]" : "text-ink/70 hover:bg-black/[.04]"}`}>
+    <button onClick={onClick} aria-current={active ? "page" : undefined} className={`flex h-8 w-full items-center gap-2 rounded-xl px-2.5 text-[13px] font-medium ${active ? PICKED : "text-ink/70 hover:bg-black/[.04] hover:text-ink"}`}>
       {icon}
       {label}
       {note && (
-        <span className="ml-auto size-2 rounded-full bg-ink">
+        <span className="ml-auto size-[7px] rounded-full bg-ink">
           <span className="sr-only">: {note}</span>
         </span>
       )}
@@ -204,47 +226,79 @@ function SideButton({ icon, label, note, active, onClick }: { icon: React.ReactN
 }
 
 const DOT: Partial<Record<AgentState, Dot>> = { "needs-you": "waiting", working: "busy", failed: "failed", done: "done" };
+const PICKED = "bg-white text-ink shadow-[0_1px_2px_rgba(0,0,0,.06)]";
+const cardLook = (active: boolean) => `w-full rounded-xl p-2.5 text-left ${active ? PICKED : "bg-black/[.045] hover:bg-black/[.07]"}`;
+const open = (t: Thread) => openThread(t.id).catch((e) => toast(errorText(e)));
+type CardProps = { t: Thread; now: number; mac: boolean; active: boolean; state: AgentState };
 
-/** An agent: its own mascot with what it's doing, its name, and what it's doing or last said. */
-function AgentRow({ t, active, state }: { t: Thread; active: boolean; state: AgentState }) {
+/** What it's doing, or what it last said. Done: its last words, in bold (the dot says done). */
+function Said({ t, state, className }: { t: Thread; state: AgentState; className: string }) {
   const news = state !== "idle" && state !== "working";
   return (
-    <button
-      onClick={() => openThread(t.id).catch((e) => toast(errorText(e)))}
-      aria-current={active ? "page" : undefined}
-      className={`mb-0.5 flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-left ${active ? "bg-white shadow-[0_1px_2px_rgba(0,0,0,.06)]" : "hover:bg-black/[.04]"}`}
-    >
-      <MascotAvatar id={t.id} fur={furOf(t)} state={state} main={t.main} size={38} dot={DOT[state]} />
+    <span className={`block truncate ${className} ${news ? "font-medium text-ink" : "text-muted"}`}>
+      {state === "done" ? plainPreview(t.preview) || STATE_TEXT.done : STATE_TEXT[state] || plainPreview(t.preview) || agentName(t.agent)}
+    </span>
+  );
+}
+
+/** How long ago, short; pointing at it says when. */
+function Ago({ ms, now, className = "" }: { ms: number; now: number; className?: string }) {
+  return (
+    <span title={when(ms)} className={`shrink-0 text-[12px] text-muted ${className}`}>
+      {ago(ms, now)}
+    </span>
+  );
+}
+
+/** The main agent's wide card. On a Mac, with the keys that ask it. */
+function MainCard({ t, now, mac, active, state }: CardProps) {
+  return (
+    <button onClick={() => open(t)} aria-current={active ? "page" : undefined} className={`flex items-center gap-2.5 ${cardLook(active)}`}>
+      <MascotAvatar id={t.id} fur={furOf(t)} state={state} main size={40} dot={DOT[state]} />
       <span className="min-w-0 flex-1">
-        <span className="flex items-baseline gap-2">
+        <span className="flex items-baseline gap-1.5">
           <span className="truncate text-[14.5px] font-semibold">{t.title}</span>
-          {t.main && (
-            <span title="Main agent: ⌥⌘ asks this one" className="shrink-0 rounded-full bg-black/[.06] px-1.5 text-[10.5px] font-semibold tracking-wide text-ink/70 uppercase">
-              Main
-            </span>
-          )}
-          <span className="ml-auto shrink-0 text-[12px] text-muted">{when(t.updatedAt)}</span>
+          <span title={mac ? "Main agent: ⌥⌘ asks this one" : undefined} className="shrink-0 text-[12px] leading-none tracking-wider text-muted">
+            {mac && <span aria-hidden>⌥⌘</span>}
+            <span className="sr-only">, main agent</span>
+          </span>
+          <Ago ms={t.updatedAt} now={now} className="ml-auto" />
         </span>
-        <span className={`block truncate text-[13px] ${news ? "font-medium text-ink" : "text-muted"}`}>
-          {/* Done: its last words, in bold (the dot says done). */}
-          {state === "done" ? plainPreview(t.preview) || STATE_TEXT.done : STATE_TEXT[state] || plainPreview(t.preview) || agentName(t.agent)}
-        </span>
+        <Said t={t} state={state} className="text-[12.5px]" />
       </span>
     </button>
   );
 }
 
-/** A chat filed under an agent (what it asked one of your bots): its name and what it's doing. */
-function FiledRow({ t, active, state }: { t: Thread; active: boolean; state: AgentState }) {
+/** An agent's card: its Hope with what it's doing, its name on up to two lines, then its state or last
+ * words. The time is drawn in the corner but comes last, so the name is what's read out first. */
+function AgentCard({ t, now, active, state }: CardProps) {
   return (
-    <button
-      onClick={() => openThread(t.id).catch((e) => toast(errorText(e)))}
-      aria-current={active ? "page" : undefined}
-      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] ${active ? "bg-white shadow-[0_1px_2px_rgba(0,0,0,.06)]" : "hover:bg-black/[.04]"}`}
-    >
-      <MascotAvatar id={t.agent} fur={furOf(t)} state={state} size={20} dot={DOT[state]} />
+    <button onClick={() => open(t)} aria-current={active ? "page" : undefined} className={`relative flex flex-col ${cardLook(active)}`}>
+      <MascotAvatar id={t.id} fur={furOf(t)} state={state} main={t.main} size={36} dot={DOT[state]} />
+      <span className="mt-2 line-clamp-2 h-[34px] w-full break-words text-[13px] leading-[17px] font-semibold">{t.title}</span>
+      <Said t={t} state={state} className="mt-1 w-full text-[12px]" />
+      <Ago ms={t.updatedAt} now={now} className="absolute top-2.5 right-2.5 leading-none" />
+    </button>
+  );
+}
+
+/** A chat filed under an agent (what it asked one of your bots): its name and what it's doing.
+ * `narrow`, under a card in a column: the dot alone, its words for a screen reader and on pointing. */
+function FiledRow({ t, now, narrow, active, state }: { t: Thread; now: number; narrow: boolean; active: boolean; state: AgentState }) {
+  const text = STATE_TEXT[state];
+  return (
+    <button onClick={() => open(t)} aria-current={active ? "page" : undefined} className={`flex h-8 w-full items-center rounded-xl text-left text-[13px] ${narrow ? "gap-1.5 px-1.5" : "gap-2 px-2"} ${active ? PICKED : "hover:bg-black/[.04]"}`}>
+      <MascotAvatar id={t.agent} fur={furOf(t)} state={state} size={20} />
       <span className="truncate font-medium">{agentName(t.agent)}</span>
-      <span className="ml-auto shrink-0 text-[12px] text-muted">{STATE_TEXT[state] || when(t.updatedAt)}</span>
+      {text ? (
+        <span title={narrow ? text : undefined} className={`ml-auto flex shrink-0 items-center gap-1.5 text-[12px] ${state === "working" ? "text-muted" : "font-medium text-ink"}`}>
+          <span className={`size-[7px] rounded-full ${DOT_LOOK[DOT[state]!]}`} />
+          <span className={narrow ? "sr-only" : undefined}>{text}</span>
+        </span>
+      ) : (
+        <Ago ms={t.updatedAt} now={now} className="ml-auto" />
+      )}
     </button>
   );
 }

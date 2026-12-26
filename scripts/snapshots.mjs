@@ -131,6 +131,10 @@ const SHOTS = [
     : []),
   ["setup", "setup", {}],
   ["main", "main", {}],
+  // The sidebar with ten made-up chats: the logo at the left edge, the main agent's wide card, the
+  // others as cards in two columns. On a Mac also on its glass.
+  ["sidebar", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "sidebar.js") }],
+  ...(tag === "darwin" ? [["sidebar-glass", "main", { HOPE_SNAPSHOT_MATERIAL: "glass", HOPE_SNAPSHOT_STANDIN: "dark", HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "sidebar.js") }]] : []),
   ["chat", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "chat.js") }],
   ["chat-fix", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "fixes-chat.js") }],
   ["chat-markdown", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "markdown.js") }],
@@ -687,6 +691,44 @@ for (const theme of ["light", "dark"])
       const ok = res?.found && JSON.stringify(res.buttons) === JSON.stringify(want.buttons) && want.says.every((w) => res.text.includes(w));
       if (!ok) problems.push(`${name} ${theme}: should show ${JSON.stringify(want)} (${JSON.stringify(res)})`);
       else note += ` ${want.buttons.join(", ")}`;
+    }
+    if (name.startsWith("sidebar")) {
+      let res = null;
+      try {
+        res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
+      } catch {}
+      const why = [];
+      const want = (ok, what) => ok || why.push(what);
+      if (!res?.ten) why.push("the page's script didn't finish");
+      else {
+        const { ten, one, end } = res;
+        const mac = res.platform === "darwin";
+        // The user, 2026-12-26: the logo at the left side, without so much margin before it. On a Mac
+        // it's under the window's buttons (they end 35 px down), in line with the faces below.
+        want(ten.logo && Math.abs(ten.logo.left - ten.face) <= 1, "the logo isn't at the left edge, over the faces");
+        want(!mac || ten.logo?.top >= 40, "the logo is under the window's buttons");
+        want(ten.strokes && fs.readFileSync(path.join(root, "assets", "icon", "hope.svg"), "utf8").includes(`d="${ten.strokes}"`), "the logo isn't the icon's H");
+        want(!ten.spelled, "the name is spelled out beside or instead of the logo");
+        want(ten.mainSaid === 1 && one.words.match(/main/gi)?.length === 1, "the main agent says Main twice");
+        want(ten.mainKeys === mac, "the main agent's keys are a Mac's only");
+        const { search, ...cards } = ten.lefts; // on a Mac the search has the logo before it
+        want(new Set(Object.values(mac ? cards : ten.lefts)).size === 1 && ten.rights.main === ten.rights.card && ten.rights.search - ten.scrollBar === ten.rights.card, "the edges don't line up");
+        want(!mac || (search >= ten.logo?.right + 8 && search <= ten.logo?.right + 12), "the search isn't right after the logo");
+        want(ten.columns === 2, `${ten.columns} column(s) of cards`);
+        want(ten.order.join() === "Plan th,Clean u,Weekly ,Invoice,Compare,Birthda,Old tax", "the cards aren't newest first, their names first");
+        want(!ten.whole.length, `cut short: ${ten.whole.join(", ")}`);
+        const { Birthday, Old, ...recent } = ten.times;
+        want(JSON.stringify(recent) === '{"Main":"1m","Plan":"4m","Clean":"9m","Weekly":"2h","Invoice":"1d","Compare":"2d"}' && /^(Dec 18|18 Dec)$/.test(Birthday) && /^(Nov 19|19 Nov)$/.test(Old), "the times aren't short");
+        want(res.later === "14m", "the times don't move by themselves");
+        want(ten.kid?.inColumn && ten.kid.under && ten.kid.name.startsWith("Writer") && ten.kid.said.includes("Needs approval"), "a bot's chat isn't under the card it's filed under");
+        want(ten.stop - ten.listEnd >= 8, "the list runs into the Stop box");
+        want(!ten.pages.length, `no ${ten.pages.join(", ")} button`);
+        want(end.last <= end.list - 4, "the last card is cut at the end of the list");
+        want(one.rows === 1, "one chat isn't one card");
+        want(res.found.length === 1 && res.found[0] === "Find three hotels", "a search doesn't find a filed chat");
+      }
+      if (why.length) problems.push(`${name} ${theme}: ${why.join("; ")} (${JSON.stringify(res)})`);
+      else note += " the logo at the left edge, two columns of cards, short times that move, nothing cut";
     }
     if (name === "settings-updates") {
       // The switch saves "off" and "on"; a newer version shows with a link to the releases page; and

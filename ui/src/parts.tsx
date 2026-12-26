@@ -170,7 +170,7 @@ export function Mascot({ size = 40 }: { size?: number }) {
 
 /** The dot on an agent's picture: what it's doing, if that's worth a look. */
 export type Dot = "busy" | "waiting" | "failed" | "done";
-const DOT_LOOK: Record<Dot, string> = {
+export const DOT_LOOK: Record<Dot, string> = {
   waiting: "bg-ink",
   busy: "bg-ink/60 animate-pulse",
   failed: "bg-[#d4483d]",
