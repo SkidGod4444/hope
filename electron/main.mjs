@@ -1864,7 +1864,7 @@ function openMain(view = "chat") {
     title: "Hope",
     ...WINDOW_ICON,
     titleBarStyle: isMac ? "hiddenInset" : "hidden",
-    ...(isMac ? { trafficLightPosition: { x: 22, y: 22 } } : { titleBarOverlay: titleBarOverlay() }),
+    ...(isMac ? { trafficLightPosition: { x: 18, y: 21 } } : { titleBarOverlay: titleBarOverlay() }),
     autoHideMenuBar: !isMac,
     webPreferences,
   });
