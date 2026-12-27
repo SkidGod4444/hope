@@ -755,7 +755,7 @@ pub async fn call(app: &App, thread: &Thread, name: &str, args: &Value) -> Resul
     };
     let label = vendor::label(s);
     // The user's rule, before anything touches the account.
-    if let Err(why) = asked::may_read(&thread.id, s) {
+    if let Err(why) = asked::may_read_tool(&thread.id, s, name) {
         let _ = app.db(|d| d.ledger_add(Some(&thread.id), &format!("{}-account", s.key()), name, "blocked (not asked)", &why));
         return Err(why);
     }
