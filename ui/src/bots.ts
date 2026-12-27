@@ -105,8 +105,8 @@ export const MAY_ACCOUNTS: [string, string][] = [
   ["x-post", "Post on X"],
   ["outlook-mail-write", "Outlook mail"],
   ["outlook-calendar-write", "Outlook calendar"],
-  ["todo-write", "To Do"],
-  ["onenote-write", "OneNote"],
+  ["todo-write", "Add To Do tasks"],
+  ["onenote-write", "Add OneNote pages"],
   ...(MAC
     ? ([
         ["notes-write", "Create notes"],
@@ -129,7 +129,7 @@ export const MAY_ALL: [string, string][] = [...MAY, ...MAY_ACCOUNTS];
 export function mayText(may: string[]) {
   const label = (k: string) => {
     const [key, l] = MAY_ALL.find(([x]) => x === k) ?? [k, k];
-    const plain = ["x-post", "notes-write", "mail-draft", "apple-calendar-write", "reminders-write"];
+    const plain = ["x-post", "notes-write", "mail-draft", "apple-calendar-write", "reminders-write", "todo-write", "onenote-write"];
     return MAY_ACCOUNTS.some(([x]) => x === key) && !plain.includes(key) ? `change ${l}` : l[0].toLowerCase() + l.slice(1);
   };
   const yes = MAY_ALL.filter(([k]) => may.includes(k)).map(([k]) => k);
