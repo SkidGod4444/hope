@@ -71,6 +71,8 @@ jobs:
             Firefox = @("$env:ProgramFiles\Mozilla Firefox\firefox.exe", @('-no-remote', '-profile', "$env:RUNNER_TEMP\p-ff", '-width', '500', '-height', '700', $url))
           }
           New-Item -ItemType Directory "$env:RUNNER_TEMP\p-ff" | Out-Null
+          node node_modules/electron/install.js
+          $ErrorActionPreference = 'Continue'
           foreach ($n in $all.Keys) {
             Write-Host "--- a fresh $n window, looks at its Send button"
             $p = Start-Process $all[$n][0] -PassThru -ArgumentList $all[$n][1]
