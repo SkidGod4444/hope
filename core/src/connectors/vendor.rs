@@ -16,6 +16,11 @@
 //!   isn't matched), and Graph's mail, calendar and drive references. Microsoft's own MCP servers for
 //!   mail and calendar (Work IQ, Agent 365) are for work accounts with a Copilot licence and an
 //!   admin's say-so, so Hope calls Graph itself, with its own tools (microsoft.rs).
+//! - Microsoft To Do and OneNote (checked 2026-12-28), under <https://learn.microsoft.com/en-us/graph/>:
+//!   api/todo-list-lists, api/todotasklist-list-tasks, api/todotasklist-post-tasks, api/resources/todotask;
+//!   api/onenote-list-pages, api/onenote-list-sections, api/page-get, api/section-post-pages,
+//!   onenote-get-content (its query options: no search of a page's text), onenote-create-page,
+//!   onenote-error-codes; permissions-reference (the scopes, all open to personal accounts).
 
 use crate::{asked::Source, policy::Action};
 

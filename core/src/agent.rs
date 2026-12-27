@@ -862,7 +862,8 @@ async fn echo_turn(app: &Arc<App>, thread: &Thread, text: &str, turn: &mut Turn)
             Some((tool, args))
         }
         // Microsoft 365 (connectors/microsoft.rs): `ms <what> {…}`, the arguments as JSON; none of these
-        // words names the account (find, open, draft, redraft, cal, addcal, movecal, files, file).
+        // words names the account (find, open, draft, redraft, cal, addcal, movecal, files, file, list,
+        // addlist, sheets, sheet, addsheet: "ms tasks" would name To Do).
         "ms" => {
             let (what, json) = rest.split_once(char::is_whitespace).unwrap_or((rest, "{}"));
             let args: Value = serde_json::from_str(json.trim()).unwrap_or_else(|_| json!({}));
@@ -876,6 +877,11 @@ async fn echo_turn(app: &Arc<App>, thread: &Thread, text: &str, turn: &mut Turn)
                 "movecal" => Some("outlook_change_event"),
                 "files" => Some("onedrive_search"),
                 "file" => Some("onedrive_read"),
+                "list" => Some("todo_tasks"),
+                "addlist" => Some("todo_add_task"),
+                "sheets" => Some("onenote_search"),
+                "sheet" => Some("onenote_read"),
+                "addsheet" => Some("onenote_add_page"),
                 _ => None,
             };
             tool.map(|t| (t, args))

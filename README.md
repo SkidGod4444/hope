@@ -51,8 +51,8 @@ step that can't be undone (sending, posting, deleting) waits 3 seconds in the pi
   Never; Ask brings the card back ([Safety](docs/safety.md)).
 - **Knows your Mac.** Apple Notes, Mail, Calendar, Reminders, Shortcuts, your browser's front tab
   and, if you turn it on, Messages. Each is read only when your own words name it.
-- **Connects your accounts.** Slack, Notion, Gmail, Google Calendar, X, and Outlook and OneDrive
-  (Beta), each in Permissions › Connectors. Hope talks to each service directly.
+- **Connects your accounts.** Slack, Notion, Gmail, Google Calendar, X, and Outlook, OneDrive,
+  To Do and OneNote (Beta), each in Permissions › Connectors. Hope talks to each service directly.
 - **And more:** bots with their own role and limits, scheduled chats, quick reminders, the
   clipboard and the selected text.
 

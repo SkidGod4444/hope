@@ -41,8 +41,9 @@ What counts as outside text (`policy::taint_of_tool`, `connectors::taint_of`):
   internet (curl, wget, http, gh … or any `http://` address in it: `lookonly::reads_online`),
   tainted when it starts, whether or not the fetch works;
 - an email or message: Mail and Messages search and read, Gmail, Outlook mail, Slack;
-- a document: PDF and Word files read (`read_file`, or a command that converts one), OneDrive
-  and Notion pages;
+- a document: PDF and Word files read (`read_file`, or a command that converts one), OneDrive,
+  Notion and OneNote pages;
+- a task in Microsoft To Do (anyone on a shared list can write one);
 - a downloaded file: any file read from `~/Downloads`, or anywhere with macOS's quarantine mark
   (`com.apple.quarantine`: what browsers, Mail and AirDrop put on what they save), by Hope's file
   tool or named in a command (`cat ~/Downloads/x`, `ls ~/Downloads`: `lookonly::reads_downloaded`);
@@ -52,16 +53,16 @@ What counts as outside text (`policy::taint_of_tool`, `connectors::taint_of`):
   by a turn that already had starts with it.
 
 Not outside text: your own messages, Hope's own files, files the agent wrote in this chat, files
-in your folders not marked as downloaded, a folder's list, Notes, Reminders, the clipboard and the
-selection (you put them there).
+in your folders not marked as downloaded, a folder's list, Apple Notes and Reminders, the clipboard
+and the selection (you put them there).
 
 **A look at the screen** (the user's middle ground, 2026-12-17; `policy::screen_taint`): a picture
 taken with a browser in front (Safari, Chrome, Arc, Firefox, Edge, Brave, Aside, Opera, Vivaldi,
 Orion and others, known by bundle id or name; your default browser; and any other built on Chromium,
 known by its scripting commands: `electron/browsers.mjs`), Mail or Messages counts, but weaker. Only that turn's
 commands, steps that count down (send, delete, Buy/Pay, Submit, Return in Messages or Mail) and
-changes in an account (Gmail, Slack, Notion, Calendar, X, Outlook, even a draft) ask, saying
-"Asking because Hope just looked at a web page". Plain clicks, typing, keys and scrolls stay free,
+changes in an account (Gmail, Slack, Notion, Calendar, X, Outlook, To Do, OneNote, even a draft) ask,
+saying "Asking because Hope just looked at a web page". Plain clicks, typing, keys and scrolls stay free,
 since every click follows a look. Text read later in the turn makes it the full kind. The app in
 front is asked right after the picture; when Hope's own bar has the keyboard, it's the app you came
 from. Any other app in front, or one Hope can't name (Windows, Linux), doesn't count.
@@ -301,6 +302,27 @@ the whole draft or event shows on a card first. It never sends mail (it saves dr
 invites anyone, never changes an event with people invited, and never changes OneDrive. It needs
 a Microsoft app registration's client ID: built in (`HOPE_MICROSOFT_CLIENT_ID` at build time)
 or pasted in Settings; until then it says it isn't set up.
+
+## Microsoft To Do and OneNote
+
+(The same Microsoft 365 account, every system, **Beta**: `todo_…` and `onenote_…`,
+`core/src/connectors/microsoft/`): what Hope does with Apple Reminders and Notes on a Mac. Read only
+when you name the app in the chat ("in To Do", "my Microsoft tasks", "my OneNote"), and naming one
+opens only that one, not your mail; naming Outlook, OneDrive or Microsoft 365 opens the whole
+account. On Windows, "my reminders" and "my notes" mean these, since there are no Apple ones there.
+A schedule never reads them.
+
+To Do: the lists, and the tasks not done yet or done in the last 30 days. The emails you flagged in
+Outlook are a list of their own there, read only when you name that list. OneNote: pages found by
+their title (Microsoft has no search of the text inside them), and one page's text; pictures and
+files are counted, not read.
+
+**Add tasks to Microsoft To Do** and **Add pages to OneNote** are done at once, or count down first
+when others share the list or notebook. A page's text goes in as plain words, never HTML. Hope never
+changes, finishes or deletes a task or a page: it never asks Microsoft for the permission that would
+let it change a page (To Do has no smaller permission than changing tasks, so there the limit is
+Hope's own). If Microsoft 365 was connected before Hope could do this, Disconnect and Connect it
+again in Permissions › Connectors.
 
 ## The text you've selected
 

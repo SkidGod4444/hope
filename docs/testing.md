@@ -40,7 +40,7 @@ cargo test --manifest-path native/Cargo.toml --lib
                                       # the addon: shortcut keys on the French, German and US layouts,
                                       # reminder dates in Gregorian, password fields (macOS)
 python3 -I scripts/core_microsoft_turn.py core/target/debug/hope-core "$(mktemp -d)"
-                                      # Outlook and OneDrive, the script playing Microsoft (any system)
+                                      # Outlook, OneDrive, To Do and OneNote, the script playing Microsoft (any system)
 python3 -I scripts/core_documents_turn.py core/target/debug/hope-core "$(mktemp -d)"
                                       # PDF and Word files, made-up ones (scripts/fixtures/documents/)
 bun run agent-host && python3 -I scripts/core_api_agent_turn.py core/target/debug/hope-core dist/agent-host/host.mjs "$(mktemp -d)"
