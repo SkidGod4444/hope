@@ -1,10 +1,10 @@
 // Send and Buy count down on Windows, and Esc twice stops them: for real, on CI's Windows machine only
 // (it opens windows, moves the pointer, clicks and presses Esc; never on a person's computer). Two
-// windows of other programs, with made-up words: a desktop one (WinForms) and a page in Edge, the
-// browser Windows comes with. The real core runs the click, the built addon reads the button's name
+// kinds of window of other programs, with made-up words: a desktop one (WinForms), and a page in Edge,
+// Chrome and Firefox (GitHub's machine has all three). The real core runs the click, the built addon reads the button's name
 // and clicks, and electron/input.mjs and electron/esc-stop.mjs are the app's own, wired as in main.mjs.
 //   - a click on Send counts down, says "Sending", and clicks only once the 3 seconds are over;
-//   - in Edge that holds for the first look ever at the window (a browser names its parts only once
+//   - in a browser that holds for the first look ever at its window (a browser names its parts only once
 //     something asks);
 //   - Esc once doesn't stop it, twice does, and nothing is clicked; the window in front gets every Esc;
 //   - Esc held is one press; Esc isn't looked at when there's nothing to stop;
@@ -47,10 +47,28 @@ const TYPED = "made-up words typed in a message";
 const SECRET = "made-up-password-7";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hope-countdown-live-"));
 
-// ---------- the two windows ----------
+// ---------- the windows ----------
 
-/** Edge, showing a page of the check's own; the page says where its parts are and what happened to them. */
-async function edgeWindow() {
+const programs = (...rest) => [process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].map((d) => path.join(d ?? "C:\\", ...rest)).find((f) => fs.existsSync(f));
+/** The browsers, each in a new profile: its program, and how it's told to open `url` with `profile`. */
+const chromium = (url, profile) => [`--app=${url}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--window-position=60,60", "--window-size=420,460"];
+const BROWSERS = {
+  Edge: { exe: () => programs("Microsoft", "Edge", "Application", "msedge.exe"), args: chromium },
+  Chrome: { exe: () => programs("Google", "Chrome", "Application", "chrome.exe"), args: chromium },
+  Firefox: {
+    exe: () => programs("Mozilla Firefox", "firefox.exe"),
+    args: (url, profile) => {
+      // No welcome, no terms, no "make me the default": the page alone.
+      const off = ["browser.aboutwelcome.enabled", "browser.preonboarding.enabled", "browser.shell.checkDefaultBrowser", "datareporting.policy.dataSubmissionEnabled"];
+      fs.mkdirSync(profile, { recursive: true });
+      fs.writeFileSync(path.join(profile, "user.js"), off.map((k) => `user_pref("${k}", false);`).join("\n") + '\nuser_pref("browser.startup.homepage_override.mstone", "ignore");\n');
+      return ["-wait-for-browser", "-no-remote", "-profile", profile, "-width", "500", "-height", "600", url];
+    },
+  },
+};
+
+/** A browser showing a page of the check's own; the page says where its parts are and what happened to them. */
+async function browserWindow(name) {
   const did = [];
   let at = null;
   const page = `<!doctype html><meta charset=utf-8><title>Made-up page</title><body style="margin:0;font:16px sans-serif">
@@ -64,7 +82,8 @@ async function edgeWindow() {
 const tell = (where, what) => fetch(where, { method: "POST", body: JSON.stringify(what) });
 for (const b of document.querySelectorAll("button")) b.onclick = () => tell("/did", "click " + b.id);
 setTimeout(() => {
-  const side = (outerWidth - innerWidth) / 2, top = outerHeight - innerHeight - side, at = {};
+  const side = (outerWidth - innerWidth) / 2, at = {};
+  const top = window.mozInnerScreenY === undefined ? outerHeight - innerHeight - side : mozInnerScreenY - screenY;
   for (const e of document.querySelectorAll("[id]")) { const r = e.getBoundingClientRect(); at[e.id] = [screenX + side + r.left + r.width / 2, screenY + top + r.top + r.height / 2]; }
   at.blank = [screenX + side + 320, screenY + top + 200];
   tell("/at", at);
@@ -81,18 +100,18 @@ setTimeout(() => {
     });
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const exe = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles].map((d) => path.join(d ?? "C:\\", "Microsoft", "Edge", "Application", "msedge.exe")).find((f) => fs.existsSync(f));
-  if (!exe) throw new Error("Edge isn't on this machine");
-  const p = spawn(exe, [`--app=http://127.0.0.1:${server.address().port}/`, `--user-data-dir=${path.join(tmp, "edge")}`, "--no-first-run", "--no-default-browser-check", "--window-position=60,60", "--window-size=420,460"], { stdio: "ignore" });
+  const exe = BROWSERS[name].exe();
+  if (!exe) throw new Error(`${name} isn't on this machine`);
+  const p = spawn(exe, BROWSERS[name].args(`http://127.0.0.1:${server.address().port}/`, path.join(tmp, name)), { stdio: "ignore" });
   const close = () => {
     spawnSync("taskkill", ["/T", "/F", "/PID", String(p.pid)], { stdio: "ignore" });
     server.close();
   };
   if (!(await until(() => at, 60_000))) {
     close();
-    throw new Error("Edge's page didn't open within 60 s");
+    throw new Error(`${name}'s page didn't open within 60 s`);
   }
-  return { name: "Edge", at, did: () => did, close };
+  return { name, at, did: () => did, close };
 }
 
 /** A desktop window (WinForms), whose buttons and Esc presses are noted in a file. */
@@ -304,13 +323,13 @@ const stop = setTimeout(() => {
 }, 240_000);
 const ready = await since(0, "ready", 20_000);
 ok(!!ready, "the core is ready");
-for (const [open, run] of [[edgeWindow, [names]], [desktopWindow, [names, escapes]]]) {
+for (const [what, open, run] of [...Object.keys(BROWSERS).map((b) => [b, () => browserWindow(b), [names]]), ["a desktop window", desktopWindow, [names, escapes]]]) {
   let w;
   try {
     w = await open();
     for (const f of run) await f(w);
   } catch (e) {
-    ok(false, `${w?.name ?? open.name}: the run broke: ${e.stack}`);
+    ok(false, `${what}: the run broke: ${e.stack}`);
   } finally {
     w?.close();
   }

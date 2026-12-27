@@ -60,7 +60,7 @@ pub mod win {
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
     use windows::Win32::UI::Accessibility::{
         CUIAutomation8, IUIAutomation2, IUIAutomationElement, IUIAutomationTreeWalker, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
-        UIA_TextControlTypeId,
+        UIA_PaneControlTypeId, UIA_TextControlTypeId,
     };
 
     /// The app waits 600 ms for one look (electron/input.mjs), then clicks: no use going on after.
@@ -88,13 +88,17 @@ pub mod win {
     }
 
     /// Whether a browser hasn't named what's here yet: it builds a page's parts only once something
-    /// asks, and until then the answer is its bare window, or a page with nothing in it.
+    /// asks. Until then a fresh Edge answers with a bare pane of its own, and some 50 ms later with the
+    /// button (CI, 2026-12-27); an awake page's empty part is its document, never such a pane.
     fn waking(walker: &IUIAutomationTreeWalker, el: &IUIAutomationElement) -> bool {
         unsafe {
             let class = el.CurrentClassName().map(|s| s.to_string()).unwrap_or_default();
-            class.starts_with("Chrome_")
+            let browsers = el.CurrentFrameworkId().is_ok_and(|f| f == "Chrome");
+            let kind = el.CurrentControlType().unwrap_or_default();
+            (browsers && kind == UIA_PaneControlTypeId)
+                || class.starts_with("Chrome_")
                 || class.starts_with("Mozilla")
-                || (el.CurrentControlType() == Ok(UIA_DocumentControlTypeId) && walker.GetFirstChildElement(el).is_err())
+                || (kind == UIA_DocumentControlTypeId && walker.GetFirstChildElement(el).is_err())
         }
     }
 
