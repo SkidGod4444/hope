@@ -567,6 +567,10 @@ const WINDOWS_CHAT: &[&str] = &[
     "phoneexperiencehost.exe", "whatsapp.exe", "whatsapp.root.exe", "ms-teams.exe", "teams.exe", "slack.exe", "telegram.exe", "signal.exe", "discord.exe",
 ];
 
+/// The usual browsers on Windows. The app says which programs are browsers there, from Windows' own
+/// list (`|web`); these count even when it couldn't.
+const WINDOWS_BROWSERS: &[&str] = &["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "vivaldi.exe", "opera.exe", "arc.exe"];
+
 /// Which of the Mac's two sending apps the one in front works like: "Mail", "Messages", or "" for
 /// neither. On a Mac that's its name; on Windows its program's file (`id`), whatever it calls itself.
 pub fn sends_like(name: &str, id: &str) -> &'static str {
@@ -646,11 +650,11 @@ pub fn screen_taint(name: &str, bundle: &str) -> Option<Taint> {
         "Opera", "Vivaldi", "Orion", "Zen", "Zen Browser", "DuckDuckGo", "Comet", "Tor Browser", "Aside", "Waterfox", "SigmaOS",
     ];
     if bundle.to_lowercase().ends_with(".exe") {
-        // Windows: by its program. A browser there is told by the app (`|web`), from Windows' own list.
+        // Windows: by its program.
         return match sends_like(name, bundle) {
             "Mail" => Some(Taint::ScreenEmail),
             "Messages" => Some(Taint::ScreenMessages),
-            _ => None,
+            _ => WINDOWS_BROWSERS.contains(&bundle.to_lowercase().as_str()).then_some(Taint::ScreenWeb),
         };
     }
     let starts = |list: &[&str]| !bundle.is_empty() && list.iter().any(|b| bundle == *b || (b.ends_with('.') && bundle.starts_with(b)) || bundle.starts_with(&format!("{b}.")));
@@ -1357,6 +1361,10 @@ mod tests {
             ("WhatsApp", "WhatsApp.exe", "Messages", Some(Taint::ScreenMessages)),
             ("ms-teams", "ms-teams.exe", "Messages", Some(Taint::ScreenMessages)),
             ("slack", "slack.exe", "Messages", Some(Taint::ScreenMessages)),
+            // The usual browsers, even when the app didn't say so (`|web`, from Windows' own list).
+            ("Google Chrome", "chrome.exe", "", Some(Taint::ScreenWeb)),
+            ("msedge", "msedge.exe", "", Some(Taint::ScreenWeb)),
+            ("Firefox", "Firefox.exe", "", Some(Taint::ScreenWeb)),
             // A program only named like one: its file decides.
             ("Mail", "mailmerge.exe", "", None),
             ("Messages", "notepad.exe", "", None),
