@@ -729,9 +729,22 @@ for (const theme of ["light", "dark"])
         want(end.last <= end.list - 4, "the last card is cut at the end of the list");
         want(one.rows === 1, "one chat isn't one card");
         want(res.found.length === 1 && res.found[0] === "Find three hotels", "a search doesn't find a filed chat");
+        // The user, 2026-12-27: the sidebar and every page on one background.
+        const grounds = Object.entries(res.grounds ?? {});
+        want(grounds.length === 7, "not every page's background was read");
+        for (const [view, g] of grounds) {
+          want(g.side === g.page, `the sidebar's background isn't the ${view} page's (${g.side} beside ${g.page})`);
+          want(!g.over.length, `the ${view} page paints another background over it (${g.over.join(", ")})`);
+        }
+        want(new Set(grounds.map(([, g]) => g.page)).size === 1, "the pages aren't all on one background");
+        // On one background, white on white marks nothing: what you've picked has to stand out by 3:1
+        // (what WCAG asks of a control's state), and a card you haven't picked mustn't.
+        const { other, ...picked } = res.picked ?? {};
+        for (const what of ["page", "main", "card", "filed"]) want(picked[what] >= 3, `the picked ${what} doesn't stand out (${picked[what]}:1)`);
+        want(other > 1 && other < 1.5, `a card that isn't picked looks picked, or isn't drawn (${other}:1)`);
       }
       if (why.length) problems.push(`${name} ${theme}: ${why.join("; ")} (${JSON.stringify(res)})`);
-      else note += " the logo at the left edge, two columns of cards, short times that move, nothing cut";
+      else note += " the logo at the left edge, two columns of cards, short times that move, nothing cut, one background with every page";
     }
     if (name === "plan-tools") {
       // Hope Basic is only sold where it can run: no AI tool on this computer, no Start (a saved key isn't one).

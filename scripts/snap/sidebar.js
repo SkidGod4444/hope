@@ -100,6 +100,53 @@
   await show({ threads, query: "hotel" });
   const found = rows().map((b) => b.textContent.slice(0, 17));
 
+  // What each page is painted on, and the sidebar beside it: its own fill, and anything on the page
+  // big enough to be a background of its own. And how far what you've
+  // picked there (the page, the chat) stands out from it, and a card you haven't: the contrast of its
+  // fill or its outline, whichever is stronger.
+  const ink = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const rgba = (css) => {
+    ink.clearRect(0, 0, 1, 1);
+    ink.fillStyle = css;
+    ink.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = ink.getImageData(0, 0, 1, 1).data;
+    return [r, g, b, a / 255];
+  };
+  const light = (c) => {
+    const [r, g, b] = c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const standsOut = (el) => {
+    if (!el) return null;
+    const under = rgba(getComputedStyle(side).backgroundColor).slice(0, 3);
+    const c = getComputedStyle(el);
+    const over = (css) => {
+      const [r, g, b, a] = rgba(css);
+      const [x, y] = [light([r, g, b].map((v, i) => v * a + under[i] * (1 - a))), light(under)];
+      return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    };
+    const line = c.outlineStyle !== "none" && parseFloat(c.outlineWidth) >= 1 ? over(c.outlineColor) : 1;
+    return Math.round(Math.max(over(c.backgroundColor), line) * 100) / 100;
+  };
+  const main_ = document.querySelector("main");
+  const fill = (el) => { const c = getComputedStyle(el); return `${c.backgroundColor} ${c.backgroundImage}`; };
+  const area = (el) => { const r = el.getBoundingClientRect(); return r.width * r.height; };
+  const clear = (el) => /^(transparent|rgba\(0, 0, 0, 0\)) none$/.test(fill(el));
+  const grounds = {};
+  for (const view of ["chat", "new", "activity", "fixes", "schedules", "permissions", "settings"]) {
+    await show({ threads, view });
+    grounds[view] = { side: fill(side), page: fill(main_), over: [...main_.querySelectorAll("*")].filter((el) => area(el) > area(main_) * 0.6 && !clear(el)).map(fill) };
+  }
+  const current = () => side.querySelector("button[aria-current=page]");
+  const picked = { page: standsOut(current()) };
+  await show({ threads });
+  picked.main = standsOut(current());
+  picked.other = standsOut(row("Weekly"));
+  await show({ threads, activeId: "s4" });
+  picked.card = current() === row("Weekly") ? standsOut(current()) : null;
+  await show({ threads, activeId: "s5" });
+  picked.filed = standsOut(current());
+
   // Ten minutes on, with nothing new in any chat: the times move by themselves.
   await show({ threads, busy: { s3: true } });
   shift += 10 * M;
@@ -109,5 +156,5 @@
   shift -= 10 * M;
   window.dispatchEvent(new Event("focus"));
   await sleep(600);
-  return { platform: dm.get().platform, one, ten, end, found, later };
+  return { platform: dm.get().platform, one, ten, end, found, later, grounds, picked };
 })();

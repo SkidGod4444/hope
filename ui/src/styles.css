@@ -37,7 +37,7 @@
   --dm-ink: #121212;
   --dm-paper: #ffffff;
   --dm-strong: #000000;
-  /* Secondary text: at least 4.5:1 on every light surface (4.65 on a pill over the sidebar;
+  /* Secondary text: at least 4.5:1 on every light surface (4.74 on a sidebar card pointed at;
      #8a8a8a was 3.45 on white). */
   --dm-muted: #68686d;
   --dm-line: #ebebeb;
@@ -72,7 +72,7 @@
    on every panel. Change a number and run it.
      --glass-paper          the frost's colour
      --glass-frost          how solid the frost is on a window over Apple's glass (0 clear – 1 solid)
-     --glass-frost-pane     … on the pane you read chats in
+     --glass-frost-pane     … on the chats window: its sidebar and the pane you read in, one background
      --glass-frost-blur     … on a window over the older system blur (no tint under it)
      --glass-frost-overlay  … on a small card over other apps (the answer beside the pointer)
      --glass-muted          secondary text: the main text colour at this strength
@@ -186,7 +186,7 @@ html.floating[data-material="none"] .bg-white, html.floating[data-material="none
     --dm-glass: #1c1c1e;
   }
 }
-/* The fill over the glass: the bar's card, the setup window, the chats window's sidebar. */
+/* The fill over the glass: the bar's card, the setup window. (The chats window's is below.) */
 html.bar[data-material="glass"] .dm-card, html.bar[data-material="vibrancy"] .dm-card { background-color: var(--dm-fill); }
 html.setup[data-material="glass"] #root, html.setup[data-material="vibrancy"] #root { background-color: var(--dm-fill); border-radius: 26px; }
 /* Windows/Linux: exactly the Mac's fill (a lighter layer on top made it #2a2a2c, not #1c1c1e), and
@@ -388,11 +388,10 @@ html.bar, html.bar body { background: transparent; }
 html.bar, html.bar body { overflow: hidden; }
 html.setup[data-material="glass"] body, html.setup[data-material="vibrancy"] body { background: transparent; }
 /* History window on macOS: the whole window is glass (Apple's sidebar glass, or the system's
-   sidebar blur on older macOS). The sidebar is the window's own frost; the pane you read chats in
-   is frosted more, with the window's rounded corners on its right. */
+   sidebar blur on older macOS). The sidebar and the pane you read chats in have one background (the
+   user, 2026-12-27): the same frost, with the window's rounded corners on the pane's right. */
 html[data-material]:not(.floating):not([data-material="none"]) body { background: transparent; }
-html[data-material]:not(.floating):not([data-material="none"]) .dm-sidebar { background: var(--dm-fill); }
-html[data-material]:not(.floating):not([data-material="none"]) main { background: var(--dm-fill-pane); }
+html[data-material]:not(.floating):not([data-material="none"]) :is(.dm-sidebar, main) { background: var(--dm-fill-pane); }
 html[data-material="glass"]:not(.floating) main { border-radius: 0 16px 16px 0; }
 /* Snapshots can't capture real glass; this stand-in shows the bar over a busy backdrop. */
 html.floating[data-standin] body {
