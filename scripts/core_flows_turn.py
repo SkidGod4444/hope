@@ -9,7 +9,7 @@ stand-in for the program that opens Power Automate's links. Through the test age
 Every system. Usage: python3 -I core_flows_turn.py <core> <data-dir>"""
 import json, os, queue, sqlite3, subprocess, sys, tempfile, threading, time
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-core, data = sys.argv[1], sys.argv[2]
+core, data = sys.argv[1], os.path.abspath(sys.argv[2])  # (Git Bash hands it over with forward slashes)
 results = []
 WIN = sys.platform == "win32"
 opened = os.path.join(data, "opened.txt")

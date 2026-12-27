@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [commands, core, tabs, keys, probe]
+        part: [commands, core, tabs, keys]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -34,11 +34,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Look
-        if: matrix.part == 'probe'
-        run: |
-          python scripts/tmp/probe.py
-          exit 1
       - run: bun install --frozen-lockfile
       - name: Build the core
         run: cargo build --manifest-path core/Cargo.toml
@@ -53,6 +48,7 @@ jobs:
         run: |
           r=0
           python -I scripts/core_fill_turn.py core/target/debug/hope-core.exe "$(mktemp -d)" || r=1
+          python -I scripts/core_microsoft_turn.py core/target/debug/hope-core.exe "$(mktemp -d)" || r=1
           python -I scripts/core_flows_turn.py core/target/debug/hope-core.exe "$(mktemp -d)" || r=1
           python -I scripts/core_smoke.py core/target/debug/hope-core.exe "$(mktemp -d)" || r=1
           exit $r
