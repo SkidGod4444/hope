@@ -52,7 +52,7 @@ step that can't be undone (sending, posting, deleting) waits 3 seconds in the pi
 - **Knows your Mac.** Apple Notes, Mail, Calendar, Reminders, Shortcuts, your browser's front tab
   and, if you turn it on, Messages. Each is read only when your own words name it.
 - **And your PC.** Your browser's front tab, Power Automate flows you name, and Outlook, To Do and
-  OneNote through your Microsoft account (Beta).
+  OneNote through your Microsoft account (Beta; off until Hope is registered with Microsoft).
 - **Connects your accounts.** Slack, Notion, Gmail, Google Calendar, X, and Outlook, OneDrive,
   To Do and OneNote (Beta), each in Permissions › Connectors. Hope talks to each service directly.
 - **And more:** bots with their own role and limits, scheduled chats, quick reminders, the

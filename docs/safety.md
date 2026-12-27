@@ -115,7 +115,7 @@ count down. What runs under Auto gets a clean environment (PATH, HOME, locale). 
 can miss a disguised command, and a plain fetch can carry text in its address. Scheduled chats always ask.
 
 On Windows (`core/src/lookonly/cmd.rs`) the list that runs at once is short: `dir`, `type`, `where`,
-`echo`, versions, a plain `curl` fetch and a few that only describe the computer. Everything else
+`echo`, the versions of git, node, docker and gh, a plain `curl` fetch and a few that only describe the computer. Everything else
 counts down, `git status`, `ping`, `dir /s` and all of PowerShell included. Commands run through
 Windows' own cmd from its System32, in the chat's folder, and never pick up a program that only sits
 in that folder. Files on another computer (`\\server\share`) are refused by the file tools.
