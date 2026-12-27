@@ -33,7 +33,7 @@ import { createEscStop, resumeTurn } from "./esc-stop.mjs";
 import { forCore as clipboardForCoreAnswer, waylandKind } from "./clipboard.mjs";
 import { OLD_APP_MESSAGE, oldAppRunning, refuseOldSettings } from "./old-app.mjs";
 import { barWindowOptions, keepOpen, reopen } from "./bar-window.mjs";
-import { isBrowser } from "./browsers.mjs";
+import { browserProgram, isBrowser } from "./browsers.mjs";
 import { forWindows, watchCore } from "./core-process.mjs";
 import { answersNow, asksFor, needsSetup as needsSetupFor } from "./setup-needed.mjs";
 import { afterAccountChange, gateSignedIn, launchGate } from "./sign-in-gate.mjs";
@@ -2340,6 +2340,7 @@ const input = createInput({
       ),
     ),
   isBrowser: (dir) => isBrowser(dir, async () => (await app.getApplicationInfoForProtocol("https://")).path),
+  browserName: (file) => browserProgram(file, () => app.getApplicationInfoForProtocol("https://"), () => JSON.parse(addon?.browserPrograms?.() ?? "[]")),
   hopePid: process.pid,
   cameFrom: () => barCameFrom,
 });

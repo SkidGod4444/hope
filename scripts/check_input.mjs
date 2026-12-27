@@ -348,6 +348,44 @@ function waylandRig({ missing = "", caps = false, glide = async () => 0, cancell
   ok(what?.note === "" && front?.note === "", `elsewhere: nothing known, never an error (${JSON.stringify([what, front])})`);
 }
 {
+  // Windows: the program in front, by its file, and whether it's a browser (Windows' own list, or the default).
+  const rigged = (said, extra = {}) => createInput({
+    addon: () => ({ frontProgram: async () => said }), screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }), dipToScreenPoint: (p) => p }, platform: "win32",
+    refuseOwn: () => {}, refuseKeyboard: () => {}, needAccess: () => {}, cancelled: () => false, stub: () => false, hopePid: 55,
+    browserName: async (file) => (/chrome\.exe$/i.test(file) ? "Google Chrome" : ""), ...extra,
+  });
+  const at = (pid, path) => JSON.stringify({ pid, path });
+  const front = async (r) => (await r.frontApp({})).note;
+  const said = {
+    chrome: await front(rigged(at(9, "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"))),
+    outlook: await front(rigged(at(9, "C:\\Program Files\\WindowsApps\\Microsoft.OutlookForWindows_1.2_x64__8wekyb3d8bbwe\\olk.exe"))),
+    spaced: await front(rigged(at(9, "D:\\Apps\\Signal Beta.exe"))),
+    hope: await front(rigged(at(55, "C:\\Users\\me\\AppData\\Local\\Hope\\Hope.exe"))),
+    nothing: await front(rigged("")),
+    odd: await front(rigged(at(9, "C:\\x\\a|web.exe"))),
+    noList: await front(rigged(at(9, "C:\\x\\chrome.exe"), { browserName: async () => { throw new Error("made up"); } })),
+  };
+  const want = { chrome: "Google Chrome|chrome.exe|web", outlook: "olk|olk.exe", spaced: "Signal Beta|Signal Beta.exe", hope: "", nothing: "", odd: "", noList: "chrome|chrome.exe" };
+  ok(JSON.stringify(said) === JSON.stringify(want), `windows: the program in front, and whether it's a browser (${JSON.stringify(said)})`);
+}
+{
+  // Windows: which programs are browsers. Its own list of them (the registry), and the user's default.
+  const { browserProgram } = await import("../electron/browsers.mjs").catch(() => ({}));
+  const listed = [
+    { name: "Google Chrome", command: '"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"' },
+    { name: "Brave", command: '"C:\\Program Files\\BraveSoftware\\brave.exe" --single-argument %1' },
+    { name: "Internet Explorer", command: "C:\\Program Files\\Internet Explorer\\iexplore.exe" },
+  ];
+  const usual = async () => ({ path: "C:\\Program Files\\WindowsApps\\Arc_1\\Arc.exe", name: "Arc" });
+  const is = async (file) => (await browserProgram?.(file, usual, () => listed)) ?? "missing";
+  const said = [];
+  for (const f of ["c:\\program files\\google\\chrome\\application\\CHROME.EXE", "C:\\Program Files\\BraveSoftware\\brave.exe", "C:\\Program Files\\Internet Explorer\\iexplore.exe",
+    "C:\\Program Files\\WindowsApps\\Arc_1\\Arc.exe", "C:\\Users\\me\\AppData\\Local\\slack\\slack.exe", "C:\\evil\\chrome.exe", ""]) said.push(await is(f));
+  ok(JSON.stringify(said) === JSON.stringify(["Google Chrome", "Brave", "Internet Explorer", "Arc", "", "", ""]), `windows: its list, the default one, and nothing that's only named like one (${JSON.stringify(said)})`);
+  const alone = (await browserProgram?.("C:\\a\\b.exe", async () => { throw new Error("made up"); }, () => { throw new Error("made up"); })) ?? "missing";
+  ok(alone === "", "windows: when neither can be read, none is a browser");
+}
+{
   // The bundle id too (a look at a browser, Mail or Messages makes risky steps ask: policy::screen_taint);
   // Hope itself in front (its bar has the keyboard): the app the user came from.
   let frontPid = 77;

@@ -505,14 +505,16 @@ async fn drag(app: &App, thread: &Thread, args: &Value) -> Result<String, String
 
 const MAX_TYPE: usize = 2000;
 
-/// The app in front, by name ("Messages"), from the app; "" when it can't say (another system, an
-/// older app).
-async fn front_app(app: &App) -> String {
-    front_app_and_id(app).await.0
+/// Whether the app in front sends on Return as Messages or Mail does ("Messages", "Mail"), from the
+/// app; "" when neither, or when it can't say (Linux, an older app).
+async fn front_app(app: &App) -> &'static str {
+    let (name, id, _) = front_app_and_id(app).await;
+    policy::sends_like(&name, &id)
 }
 
-/// The app in front, its bundle id ("Messages", "com.apple.MobileSMS"; "" for what isn't known) and
-/// whether the app says it's a web browser (electron/browsers.mjs).
+/// The app in front, its bundle id ("Messages", "com.apple.MobileSMS"; on Windows its program's file,
+/// "olk.exe"; "" for what isn't known) and whether the app says it's a web browser
+/// (electron/browsers.mjs).
 async fn front_app_and_id(app: &App) -> (String, String, bool) {
     let note = app.input(json!({ "kind": "front" }), 3).await.unwrap_or_default();
     // "name|bundle id" or "name|bundle id|web" (the note's control characters are taken out on the
@@ -537,8 +539,8 @@ async fn type_text(app: &App, thread: &Thread, args: &Value) -> Result<String, S
     let lines = text.matches('\n').count();
     let detail = if lines > 0 { format!("{n} characters, pressing Return {lines}×") } else { format!("{n} characters") };
     // A new line typed into Messages sends it: that counts down (policy::typing_kind).
-    let front = if lines > 0 { front_app(app).await } else { String::new() };
-    app.gate_kind(&thread.id, Action::Type, &what, &detail, policy::typing_kind(&front, &text)).await?;
+    let front = if lines > 0 { front_app(app).await } else { "" };
+    app.gate_kind(&thread.id, Action::Type, &what, &detail, policy::typing_kind(front, &text)).await?;
     forget_shot(app, thread);
     // The app may add a word the agent needs (Wayland: Caps Lock couldn't be checked).
     let note = app.input(json!({ "kind": "type", "text": text }), 20 + n as u64 / 4).await?;
@@ -653,8 +655,8 @@ async fn press_keys(app: &App, thread: &Thread, args: &Value) -> Result<String, 
     // Return (or ⌘Return, ⌘⇧D) with Messages or Mail in front sends: that counts down (policy::keys_kind).
     let mod_strs: Vec<&str> = mods.clone();
     let sends = policy::keys_kind("Messages", &key, &mod_strs) != policy::Kind::Undoable || policy::keys_kind("Mail", &key, &mod_strs) != policy::Kind::Undoable;
-    let front = if sends { front_app(app).await } else { String::new() };
-    app.gate_kind(&thread.id, Action::Type, &shown, &what, policy::keys_kind(&front, &key, &mod_strs)).await?;
+    let front = if sends { front_app(app).await } else { "" };
+    app.gate_kind(&thread.id, Action::Type, &shown, &what, policy::keys_kind(front, &key, &mod_strs)).await?;
     forget_shot(app, thread);
     app.input(json!({ "kind": "keys", "key": key, "mods": mods, "times": times }), 15).await?;
     Ok(format!("Pressed {shown}. Look at the screen to check what it did."))

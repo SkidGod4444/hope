@@ -1596,6 +1596,32 @@ impl napi::Task for SafariTask {
     }
 }
 
+/// Windows: the program whose window is in front, as JSON {pid, path}; "" when unknown, and on other systems.
+#[napi]
+pub fn front_program() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        program::in_front().map(|(pid, path)| serde_json::json!({ "pid": pid, "path": path }).to_string()).unwrap_or_default()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        String::new()
+    }
+}
+
+/// The browsers on Windows' own list, as JSON [{name, command}]; none on other systems.
+#[napi]
+pub fn browser_programs() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        serde_json::Value::from_iter(program::browsers().into_iter().map(|(name, command)| serde_json::json!({ "name": name, "command": command }))).to_string()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        "[]".into()
+    }
+}
+
 /// How many normal (not private) Safari windows on the screen are titled exactly this; -1 when that
 /// can't be told (Safari isn't open, no Accessibility permission, another system).
 #[napi]
@@ -2220,6 +2246,8 @@ pub fn location_stop() {
 
 #[cfg(target_os = "windows")]
 mod location_windows;
+#[cfg(target_os = "windows")]
+mod program;
 #[cfg(target_os = "linux")]
 mod location_linux;
 

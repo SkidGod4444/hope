@@ -4,6 +4,8 @@
 // touched is decided by the hooks: main.mjs passes its checks (never Hope's own windows or
 // keyboard); scripts/check_input_live.mjs drives a test window of its own on CI.
 
+import path from "node:path";
+
 /**
  * @param {object} h
  * @param {() => any} h.addon the native addon (pointerGlide, pointerPress, pointerButton, scrollAt, keyText, keyCode)
@@ -19,6 +21,7 @@
  * @param {(appDir: string) => Promise<string>} [h.bundleOf] an app's bundle id from its folder (macOS)
  * @param {number} [h.hopePid] Hope's own process
  * @param {(dir: string) => Promise<boolean>} [h.isBrowser] whether the app in that folder is a web browser (browsers.mjs)
+ * @param {(file: string) => Promise<string>} [h.browserName] the browser a program is, by name, or "" (Windows; browsers.mjs)
  * @param {() => number | null} [h.cameFrom] the app the user was in before Hope's bar took the keyboard
  */
 export function createInput(h) {
@@ -365,10 +368,11 @@ export function createInput(h) {
    * "|web" after it when it's a web browser,
    * before Return is pressed there (policy::keys_kind) and after a look at the screen
    * (policy::screen_taint). Hope itself in front (its bar has the keyboard): the app the user came
-   * from. "" when unknown (other systems, or it doesn't answer quickly). */
+   * from. "" when unknown (Linux, or it doesn't answer quickly). */
   async function frontApp() {
     // A stand-in run can say what's in front (HOPE_INPUT_STUB=front:<name>|<bundle id>|web); it presses nothing.
-    if (h.stub() || !mac) return { log: "front app: not known here", note: /^front:(.+)$/.exec(String(h.stub() || ""))?.[1] ?? "" };
+    if (h.stub() || !(mac || platform === "win32")) return { log: "front app: not known here", note: /^front:(.+)$/.exec(String(h.stub() || ""))?.[1] ?? "" };
+    if (platform === "win32") return frontProgram();
     let pid = h.addon()?.frontmostPid?.();
     if (pid > 0 && pid === h.hopePid) pid = h.cameFrom?.() ?? -1;
     if (!(pid > 0) || typeof h.appOfPid !== "function") return { log: "front app: unknown", note: "" };
@@ -380,6 +384,23 @@ export function createInput(h) {
       return { log: "looked at the app in front", note: `${appName(path)}|${/^[\w.-]+$/.test(id) ? id : ""}${web ? "|web" : ""}` };
     } catch {
       return { log: "front app: unknown", note: "" };
+    }
+  }
+
+  /** `frontApp` on Windows, where apps have no bundle id: the program's file is its id ("olk|olk.exe").
+   * A browser goes by its own name ("Google Chrome|chrome.exe|web"). */
+  async function frontProgram() {
+    const unknown = { log: "front app: unknown", note: "" };
+    try {
+      const said = await Promise.race([h.addon()?.frontProgram?.(), wait(1000).then(() => "")]);
+      const { pid, path: at } = JSON.parse(said || "{}");
+      const file = path.win32.basename(String(at ?? ""));
+      if (!(pid > 0) || pid === h.hopePid || !file || /[|\p{Cc}]/u.test(file)) return unknown;
+      const web = typeof h.browserName === "function" ? await Promise.race([h.browserName(at).catch(() => ""), wait(1000).then(() => "")]) : "";
+      const name = String(web || path.win32.basename(file, path.win32.extname(file))).replace(/[|\p{Cc}]/gu, " ");
+      return { log: "looked at the app in front", note: `${name}|${file}${web ? "|web" : ""}` };
+    } catch {
+      return unknown;
     }
   }
 

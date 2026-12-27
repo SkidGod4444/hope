@@ -512,16 +512,52 @@ pub fn click_kind(label: &str) -> Kind {
     }
 }
 
+/// Mail apps on Windows, by their program's file (in lower case): the new Outlook, the old one,
+/// Windows' own Mail, and Thunderbird.
+const WINDOWS_MAIL: &[&str] = &["olk.exe", "outlook.exe", "hxoutlook.exe", "thunderbird.exe"];
+/// Apps on Windows where Enter sends what's written: Phone Link (texts from the user's phone) and
+/// the usual chat apps. My pick (2026-12-28); one that isn't here gets no countdown on Enter.
+const WINDOWS_CHAT: &[&str] = &[
+    "phoneexperiencehost.exe", "whatsapp.exe", "whatsapp.root.exe", "ms-teams.exe", "teams.exe", "slack.exe", "telegram.exe", "signal.exe", "discord.exe",
+];
+
+/// Which of the Mac's two sending apps the one in front works like: "Mail", "Messages", or "" for
+/// neither. On a Mac that's its name; on Windows its program's file (`id`), whatever it calls itself.
+pub fn sends_like(name: &str, id: &str) -> &'static str {
+    let id = id.to_lowercase();
+    if id.ends_with(".exe") {
+        return if WINDOWS_MAIL.contains(&id.as_str()) {
+            "Mail"
+        } else if WINDOWS_CHAT.contains(&id.as_str()) {
+            "Messages"
+        } else {
+            ""
+        };
+    }
+    match name {
+        "Mail" => "Mail",
+        "Messages" => "Messages",
+        _ => "",
+    }
+}
+
 /// Return or ⌘Return pressed (press_keys) while Messages or Mail is in front sends what's written
-/// there (and ⌘⇧D in Mail), so it counts down. `front` is the app's name ("Messages").
+/// there (and ⌘⇧D in Mail), so it counts down. `front` is what the app works like ([`sends_like`]).
 pub fn keys_kind(front: &str, key: &str, mods: &[&str]) -> Kind {
+    keys_kind_on(front, key, mods, cfg!(target_os = "macos"))
+}
+
+/// `keys_kind` as it is on a Mac, or elsewhere: there Ctrl plays ⌘'s part, and Alt+S sends in Outlook.
+fn keys_kind_on(front: &str, key: &str, mods: &[&str], mac: bool) -> Kind {
     let key = key.to_lowercase();
     let enter = matches!(key.as_str(), "return" | "enter");
-    let plain_or_cmd = mods.is_empty() || mods == ["cmd"];
-    let cmd_shift = mods.len() == 2 && mods.contains(&"cmd") && mods.contains(&"shift");
+    let main = if mac { "cmd" } else { "ctrl" };
+    let plain_or_cmd = mods.is_empty() || mods == [main];
+    let cmd_shift = mac && mods.len() == 2 && mods.contains(&"cmd") && mods.contains(&"shift");
+    let alt_s = !mac && key == "s" && mods == ["option"];
     match front {
         "Messages" if enter && plain_or_cmd => Kind::last("Sending a message"),
-        "Mail" if (enter && plain_or_cmd) || (key == "d" && cmd_shift) => Kind::last("Sending email"),
+        "Mail" if (enter && plain_or_cmd) || (key == "d" && cmd_shift) || alt_s => Kind::last("Sending email"),
         _ => Kind::Undoable,
     }
 }
@@ -548,7 +584,7 @@ pub fn decide(action: Action, mode: Mode, kind: &Kind, scheduled: bool) -> Verdi
 }
 
 /// What a picture of the screen with `name` (bundle id `bundle`, "" when unknown) in front brings in:
-/// a browser's page, an email, messages; None for any other app.
+/// a browser's page, an email, messages; None for any other app. (`bundle` on Windows: its program's file.)
 pub fn screen_taint(name: &str, bundle: &str) -> Option<Taint> {
     const MAIL: &[&str] = &["com.apple.mail"];
     const MESSAGES: &[&str] = &["com.apple.MobileSMS"];
@@ -563,6 +599,14 @@ pub fn screen_taint(name: &str, bundle: &str) -> Option<Taint> {
         "Safari", "Safari Technology Preview", "Google Chrome", "Chrome", "Chromium", "Arc", "Dia", "Firefox", "Microsoft Edge", "Brave Browser",
         "Opera", "Vivaldi", "Orion", "Zen", "Zen Browser", "DuckDuckGo", "Comet", "Tor Browser", "Aside", "Waterfox", "SigmaOS",
     ];
+    if bundle.to_lowercase().ends_with(".exe") {
+        // Windows: by its program. A browser there is told by the app (`|web`), from Windows' own list.
+        return match sends_like(name, bundle) {
+            "Mail" => Some(Taint::ScreenEmail),
+            "Messages" => Some(Taint::ScreenMessages),
+            _ => None,
+        };
+    }
     let starts = |list: &[&str]| !bundle.is_empty() && list.iter().any(|b| bundle == *b || (b.ends_with('.') && bundle.starts_with(b)) || bundle.starts_with(&format!("{b}.")));
     if starts(MAIL) || (bundle.is_empty() && name == "Mail") {
         Some(Taint::ScreenEmail)
@@ -1134,6 +1178,49 @@ mod tests {
     }
 
     #[test]
+    fn windows_apps_are_known_by_their_program() {
+        // The name Windows gives (or the browser's own), and the program's file.
+        for (name, program, sends, look) in [
+            ("olk", "olk.exe", "Mail", Some(Taint::ScreenEmail)),
+            ("OUTLOOK", "OUTLOOK.EXE", "Mail", Some(Taint::ScreenEmail)),
+            ("thunderbird", "thunderbird.exe", "Mail", Some(Taint::ScreenEmail)),
+            ("PhoneExperienceHost", "PhoneExperienceHost.exe", "Messages", Some(Taint::ScreenMessages)),
+            ("WhatsApp", "WhatsApp.exe", "Messages", Some(Taint::ScreenMessages)),
+            ("ms-teams", "ms-teams.exe", "Messages", Some(Taint::ScreenMessages)),
+            ("slack", "slack.exe", "Messages", Some(Taint::ScreenMessages)),
+            // A program only named like one: its file decides.
+            ("Mail", "mailmerge.exe", "", None),
+            ("Messages", "notepad.exe", "", None),
+            ("notepad", "notepad.exe", "", None),
+        ] {
+            assert_eq!(sends_like(name, program), sends, "{program}");
+            assert_eq!(screen_taint(name, program), look, "{program}");
+        }
+        // On a Mac, the name is what decides, as before.
+        assert_eq!(sends_like("Messages", "com.apple.MobileSMS"), "Messages");
+        assert_eq!(sends_like("Mail", ""), "Mail");
+        assert_eq!(sends_like("Safari", "com.apple.Safari"), "");
+    }
+
+    #[test]
+    fn on_windows_ctrl_enter_sends_too() {
+        for (front, key, mods, says) in [
+            ("Mail", "enter", vec!["ctrl"], Some("Sending email")),
+            ("Mail", "s", vec!["option"], Some("Sending email")),
+            ("Messages", "enter", vec!["ctrl"], Some("Sending a message")),
+            ("Messages", "enter", vec![], Some("Sending a message")),
+            ("Messages", "s", vec!["option"], None),
+            ("Mail", "s", vec!["ctrl"], None),
+            ("", "enter", vec!["ctrl"], None),
+        ] {
+            assert_eq!(keys_kind_on(front, key, &mods, false), says.map_or(Kind::Undoable, Kind::last), "{front} {mods:?}+{key}");
+        }
+        // A Mac's ⌃Return sends nothing there, and ⌥S types a letter.
+        assert_eq!(keys_kind_on("Messages", "return", &["ctrl"], true), Kind::Undoable);
+        assert_eq!(keys_kind_on("Mail", "s", &["option"], true), Kind::Undoable);
+    }
+
+    #[test]
     fn downloaded_files_are_outside_text() {
         let dir = std::env::temp_dir().join(format!("HopeOutside{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1172,15 +1259,15 @@ mod tests {
             assert_eq!(click_kind(l), Kind::Undoable, "{l}");
         }
         // Return in Messages or Mail sends.
-        assert_eq!(keys_kind("Messages", "Return", &[]), Kind::last("Sending a message"));
-        assert_eq!(keys_kind("Messages", "return", &["cmd"]), Kind::last("Sending a message"));
-        assert_eq!(keys_kind("Messages", "Enter", &[]), Kind::last("Sending a message"));
-        assert_eq!(keys_kind("Mail", "Return", &["cmd"]), Kind::last("Sending email"));
-        assert_eq!(keys_kind("Mail", "Return", &[]), Kind::last("Sending email"));
-        assert_eq!(keys_kind("Mail", "d", &["cmd", "shift"]), Kind::last("Sending email"));
+        assert_eq!(keys_kind_on("Messages", "Return", &[], true), Kind::last("Sending a message"));
+        assert_eq!(keys_kind_on("Messages", "return", &["cmd"], true), Kind::last("Sending a message"));
+        assert_eq!(keys_kind_on("Messages", "Enter", &[], true), Kind::last("Sending a message"));
+        assert_eq!(keys_kind_on("Mail", "Return", &["cmd"], true), Kind::last("Sending email"));
+        assert_eq!(keys_kind_on("Mail", "Return", &[], true), Kind::last("Sending email"));
+        assert_eq!(keys_kind_on("Mail", "d", &["cmd", "shift"], true), Kind::last("Sending email"));
         for (front, key, mods) in [("Messages", "Return", vec!["shift"]), ("Messages", "Tab", vec![]), ("Safari", "Return", vec![]), ("Notes", "Return", vec!["cmd"]),
                                     ("Mail", "d", vec!["cmd"]), ("", "Return", vec![]), ("Messages", "Return", vec!["option"])] {
-            assert_eq!(keys_kind(front, key, &mods), Kind::Undoable, "{front} {mods:?}+{key}");
+            assert_eq!(keys_kind_on(front, key, &mods, true), Kind::Undoable, "{front} {mods:?}+{key}");
         }
         assert_eq!(typing_kind("Messages", "see you at 6\n"), Kind::last("Sending a message"));
         assert_eq!(typing_kind("Messages", "see you at 6"), Kind::Undoable);
