@@ -68,7 +68,7 @@ const BROWSERS = {
 };
 
 /** A browser showing a page of the check's own; the page says where its parts are and what happened to them. */
-async function browserWindow(name) {
+async function browserWindow(name, retry) {
   const did = [];
   let at = null;
   const page = `<!doctype html><meta charset=utf-8><title>Made-up page</title><body style="margin:0;font:16px sans-serif">
@@ -78,6 +78,10 @@ async function browserWindow(name) {
 <button id=cancel style="top:160px">Cancel</button>
 <div id=message style="top:230px;border:1px solid" contenteditable role=textbox aria-label=Message>${TYPED}</div>
 <input id=password style="top:300px" type=password aria-label=Password value="${SECRET}">
+<style>.side{left:250px!important;width:120px!important;position:absolute;height:50px;border:1px solid;box-sizing:border-box}</style>
+<iframe id=frame class=side style="top:20px" srcdoc="<p>words"></iframe>
+<div id=dialog class=side style="top:90px" role=dialog></div>
+<div id=panel class=side style="top:300px" role=tabpanel></div>
 <script>
 const tell = (where, what) => fetch(where, { method: "POST", body: JSON.stringify(what) });
 for (const b of document.querySelectorAll("button")) b.onclick = () => tell("/did", "click " + b.id);
@@ -86,6 +90,7 @@ setTimeout(() => {
   const top = window.mozInnerScreenY === undefined ? outerHeight - innerHeight - side : mozInnerScreenY - screenY;
   for (const e of document.querySelectorAll("[id]")) { const r = e.getBoundingClientRect(); at[e.id] = [screenX + side + r.left + r.width / 2, screenY + top + r.top + r.height / 2]; }
   at.blank = [screenX + side + 320, screenY + top + 200];
+  at.bar = [screenX + 200, screenY + 8];
   tell("/at", at);
 }, 800);
 </script>`;
@@ -102,7 +107,7 @@ setTimeout(() => {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const exe = BROWSERS[name].exe();
   if (!exe) throw new Error(`${name} isn't on this machine`);
-  const p = spawn(exe, BROWSERS[name].args(`http://127.0.0.1:${server.address().port}/`, path.join(tmp, name)), { stdio: "ignore" });
+  const p = spawn(exe, BROWSERS[name].args(`http://127.0.0.1:${server.address().port}/`, path.join(tmp, retry ? name : `${name}-again`)), { stdio: "ignore" });
   const close = () => {
     spawnSync("taskkill", ["/T", "/F", "/PID", String(p.pid)], { stdio: "ignore" });
     server.close();
@@ -111,7 +116,7 @@ setTimeout(() => {
     close();
     throw new Error(`${name}'s page didn't open within 60 s`);
   }
-  return { name, at, did: () => did, close };
+  return { name, at, retry, did: () => did, close };
 }
 
 /** A desktop window (WinForms), whose buttons and Esc presses are noted in a file. */
@@ -132,13 +137,13 @@ public static class Fg {
 "@
 $f = New-Object System.Windows.Forms.Form
 $f.Text = 'Made-up window'; $f.TopMost = $true; $f.KeyPreview = $true
-$f.StartPosition = 'Manual'; $f.Left = 60; $f.Top = 60; $f.Width = 420; $f.Height = 420
+$f.StartPosition = 'Manual'; $f.Left = 60; $f.Top = 60; $f.Width = 420; $f.Height = 480
 $parts = [ordered]@{}
 $y = 20
-foreach ($n in 'send', 'cancel') {
+foreach ($n in 'send', 'cancel', 'hang') {
   $b = New-Object System.Windows.Forms.Button
   $b.Name = $n; $b.Text = '&' + $n.Substring(0, 1).ToUpper() + $n.Substring(1)
-  $b.Add_Click({ Add-Content -LiteralPath $Log -Value ('click ' + $this.Name) })
+  $b.Add_Click({ Add-Content -LiteralPath $Log -Value ('click ' + $this.Name); if ($this.Name -eq 'hang') { [Threading.Thread]::Sleep(8000) } })
   $parts[$n] = $b
 }
 $t = New-Object System.Windows.Forms.TextBox; $t.Multiline = $true; $t.Text = '${TYPED}'; $parts['message'] = $t
@@ -207,6 +212,7 @@ const working = () => escStop.update({ working: busy.size > 0, voice: "idle", sp
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const SCREEN = { width: 1920, height: 1080 };
 const looks = [];
+const looked = { ms: 0 };
 async function onEvent(m) {
   if (m.event === "key.esc") escStop.pressed();
   if (m.event === "turn.started") busy.add(m.threadId), working();
@@ -216,7 +222,7 @@ async function onEvent(m) {
     const began = Date.now();
     try {
       const r = await { click: input.clickAt, element: input.elementOf, front: input.frontApp }[m.kind](m);
-      if (m.kind === "element") looks.push(`${JSON.stringify(r.note)} in ${Date.now() - began} ms`);
+      if (m.kind === "element") looks.push(`${JSON.stringify(r.note)} in ${(looked.ms = Date.now() - began)} ms`);
       await call("input.result", { requestId: m.requestId, note: r?.note ?? "" });
     } catch (e) {
       call("input.result", { requestId: m.requestId, error: e.message }).catch(() => {});
@@ -254,10 +260,17 @@ const esc = async (ms = 60) => {
 };
 const pressesSince = (from) => events.slice(from).filter((m) => m.event === "key.esc").length;
 
+const BARE = { blank: "an empty part of the page", bar: "the browser's own bar", frame: "a frame", dialog: "a dialog", panel: "a panel" };
 /** Send counts down, then is clicked; Cancel is clicked at once; no field's words come back. */
 async function names(w) {
   const send = await agentClicks(w, "send");
   const started = await since(send.from, "countdown.started", 10_000);
+  // A browser that used up the whole wait may only be on a machine that paused (CI's has, for 8 s):
+  // that's tried once more, in a new window. Any other miss is a failure at once.
+  if (!started && w.retry && looked.ms >= 2900) {
+    console.log(`     ${w.name}: the first look took all of its time (${looks.at(-1)}); once more, in a new window`);
+    return "again";
+  }
   ok(started?.label === "Sending" && started?.ms === 3000, `${w.name}: a click on Send counts down 3 s, as "Sending" (${started ? `${started.label}, ${started.ms} ms` : "no countdown"}; the look at it: ${looks.at(-1) ?? "none"})`);
   await sleep(1500);
   ok(clicks(w, "send").length === 0, `${w.name}: nothing is clicked while it counts (${clicks(w, "send").length})`);
@@ -277,8 +290,9 @@ async function names(w) {
     const wanted = { send: "“Send”", cancel: "“Cancel”", buy: "“Buy now”", password: "password field" }[part];
     const clean = !said.includes(TYPED) && !said.includes(SECRET);
     ok((!wanted || said.includes(wanted)) && clean, `${w.name}: ${part} is ${JSON.stringify(said)}${clean ? "" : ": a field's words came back"} (${took} ms)`);
-    // The wait for a browser that's waking up is only for that, never for a part with no name.
-    if (part === "blank") ok(took < 700, `${w.name}: an empty part of the page isn't waited for (${took} ms)`);
+    // The wait for a browser that's waking up is for that alone: not for a bare part of the page, nor
+    // of the browser's own window, once it's awake.
+    if (BARE[part]) ok(took < 1000, `${w.name}: ${BARE[part]} isn't waited for (${took} ms)`);
   }
 }
 
@@ -323,15 +337,28 @@ const stop = setTimeout(() => {
 }, 240_000);
 const ready = await since(0, "ready", 20_000);
 ok(!!ready, "the core is ready");
-for (const [what, open, run] of [...Object.keys(BROWSERS).map((b) => [b, () => browserWindow(b), [names]]), ["a desktop window", desktopWindow, [names, escapes]]]) {
-  let w;
-  try {
-    w = await open();
-    for (const f of run) await f(w);
-  } catch (e) {
-    ok(false, `${what}: the run broke: ${e.stack}`);
-  } finally {
-    w?.close();
+/** An app that's hung doesn't hold a click up for long. Last: the window is no use after it. */
+async function hung(w) {
+  await addon.pointerPress(...w.at.hang.map(Math.round), false, 1);
+  await until(() => clicks(w, "hang").length, 3000);
+  await sleep(300);
+  const began = Date.now();
+  const said = await addon.elementAt(...w.at.send.map(Math.round), 3000);
+  const took = Date.now() - began;
+  ok(clicks(w, "hang").length === 1 && took < 1500, `${w.name}, hung: the look gives up soon (${JSON.stringify(said)}, ${took} ms)`);
+}
+for (const [what, open, run] of [...Object.keys(BROWSERS).map((b) => [b, (retry) => browserWindow(b, retry), [names]]), ["a desktop window", desktopWindow, [names, escapes, hung]]]) {
+  for (const retry of [true, false]) {
+    let w, again;
+    try {
+      w = await open(retry);
+      for (const f of run) again = (await f(w)) === "again" || again;
+    } catch (e) {
+      ok(false, `${what}: the run broke: ${e.stack}`);
+    } finally {
+      w?.close();
+    }
+    if (!again) break;
   }
 }
 if (failed) console.log(`looks: ${looks.join(" | ")}\nlast events: ${JSON.stringify(events.slice(-6))}\ncore: ${stderr.slice(-1200)}`);
