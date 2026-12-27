@@ -65,7 +65,10 @@ changes in an account (Gmail, Slack, Notion, Calendar, X, Outlook, To Do, OneNot
 saying "Asking because Hope just looked at a web page". Plain clicks, typing, keys and scrolls stay free,
 since every click follows a look. Text read later in the turn makes it the full kind. The app in
 front is asked right after the picture; when Hope's own bar has the keyboard, it's the app you came
-from. Any other app in front, or one Hope can't name (Windows, Linux), doesn't count.
+from. On Windows a browser is one Windows lists as a browser (or one of the usual ones, by its
+program's file), and Outlook, Thunderbird, Phone Link and the usual chat apps count as Mail and
+Messages (`WINDOWS_MAIL`, `WINDOWS_CHAT` in `core/src/policy.rs`). Any other app in front, or one
+Hope can't name (Linux), doesn't count.
 
 ### Buy and Send count down
 
@@ -82,8 +85,9 @@ new line into Messages (`policy::keys_kind`, `typing_kind`).
 
 Not covered, said plainly: a button that names itself some other way ("Pay $12.99", "Complete
 purchase", "Order now"), one drawn on a canvas or with no accessible name, and every click on
-Linux (the name isn't read there) are clicks, done at once. On Windows, Return or Ctrl+Return in a
-mail or chat app is done at once too (Hope doesn't know the app in front there). A new line typed
+Linux (the name isn't read there) are clicks, done at once. On Windows, Enter, Ctrl+Enter or Alt+S in
+a mail app, and Enter in a chat app, count down only in the apps on Hope's list (Outlook,
+Thunderbird, Phone Link, WhatsApp, Teams, Slack, Telegram, Signal, Discord). A new line typed
 into Mail is a line in the message, done at once. Run under **Always** rather than Auto, a risky command
 counts down but isn't checked for off-limits places. Tools an engine brings itself (not Hope's) are
 invisible to all of this: Hope's API engine has only Hope's tools; Claude Code and Codex run in
@@ -108,8 +112,13 @@ count down in the pill ("Deleting files in 3… Esc to stop"). A command that na
 place anywhere in it (keys, logins, keychains, `.env`, Hope's own data, `/proc`'s environments) is
 refused outright (`lookonly::reach`). Home-wide walks, `~/Library`, other disks and variables
 count down. What runs under Auto gets a clean environment (PATH, HOME, locale). Pattern matching
-can miss a disguised command, and a plain fetch can carry text in its address. On Windows Auto
-counts down every command it can't vouch for. Scheduled chats always ask.
+can miss a disguised command, and a plain fetch can carry text in its address. Scheduled chats always ask.
+
+On Windows (`core/src/lookonly/cmd.rs`) the list that runs at once is short: `dir`, `type`, `where`,
+`echo`, versions, a plain `curl` fetch and a few that only describe the computer. Everything else
+counts down, `git status`, `ping`, `dir /s` and all of PowerShell included. Commands run through
+Windows' own cmd from its System32, in the chat's folder, and never pick up a program that only sits
+in that folder. Files on another computer (`\\server\share`) are refused by the file tools.
 
 ## The file tools never touch
 
@@ -217,6 +226,16 @@ card every time, with no "for this chat", naming the shortcut and its folder and
 input. Schedules and new bots can't run one; what it gives back is fenced as data, and a run is stopped after
 2 minutes. The card guards Hope's own tool: clicks and commands can still open Shortcuts.
 
+## Power Automate flows
+
+(Windows: `run_flow`, `core/src/tools/flows.rs`.) The Shortcuts of Windows, through the link
+Microsoft gives for running a desktop flow by its name. In your own chats only, and only once your
+messages hold every word of the flow's name, since Windows gives no way to list your flows. It
+counts down every time ("Running a flow in 3… Esc to stop"); on Ask, a card every time. Power Automate
+itself asks you to confirm, unless you've switched that off there. Hope passes the name and nothing
+else, and can't tell whether the flow ran or what it answered: it says so. Schedules and new bots
+can't run one. So far tried only with a stand-in for Power Automate, never the real app.
+
 ## Your browser's front tab
 
 (macOS: `read_browser_tab`, `core/src/macapps/browser.rs`): its
@@ -240,14 +259,21 @@ that name is a normal one. When it can't tell (no Accessibility, Safari on anoth
 minimised), it doesn't read, and says so. An address can hold a sign-in token, so it goes only to
 the agent: never the activity log.
 
+On Windows (`native/src/tab.rs`) the same words open it, and it's read through UI Automation, the way a
+screen reader does: the window's title and its page's address, in browsers built on Chromium. A
+private or guest window is known by the browser's own window name, and a window Hope can't match to
+an ordinary one is refused, never guessed at. Firefox gives no way to tell, so its tabs aren't read.
+
 ## Signing in with your password manager
 
-(Beta; macOS: `fill_login`, `core/src/tools/fill.rs`.) Hope presses your password manager's own fill
+(Beta; macOS and Windows: `fill_login`, `core/src/tools/fill.rs`.) Hope presses your password manager's own fill
 shortcut on the sign-in page in front, and the manager finds the login for that site. Hope never
 holds, reads or asks for a password, and never uses a manager's command line. Pick the shortcut in
 Permissions: 1Password (⌘\), Bitwarden or Dashlane (⇧⌘L), KeePassXC (⌃⇧U), or press your own.
+On Windows: 1Password (Ctrl+\), Bitwarden (Ctrl+Shift+L), Dashlane (Ctrl+Shift+L, which only opens its
+pop-up), KeePassXC (Alt+Shift+U).
 
-- **A card before every fill**, naming the browser in front as macOS reports it (never in the
+- **A card before every fill**, naming the browser in front as the system reports it (never in the
   agent's words): an unlocked manager may fill without asking for Touch ID. There is no "Always"
   and no "for this chat", and no other yes covers it.
 - Only in a web browser, and only if the browser the card named is still in front after your yes.

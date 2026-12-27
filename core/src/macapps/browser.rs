@@ -139,7 +139,7 @@ fn browsers(which: &Value) -> Vec<Browser> {
 /// A browser's name as people say it: "Google Chrome" → "chrome", "Brave Browser" → "brave".
 fn said_as(name: &str) -> String {
     let n = name.trim().to_lowercase();
-    let n = ["google ", "microsoft ", "apple "].iter().find_map(|m| n.strip_prefix(m)).unwrap_or(&n);
+    let n = ["google ", "microsoft ", "apple ", "mozilla "].iter().find_map(|m| n.strip_prefix(m)).unwrap_or(&n);
     n.strip_suffix(" browser").unwrap_or(n).trim().to_string()
 }
 
@@ -386,7 +386,7 @@ mod tests {
     fn windows_browsers_are_known_by_what_the_app_saw() {
         let all = browsers(&json!({ "apps": [
             { "id": r"c:\chrome.exe", "name": "Google Chrome", "chromium": true, "open": true, "front": true, "default": false },
-            { "id": r"c:\firefox.exe", "name": "Firefox", "chromium": false, "open": true, "front": false, "default": true },
+            { "id": r"c:\firefox.exe", "name": "Mozilla Firefox", "chromium": false, "open": true, "front": false, "default": true },
         ] }));
         assert_eq!(got("", &all), Ok("Google Chrome".into()));
         assert!(got("firefox", &all).unwrap_err().contains("Firefox can't tell Hope which windows are private"));
@@ -395,7 +395,7 @@ mod tests {
 
     #[test]
     fn names_as_people_say_them() {
-        for (name, said) in [("Google Chrome", "chrome"), ("Brave Browser", "brave"), ("Microsoft Edge", "edge"), ("Aside", "aside"), ("Google Chrome for Testing", "chrome for testing")] {
+        for (name, said) in [("Google Chrome", "chrome"), ("Brave Browser", "brave"), ("Microsoft Edge", "edge"), ("Mozilla Firefox", "firefox"), ("Aside", "aside"), ("Google Chrome for Testing", "chrome for testing")] {
             assert_eq!(said_as(name), said);
         }
     }
