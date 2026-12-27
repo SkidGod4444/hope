@@ -423,12 +423,14 @@ pub enum Taint {
     Email,
     /// Messages, Slack.
     Message,
-    /// A PDF or Word file, a Notion page, a OneDrive file.
+    /// A PDF or Word file, a Notion or OneNote page, a OneDrive file.
     Document,
     /// A file downloaded from the internet (macOS marks those), or one in Downloads.
     Download,
     /// Calendar events: an invitation is written by whoever sent it.
     Event,
+    /// Tasks in Microsoft To Do: a shared list's are anyone's on it, a flagged email's its sender's.
+    Task,
     /// Posts on X.
     Post,
     /// What one of the user's Shortcuts gave back (it can fetch anything).
@@ -452,6 +454,7 @@ impl Taint {
             Taint::Document => "a document",
             Taint::Download => "a downloaded file",
             Taint::Event => "a calendar event",
+            Taint::Task => "a task in Microsoft To Do",
             Taint::Post => "a post on X",
             Taint::ShortcutOutput => "what a shortcut gave back",
             Taint::BotAnswer => "another bot's answer, from outside text",

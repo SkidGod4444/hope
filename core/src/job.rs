@@ -79,6 +79,8 @@ const ACCOUNTS: &[(&str, Option<&str>)] = &[
     ("slack_", Some(DAY)),
     ("notion_", Some(DAY)),
     ("onedrive_", Some(WORK)),
+    ("todo_", Some(DAY)),
+    ("onenote_", Some(DAY)),
     ("x_", None),
 ];
 
@@ -100,7 +102,7 @@ pub fn of_tool(name: &str) -> Option<&'static str> {
 const DAY_WORDS: &[&str] = &[
     "calendar", "meeting", "meetings", "appointment", "appointments", "agenda", "birthday", "remind", "reminder", "reminders",
     "mail", "mails", "email", "emails", "inbox", "gmail", "outlook", "message", "messages", "imessage", "slack", "note", "notes",
-    "notion", "today", "tomorrow", "tonight",
+    "notion", "onenote", "today", "tomorrow", "tonight",
 ];
 
 /// The starting guess, from the words of a chat's first message: the day's if it names one of the
@@ -165,6 +167,8 @@ mod tests {
         assert_eq!(of_tool("apple_calendar_events"), Some(DAY));
         assert_eq!(of_tool("outlook_search_mail"), Some(DAY));
         assert_eq!(of_tool("onedrive_read"), Some(WORK));
+        assert_eq!(of_tool("todo_tasks"), Some(DAY));
+        assert_eq!(of_tool("onenote_read"), Some(DAY));
         assert_eq!(of_tool("gmail_create_draft"), Some(DAY));
         assert_eq!(of_tool("look_at_screen"), None);
         assert_eq!(of_tool("x_post"), None);

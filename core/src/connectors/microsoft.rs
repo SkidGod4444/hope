@@ -13,8 +13,11 @@
 use chrono::{DateTime, Duration, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use serde_json::{json, Value};
 
+mod html;
+mod todo;
+
 use super::{http, remote::Fail};
-use crate::policy::Action;
+use crate::policy::{Action, Taint};
 
 /// Hope's tools, by Hope's own short name (the "vendor" name in mod.rs's `Tool`).
 pub const SEARCH_MAIL: &str = "search_mail";
@@ -26,6 +29,7 @@ pub const ADD_EVENT: &str = "add_event";
 pub const CHANGE_EVENT: &str = "change_event";
 pub const FILES: &str = "onedrive_search";
 pub const READ_FILE: &str = "onedrive_read";
+pub const TASKS: &str = "todo_tasks";
 
 /// The ones that change something (each after its card).
 #[cfg(test)]
@@ -40,9 +44,27 @@ pub fn action_of(op: &str) -> Option<Action> {
     }
 }
 
+/// What reading with one of the tools brings into a chat: words other people may have written. None
+/// for a change, which reads nothing back.
+pub fn taint_of(op: &str) -> Option<Taint> {
+    match op {
+        SEARCH_MAIL | READ_MAIL => Some(Taint::Email),
+        EVENTS => Some(Taint::Event),
+        FILES | READ_FILE => Some(Taint::Document),
+        TASKS => Some(Taint::Task),
+        _ => None,
+    }
+}
+
+/// What the user must have allowed at Microsoft for one of the tools. Only To Do's and OneNote's are
+/// looked at: every account Hope ever connected was asked for the rest.
+pub fn scope_of(op: &str) -> Option<&'static str> {
+    op.starts_with("todo_").then_some("Tasks.ReadWrite")
+}
+
 /// The name agents call for one of the tools.
 pub fn exposed(op: &str) -> String {
-    if op.starts_with("onedrive_") { op.to_string() } else { format!("outlook_{op}") }
+    if ["onedrive_", "todo_", "onenote_"].iter().any(|p| op.starts_with(p)) { op.to_string() } else { format!("outlook_{op}") }
 }
 
 /// Most messages, events or files one answer lists.
@@ -142,6 +164,7 @@ pub fn tools() -> Vec<(&'static str, String, Value)> {
             "Reads one OneDrive item (its id from onedrive_search): a folder's list of files; a text file's text (plain text, Markdown, CSV, JSON, HTML and the like, up to 2 MB); an Excel workbook's sheets, on a work or school OneDrive only (Microsoft doesn't open workbooks on a personal one). Not yet the text inside Word, PowerPoint or PDF files: it says so, with the file's name and link. Read only: Hope never changes OneDrive.".into(),
             json!({ "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }),
         ),
+        todo::tasks_tool(),
     ]
 }
 
@@ -335,6 +358,7 @@ pub fn read(g: &Graph, op: &str, args: &Value) -> Result<String, Fail> {
         EVENTS => events(g, args),
         FILES => files(g, args),
         READ_FILE => read_file(g, args),
+        TASKS => todo::tasks(g, args),
         _ => Err(Fail::Other(format!("no such read ({op})"))),
     }
 }

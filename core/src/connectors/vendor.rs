@@ -103,7 +103,8 @@ pub fn prefix(source: Source) -> &'static str {
     }
 }
 
-/// Every prefix an account's tools have (Microsoft 365's are Outlook's and OneDrive's).
+/// Every prefix an account's tools have (Microsoft 365's are Outlook's, OneDrive's, To Do's
+/// and OneNote's).
 pub fn prefixes(source: Source) -> &'static [&'static str] {
     match source {
         Source::Slack => &["slack"],
@@ -111,7 +112,7 @@ pub fn prefixes(source: Source) -> &'static [&'static str] {
         Source::Notion => &["notion"],
         Source::Calendar => &["calendar"],
         Source::X => &["x"],
-        Source::Microsoft => &["outlook", "onedrive"],
+        Source::Microsoft => &["outlook", "onedrive", "todo", "onenote"],
     }
 }
 
@@ -268,7 +269,11 @@ fn microsoft_client() -> Option<String> {
 }
 
 /// The scopes Hope asks Microsoft for. Never Mail.Send: Hope only drafts.
-pub const MICROSOFT_SCOPES: [&str; 5] = ["offline_access", "User.Read", "Mail.ReadWrite", "Calendars.ReadWrite", "Files.Read"];
+///
+/// To Do has no permission for adding a task alone (Tasks.ReadWrite is the least that does);
+/// OneNote has one (Notes.Create), so Hope can read pages and add them, never change or share one.
+pub const MICROSOFT_SCOPES: [&str; 8] =
+    ["offline_access", "User.Read", "Mail.ReadWrite", "Calendars.ReadWrite", "Files.Read", "Tasks.ReadWrite", "Notes.Read", "Notes.Create"];
 
 /// HOPE_MICROSOFT_STANDIN: a stand-in Microsoft on this computer (`http://127.0.0.1:<port>`, the
 /// turn test's), playing both the sign-in and Graph. Anything else is ignored.
@@ -405,7 +410,9 @@ mod tests {
         let v = of(Source::Microsoft);
         let Auth::Registered { scopes, secret, authorize, .. } = &v.auth else { panic!("registered") };
         assert!(!scopes.iter().any(|s| s.eq_ignore_ascii_case("Mail.Send")), "{scopes:?}");
-        assert_eq!(scopes.join(" "), "offline_access User.Read Mail.ReadWrite Calendars.ReadWrite Files.Read");
+        // The least that adds a task, reads a page and adds one: not Notes.ReadWrite, which also lets an
+        // app change and share notebooks.
+        assert_eq!(scopes.join(" "), "offline_access User.Read Mail.ReadWrite Calendars.ReadWrite Files.Read Tasks.ReadWrite Notes.Read Notes.Create");
         assert_eq!(*secret, SecretNeed::None);
         assert_eq!(v.redirect, Redirect::Localhost);
         assert!(authorize.ends_with("/common/oauth2/v2.0/authorize"));
