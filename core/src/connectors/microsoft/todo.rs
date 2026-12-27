@@ -4,7 +4,7 @@
 use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, Offset, TimeZone, Utc};
 use serde_json::{json, Value};
 
-use super::{html, id_in, now_line, one_line, parse_time, query, s, utc_time, Fail, Graph, Method, Plan};
+use super::{html, id_in, line, now_line, one_line, parse_time, query, s, utc_time, Fail, Graph, Method, Plan};
 use crate::policy::Action;
 
 /// Pages of 100 read from one list, at most.
@@ -250,15 +250,6 @@ fn due_on<Z: TimeZone>(day: NaiveDate, zone: &Z) -> Value {
 }
 
 // ---------- adding a task ----------
-
-/// Text for a new task: `title` or `list` on one line.
-fn line(args: &Value, k: &str, what: &str, max: usize) -> Result<String, Fail> {
-    let v = s(args, k).trim();
-    if v.chars().count() > max || v.chars().any(|c| c.is_control()) {
-        return Err(Fail::Other(format!("Give the {what} on one line (at most {max} characters).")));
-    }
-    Ok(v.to_string())
-}
 
 pub fn plan_add(g: &Graph, args: &Value) -> Result<Plan, Fail> {
     let title = line(args, "title", "task's title", MAX_TITLE)?;

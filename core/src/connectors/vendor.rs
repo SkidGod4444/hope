@@ -403,7 +403,7 @@ mod tests {
         }
         // Outlook's mail and calendar each have their own.
         assert_ne!(write_action(Source::Microsoft, "draft"), write_action(Source::Microsoft, "add_event"));
-        assert_eq!(seen.len(), Source::ALL.len() + 2);
+        assert_eq!(seen.len(), Source::ALL.len() + 3);
     }
 
     #[test]
