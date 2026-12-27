@@ -1519,7 +1519,7 @@ mod ax {
     }
 }
 
-pub struct ElementTask(f64, f64);
+pub struct ElementTask(f64, f64, u32);
 
 impl napi::Task for ElementTask {
     type Output = String;
@@ -1528,15 +1528,16 @@ impl napi::Task for ElementTask {
     fn compute(&mut self) -> napi::Result<String> {
         #[cfg(target_os = "macos")]
         {
+            let _ = self.2;
             Ok(if self.0.is_finite() && self.1.is_finite() { ax::element_at(self.0, self.1) } else { String::new() })
         }
         #[cfg(target_os = "windows")]
         {
-            Ok(if self.0.is_finite() && self.1.is_finite() { element::win::at(self.0, self.1) } else { String::new() })
+            Ok(if self.0.is_finite() && self.1.is_finite() { element::win::at(self.0, self.1, self.2.min(5000)) } else { String::new() })
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
-            let _ = (self.0, self.1);
+            let _ = (self.0, self.1, self.2);
             Ok(String::new())
         }
     }
@@ -1548,10 +1549,11 @@ impl napi::Task for ElementTask {
 
 /// What's at a point of the screen (macOS points, Windows' physical pixels), as the accessibility
 /// tree labels it: "button “Send”". A label only, never a field's contents. Resolves "" when unknown,
-/// when it's Hope's own, and on Linux.
+/// when it's Hope's own, and on Linux. `patience`: how many ms more a browser may take to name its
+/// parts the first time something asks (Windows).
 #[napi]
-pub fn element_at(x: f64, y: f64) -> napi::bindgen_prelude::AsyncTask<ElementTask> {
-    napi::bindgen_prelude::AsyncTask::new(ElementTask(x, y))
+pub fn element_at(x: f64, y: f64, patience: Option<u32>) -> napi::bindgen_prelude::AsyncTask<ElementTask> {
+    napi::bindgen_prelude::AsyncTask::new(ElementTask(x, y, patience.unwrap_or(0)))
 }
 
 /// Asks up to `tries` times, `gap` apart, until there's an answer. Off the main thread only: it waits.

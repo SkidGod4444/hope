@@ -66,6 +66,7 @@ for (const b of document.querySelectorAll("button")) b.onclick = () => tell("/di
 setTimeout(() => {
   const side = (outerWidth - innerWidth) / 2, top = outerHeight - innerHeight - side, at = {};
   for (const e of document.querySelectorAll("[id]")) { const r = e.getBoundingClientRect(); at[e.id] = [screenX + side + r.left + r.width / 2, screenY + top + r.top + r.height / 2]; }
+  at.blank = [screenX + side + 320, screenY + top + 200];
   tell("/at", at);
 }, 800);
 </script>`;
@@ -252,10 +253,13 @@ async function names(w) {
 
   for (const part of Object.keys(w.at)) {
     const began = Date.now();
-    const said = await addon.elementAt(...w.at[part].map(Math.round));
+    const said = await addon.elementAt(...w.at[part].map(Math.round), 1500);
+    const took = Date.now() - began;
     const wanted = { send: "“Send”", cancel: "“Cancel”", buy: "“Buy now”", password: "password field" }[part];
     const clean = !said.includes(TYPED) && !said.includes(SECRET);
-    ok((!wanted || said.includes(wanted)) && clean, `${w.name}: ${part} is ${JSON.stringify(said)}${clean ? "" : ": a field's words came back"} (${Date.now() - began} ms)`);
+    ok((!wanted || said.includes(wanted)) && clean, `${w.name}: ${part} is ${JSON.stringify(said)}${clean ? "" : ": a field's words came back"} (${took} ms)`);
+    // The wait for a browser that's waking up is only for that, never for a part with no name.
+    if (part === "blank") ok(took < 700, `${w.name}: an empty part of the page isn't waited for (${took} ms)`);
   }
 }
 

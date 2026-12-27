@@ -310,6 +310,23 @@ function waylandRig({ missing = "", caps = false, glide = async () => 0, cancell
   ok(front?.note === "Messages|", `the app in front by name, no bundle id known (${JSON.stringify(front)})`);
   void input;
 }
+// Windows: a browser names a page's parts only once something asks, so the first look at one may take
+// a second. The look before a click waits for it (that's the one a countdown hangs on); the one as it
+// clicks doesn't ask for that again.
+{
+  const patience = [];
+  const looked = createInput({
+    addon: () => ({
+      elementAt: async (_x, _y, wait) => (patience.push(wait ?? 0), await new Promise((r) => setTimeout(r, wait ? 900 : 0)), "button “Send”"),
+      pointerGlide: async () => 0, pointerPress: async () => 0, adminAt: () => 0,
+    }),
+    platform: "win32", screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }), dipToScreenPoint: (p) => p },
+    refuseOwn: () => {}, refuseKeyboard: () => {}, needAccess: () => {}, cancelled: () => false, stub: () => false,
+  });
+  const what = await looked.elementOf({ x: 1, y: 1 });
+  await looked.clickAt({ x: 1, y: 1 });
+  ok(what.note === "button “Send”" && patience[0] >= 1000 && patience[1] === 0, `windows: the look before a click waits for a browser that's just waking up (${JSON.stringify(what.note)}, may take ${patience.join(" then ")} ms)`);
+}
 // Windows too, in the display's own pixels (here 150%): Send and Buy count down there as on a Mac.
 {
   const asked = [];

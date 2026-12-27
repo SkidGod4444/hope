@@ -38,13 +38,17 @@ export function createInput(h) {
     return { x, y };
   }
 
+  /** Windows: how long a browser may take to name a page's parts the first time something asks. The
+   * core gives the look before a click 3 s in all. */
+  const WAKING = 1500;
+
   /** What's at the point, as the system's accessibility labels it (macOS and Windows; "" elsewhere, or
    * when it doesn't answer quickly). It never holds the click up for long and never stops it. */
-  async function elementAt(at) {
+  async function elementAt(at, patience = 0) {
     const f = h.addon()?.elementAt;
     if (typeof f !== "function") return "";
     try {
-      return String((await Promise.race([f(at.x, at.y), wait(600).then(() => "")])) ?? "").slice(0, 160);
+      return String((await Promise.race([f(at.x, at.y, patience), wait(600 + patience).then(() => "")])) ?? "").slice(0, 160);
     } catch {
       return "";
     }
@@ -353,7 +357,7 @@ export function createInput(h) {
    * Nothing moves and nothing is pressed; "" when unknown. */
   async function elementOf({ x, y }) {
     if (h.stub() || !(mac || platform === "win32")) return { log: "what's at a point: not known here", note: "" };
-    return { log: "looked at what's at a point", note: await elementAt(nativePoint(x, y)) };
+    return { log: "looked at what's at a point", note: await elementAt(nativePoint(x, y), platform === "win32" ? WAKING : 0) };
   }
 
   /** The app in front, "name|bundle id" ("Messages|com.apple.MobileSMS"; the id "" when unknown), and

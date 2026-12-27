@@ -59,10 +59,11 @@ pub mod win {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
     use windows::Win32::UI::Accessibility::{
-        CUIAutomation8, IUIAutomation2, IUIAutomationElement, UIA_EditControlTypeId, UIA_TextControlTypeId,
+        CUIAutomation8, IUIAutomation2, IUIAutomationElement, IUIAutomationTreeWalker, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
+        UIA_TextControlTypeId,
     };
 
-    /// The app waits 600 ms for the answer (electron/input.mjs), then clicks: no use going on after.
+    /// The app waits 600 ms for one look (electron/input.mjs), then clicks: no use going on after.
     const ENOUGH: Duration = Duration::from_millis(500);
     /// What one question to another app may take, so one that hangs doesn't hold a thread for long.
     const EACH_MS: u32 = 300;
@@ -86,18 +87,28 @@ pub mod win {
         }
     }
 
-    fn read(x: i32, y: i32) -> windows::core::Result<String> {
+    /// Whether a browser hasn't named what's here yet: it builds a page's parts only once something
+    /// asks, and until then the answer is its bare window, or a page with nothing in it.
+    fn waking(walker: &IUIAutomationTreeWalker, el: &IUIAutomationElement) -> bool {
+        unsafe {
+            let class = el.CurrentClassName().map(|s| s.to_string()).unwrap_or_default();
+            class.starts_with("Chrome_")
+                || class.starts_with("Mozilla")
+                || (el.CurrentControlType() == Ok(UIA_DocumentControlTypeId) && walker.GetFirstChildElement(el).is_err())
+        }
+    }
+
+    /// One look: what the point is called, and whether that's only a browser still waking up.
+    fn look(uia: &IUIAutomation2, at: POINT) -> windows::core::Result<(String, bool)> {
         let began = Instant::now();
         unsafe {
-            let uia: IUIAutomation2 = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
-            uia.SetConnectionTimeout(EACH_MS)?;
-            uia.SetTransactionTimeout(EACH_MS)?;
-            let mut el = uia.ElementFromPoint(POINT { x, y })?;
+            let mut el = uia.ElementFromPoint(at)?;
             if el.CurrentProcessId().is_ok_and(|p| p as u32 == std::process::id()) {
-                return Ok(String::new());
+                return Ok((String::new(), false));
             }
-            // The part, and up to four around it (as on macOS), never the desktop itself.
             let (walker, desktop) = (uia.ControlViewWalker()?, uia.GetRootElement()?);
+            let waking = waking(&walker, &el);
+            // The part, and up to four around it (as on macOS), never the desktop itself.
             let mut parts = vec![part(&el)];
             while parts.len() < 5 && began.elapsed() < ENOUGH {
                 let Ok(up) = walker.GetParentElement(&el) else { break };
@@ -107,15 +118,32 @@ pub mod win {
                 parts.push(part(&up));
                 el = up;
             }
-            Ok(label(&parts))
+            Ok((label(&parts), waking))
         }
     }
 
-    /// What's at a point of the desktop (physical pixels); "" when unknown or Hope's own.
-    pub fn at(x: f64, y: f64) -> String {
+    fn read(at: POINT, patience: Duration) -> windows::core::Result<String> {
+        let began = Instant::now();
+        let uia: IUIAutomation2 = unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)? };
+        unsafe {
+            uia.SetConnectionTimeout(EACH_MS)?;
+            uia.SetTransactionTimeout(EACH_MS)?;
+        }
+        loop {
+            let said = look(&uia, at);
+            if matches!(said, Ok((_, false))) || began.elapsed() >= patience {
+                return said.map(|(s, _)| s);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// What's at a point of the desktop (physical pixels); "" when unknown or Hope's own. `patience`:
+    /// how many ms a browser that's only waking up may take to say.
+    pub fn at(x: f64, y: f64, patience: u32) -> String {
         // On the add-on's worker thread: COM for this call only.
         let init = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        let said = read(x.round() as i32, y.round() as i32).unwrap_or_default();
+        let said = read(POINT { x: x.round() as i32, y: y.round() as i32 }, Duration::from_millis(patience.into())).unwrap_or_default();
         if init.is_ok() {
             unsafe { CoUninitialize() };
         }
