@@ -40,9 +40,33 @@ jobs:
           cargo build --manifest-path core/Cargo.toml & core=$!
           node scripts/native.mjs
           wait $core
-      - name: Send, Buy and Esc
+      - name: Send, Buy and Esc, three times
         run: |
           r=0
-          node scripts/check_input.mjs | grep -vE "^ok" || true
-          node scripts/check_countdown_live.mjs || r=1
+          for i in 1 2 3; do echo "--- round $i"; node scripts/check_countdown_live.mjs || r=1; done
           exit $r
+      - name: What Edge says in its first moments
+        if: always()
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
+          $A = [System.Windows.Automation.AutomationElement]
+          function Look($x, $y) {
+            try {
+              $e = $A::FromPoint((New-Object System.Windows.Point $x, $y)); $c = $e.Current
+              "$($c.ControlType.ProgrammaticName) class='$($c.ClassName)' framework='$($c.FrameworkId)' window=$($c.NativeWindowHandle) name='$($c.Name)'"
+            } catch { "error: $($_.Exception.Message)" }
+          }
+          [void](Look 5 5)
+          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          foreach ($round in 1, 2) {
+            $page = 'data:text/html,<title>Made-up page</title><body style=margin:0><button style=position:absolute;left:30px;top:20px;width:200px;height:200px>Send</button>'
+            $p = Start-Process $edge -PassThru -ArgumentList "--app=`"$page`"", "--user-data-dir=$env:RUNNER_TEMP\edge$round", '--no-first-run', '--no-default-browser-check', '--window-position=60,60', '--window-size=420,460'
+            Start-Sleep -Seconds 6
+            Write-Host "--- a fresh Edge window, looks at its Send button"
+            $w = [Diagnostics.Stopwatch]::StartNew(); $last = ''
+            while ($w.ElapsedMilliseconds -lt 4000) { $at = $w.ElapsedMilliseconds; $s = Look 200 200; if ($s -ne $last) { Write-Host "$at ms (took $($w.ElapsedMilliseconds - $at)): $s"; $last = $s }; Start-Sleep -Milliseconds 20 }
+            Write-Host "empty part: $(Look 400 400)"
+            taskkill /T /F /PID $p.Id | Out-Null
+          }
+          exit 0
