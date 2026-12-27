@@ -1,6 +1,6 @@
 //! What an agent may do, decided in code. Nothing here trusts the model or the renderer.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Action {
@@ -494,7 +494,27 @@ pub fn from_outside(path: &Path) -> bool {
             return n > 0;
         }
     }
+    // What a browser or mail app saved from the internet carries this mark beside its contents.
+    #[cfg(windows)]
+    {
+        if elsewhere(path, Path::new("")) {
+            return true;
+        }
+        let mut mark = path.as_os_str().to_owned();
+        mark.push(":Zone.Identifier");
+        if let Ok(m) = std::fs::read(mark) {
+            return from_the_internet(&String::from_utf8_lossy(&m));
+        }
+    }
     false
+}
+
+/// Windows' mark on a file (its Zone.Identifier): 3 is the internet, 4 a place it doesn't trust; 0 to 2
+/// are this computer, the office network and sites the user trusts. One it can't read counts.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn from_the_internet(mark: &str) -> bool {
+    let zone = mark.lines().find_map(|l| l.trim().strip_prefix("ZoneId=")).and_then(|z| z.trim().parse::<u32>().ok());
+    zone.is_none_or(|z| z >= 3)
 }
 
 /// The text inside a label's first “…” (`button “Buy now”`: Buy now), or the whole label.
@@ -683,7 +703,7 @@ pub fn command_kind(look: &Result<(), crate::lookonly::Asked>, reach: Option<Str
     let Err(a) = look else { return Kind::Undoable };
     let program = a.reason.split_whitespace().next().unwrap_or("");
     Kind::last(match a.category {
-        "changes-files" if matches!(program, "rm" | "rmdir" | "unlink" | "shred" | "srm" | "trash") => "Deleting files",
+        "changes-files" if matches!(program, "rm" | "rmdir" | "unlink" | "shred" | "srm" | "trash" | "del" | "erase" | "rd") => "Deleting files",
         "changes-files" => "Changing files",
         "writes" => "Saving a file",
         "runs-code" => "Running code",
@@ -745,10 +765,27 @@ pub fn resolve(raw: &str, cwd: &Path) -> PathBuf {
         PathBuf::from(raw)
     };
     let p = if p.is_absolute() { p } else { cwd.join(p) };
-    normalize(&p)
+    let lexical = lexical(&p);
+    // Even asking whether it's there would sign in to that computer.
+    if elsewhere(&p, cwd) { lexical } else { normalize(lexical) }
 }
 
-fn normalize(p: &Path) -> PathBuf {
+/// Whether `p` is a file on another computer or a device (Windows' `\\server\share\x`, `\\.\pipe\x`),
+/// other than the one `cwd` is on: looking at one signs in there with the user's Windows account, so a
+/// path the agent was talked into could give that away. A drive letter the user connected is fine.
+pub fn elsewhere(p: &Path, cwd: &Path) -> bool {
+    let server = |p: &Path| match p.components().next() {
+        Some(Component::Prefix(x)) => match x.kind() {
+            Prefix::Disk(_) | Prefix::VerbatimDisk(_) => None,
+            Prefix::UNC(s, _) | Prefix::VerbatimUNC(s, _) if s != "." && s != "?" => Some(s.to_string_lossy().to_lowercase()),
+            _ => Some(String::new()),
+        },
+        _ => None,
+    };
+    server(p).is_some_and(|s| s.is_empty() || server(cwd) != Some(s))
+}
+
+fn lexical(p: &Path) -> PathBuf {
     let mut lexical = PathBuf::new();
     for c in p.components() {
         match c {
@@ -759,7 +796,11 @@ fn normalize(p: &Path) -> PathBuf {
             other => lexical.push(other.as_os_str()),
         }
     }
-    let mut existing = lexical.clone();
+    lexical
+}
+
+fn normalize(lexical: PathBuf) -> PathBuf {
+    let mut existing = lexical;
     let mut tail = Vec::new();
     while !existing.exists() {
         match existing.file_name() {
@@ -818,6 +859,14 @@ const PROTECTED_UNDER_HOME: &[&str] = &[
     "appdata/roaming/microsoft/protect",
     "appdata/local/google/chrome/user data",
     "appdata/local/microsoft/edge/user data",
+    "appdata/local/chromium/user data",
+    "appdata/local/bravesoftware/brave-browser/user data",
+    "appdata/roaming/github cli",
+    "appdata/local/microsoft/vault",
+    "appdata/roaming/microsoft/vault",
+    // Phone Link's copy of the phone's messages, and OneNote's of the notes.
+    "appdata/local/packages/microsoft.yourphone_8wekyb3d8bbwe",
+    "appdata/local/microsoft/onenote",
     "appdata/roaming/mozilla",
     // Outlook's own copies of mail and calendars on this computer (macOS; Windows' classic and new
     // Outlook): read through the Microsoft 365 tools (connectors/microsoft.rs), under their rule.
@@ -965,10 +1014,7 @@ pub fn denied(path: &Path, data_dir: &Path) -> Option<String> {
             }
         }
     }
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
+    let name = path.file_name().map(|n| as_read(&n.to_string_lossy())).unwrap_or_default();
     if name == ".env" || name.starts_with(".env.") {
         return Some("a secrets file (.env)".into());
     }
@@ -977,7 +1023,7 @@ pub fn denied(path: &Path, data_dir: &Path) -> Option<String> {
     }
     for c in path.components() {
         if let Component::Normal(s) = c {
-            let s = s.to_string_lossy().to_lowercase();
+            let s = as_read(&s.to_string_lossy());
             if PRIVATE_DIRS.contains(&s.as_str()) {
                 return Some(format!("a private folder ({s})"));
             }
@@ -985,7 +1031,7 @@ pub fn denied(path: &Path, data_dir: &Path) -> Option<String> {
     }
     if let Some(home) = home() {
         if let Ok(rel) = path.strip_prefix(&home) {
-            let rel = rel.to_string_lossy().replace('\\', "/").to_lowercase();
+            let rel = rel.to_string_lossy().replace('\\', "/").split('/').map(as_read).collect::<Vec<_>>().join("/");
             let wide: &[&str] = if rel.starts_with("library/") && full_disk() { WITH_FULL_DISK } else { &[] };
             for pre in PROTECTED_UNDER_HOME.iter().chain(wide) {
                 if rel == *pre || rel.starts_with(&format!("{pre}/")) {
@@ -995,6 +1041,32 @@ pub fn denied(path: &Path, data_dir: &Path) -> Option<String> {
         }
     }
     None
+}
+
+/// One name in a path, in small letters, as the system reads it: Windows drops dots and spaces after it,
+/// and `:` names a part inside the file (`.env::$DATA` is `.env`).
+fn as_read(name: &str) -> String {
+    let name = name.to_lowercase();
+    if !cfg!(windows) {
+        return name;
+    }
+    name.split(':').next().unwrap_or("").trim_end_matches(['.', ' ']).to_string()
+}
+
+/// A protected place (`denied`) that `line` names anywhere, for a Windows command line whose names can
+/// have spaces in them and be written in pieces (`cd %APPDATA% && type "Microsoft\Credentials\x"`).
+pub fn names_protected(line: &str) -> Option<String> {
+    let mut l: String = line.to_lowercase().replace('/', "\\").chars().filter(|c| !"\"'^`".contains(*c)).collect();
+    while l.contains("\\\\") || l.contains("\\.\\") {
+        l = l.replace("\\\\", "\\").replace("\\.\\", "\\");
+    }
+    PROTECTED_UNDER_HOME.iter().filter(|p| !p.starts_with("library/")).find_map(|place| {
+        let whole = place.replace('/', "\\");
+        let short = whole.strip_prefix("appdata\\local\\").or_else(|| whole.strip_prefix("appdata\\roaming\\")).filter(|s| s.contains('\\')).unwrap_or(&whole);
+        l.match_indices(short)
+            .any(|(i, _)| !l[i + short.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '-' || c == '_'))
+            .then(|| format!("a protected location (~/{place})"))
+    })
 }
 
 #[cfg(test)]
@@ -1056,7 +1128,53 @@ mod tests {
         }
         assert!(denied(&resolve(r"~\.ssh\id_ed25519", &cwd), &data).is_some());
         assert!(denied(&resolve(r"notes.md", &cwd), &data).is_none());
+        for raw in [".env", ".ENV", ".env.", ".env ", ".env::$DATA", ".env:x", r".ssh.\id", ".npmrc::$DATA", r"~\AppData\Roaming\Microsoft\Credentials.\x"] {
+            assert!(denied(&resolve(raw, &cwd), &data).is_some(), "{raw} got through");
+        }
         let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn another_computer_is_never_reached_by_looking_at_its_name() {
+        let cwd = std::env::temp_dir();
+        // An address nobody has (TEST-NET-1): asking whether it's there takes Windows many seconds.
+        let t = std::time::Instant::now();
+        for raw in [r"\\192.0.2.1\share\x.txt", "//192.0.2.1/share/x.txt", r"\\?\UNC\192.0.2.1\share\x.txt", r"\\.\pipe\x"] {
+            let p = resolve(raw, &cwd);
+            assert!(elsewhere(&p, &cwd), "{raw}: {p:?}");
+            assert!(from_outside(&p), "{raw}");
+        }
+        assert!(t.elapsed() < std::time::Duration::from_secs(1), "{:?}", t.elapsed());
+        assert!(!elsewhere(Path::new(r"\\office\docs\a.txt"), Path::new(r"\\?\UNC\Office\docs\work")), "the chat's own folder is there");
+        assert!(elsewhere(Path::new(r"\\other\docs\a.txt"), Path::new(r"\\office\docs\work")));
+        for raw in [r"C:\x", r"\\?\C:\x", r"\x", "x"] {
+            assert!(!elsewhere(&resolve(raw, &cwd), &cwd), "{raw}");
+        }
+    }
+
+    #[test]
+    fn a_line_that_names_a_protected_place_is_seen() {
+        for l in [
+            r#"type "C:\Users\me\AppData\Local\Google\Chrome\User Data\Default\Login Data""#, "TYPE c:/users/me/appdata/local/google/chrome/USER DATA/x",
+            r"cd C:\Users\me\AppData\Roaming && type Microsoft\Credentials\x", r#"type C:\Users\me\AppData\Roaming\"GitHub CLI"\hosts.yml"#,
+            r"type C:\Users\me\AppData\\Roaming\.\Mozilla\x", r"type .config\gh\hosts.yml",
+        ] {
+            assert!(names_protected(l).is_some(), "{l}");
+        }
+        for l in [r"dir C:\Users\me\AppData\Local\Google\Chrome\User Database", r"dir C:\mozilla", "dir", r"type microsoft\credentials-notes.txt"] {
+            assert!(names_protected(l).is_none(), "{l}");
+        }
+    }
+
+    #[test]
+    fn windows_mark_on_a_file_from_the_internet() {
+        for m in ["[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.com/", "[ZoneTransfer]\nZoneId=4", "", "ZoneId=x"] {
+            assert!(from_the_internet(m), "{m:?}");
+        }
+        for m in ["[ZoneTransfer]\r\nZoneId=0\r\n", "[ZoneTransfer]\nZoneId=2"] {
+            assert!(!from_the_internet(m), "{m:?}");
+        }
     }
 
     #[test]
@@ -1334,10 +1452,13 @@ mod tests {
             d(Action::RunCommand, &command_kind(&look, reach))
         };
         if cfg!(windows) {
-            // On Windows every command asks for now (lookonly::check), so each one counts down.
-            for c in ["ls -la", "rm old.md", "python3 -c 'print(1)'"] {
-                assert_eq!(cmd(c), cd("Running a command"), "{c}");
-            }
+            // cmd's own commands (lookonly/cmd.rs): the same words for the same kinds of thing.
+            assert_eq!(cmd("dir"), Verdict::Do);
+            assert_eq!(cmd("del old.md"), cd("Deleting files"));
+            assert_eq!(cmd("move old.md older.md"), cd("Changing files"));
+            assert_eq!(cmd("python -c 'print(1)'"), cd("Running code"));
+            assert_eq!(cmd("echo hi > out.txt"), cd("Saving a file"));
+            assert_eq!(cmd("ls -la"), cd("Running a command"));
         } else {
             assert_eq!(cmd("ls -la"), Verdict::Do);
             assert_eq!(cmd("rm old.md"), cd("Deleting files"), "rm outside Hope's own folders: no copy is kept");

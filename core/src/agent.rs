@@ -298,6 +298,10 @@ pub(crate) fn shared_instructions() -> String {
         web = if cfg!(target_os = "macos") {
             " On the web, always use the user's default browser. To open a page, run open <address> (nothing else in the \
              command): it opens there. Use another browser (open -a) only when the user names it."
+        } else if cfg!(windows) {
+            " On the web, always use the user's default browser. To open a page, run open <address> (nothing else in the \
+             command): it opens there. To open an app, run open -a <its name in the Start menu>. Use another browser \
+             (start chrome <address>) only when the user names it."
         } else {
             ""
         },
@@ -1029,7 +1033,7 @@ mod tests {
 
     /// The user's choice, 2026-12-25: "make hope always prefer the default browser".
     #[test]
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     fn agents_are_told_to_use_the_default_browser() {
         let said = super::shared_instructions();
         for words in ["always use the user's default browser", "run open <address>", "only when the user names it"] {

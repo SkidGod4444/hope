@@ -83,14 +83,20 @@ pub fn reach(cmd: &str, cwd: &Path, data_dir: &Path) -> Option<String> {
     // typed (so a path inside a script, `python3 -c "open('…/.ssh/…')"`, or a line sh can't be
     // followed in still counts).
     let mut words: Vec<String> = Vec::new();
-    if let Ok(segs) = Parser::new(cmd).parse() {
+    let line = if cfg!(windows) { cmd::filled_in(cmd, |k| std::env::var(k).ok()) } else { cmd.to_string() };
+    if cfg!(windows) {
+        if let Some(why) = policy::names_protected(&line) {
+            return Some(why);
+        }
+        words = loose_words(&line);
+    } else if let Ok(segs) = Parser::new(cmd).parse() {
         for s in &segs {
             words.extend(s.words.iter().chain(&s.inputs).chain(&s.outputs).map(|w| w.text.clone()));
         }
     }
     let home = policy::home().map(|h| h.display().to_string()).unwrap_or_default();
     words.extend(
-        cmd.split(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | '`' | ';' | '|' | '&' | '(' | ')' | '<' | '>' | ',' | '='))
+        line.split(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | '`' | ';' | '|' | '&' | '(' | ')' | '<' | '>' | ',' | '='))
             .filter(|t| !t.is_empty())
             .map(|t| t.replace("${HOME}", &home).replace("$HOME", &home)),
     );
@@ -141,6 +147,13 @@ pub fn reads_online(cmd: &str) -> bool {
 /// macOS as from the internet), so what it prints is outside text. Every word that could be a path
 /// counts, relative ones from `cwd`: listing Downloads counts too (file names come from outside).
 pub fn reads_downloaded(cmd: &str, cwd: &Path) -> bool {
+    if cfg!(windows) {
+        let line = cmd::filled_in(cmd, |k| std::env::var(k).ok());
+        return loose_words(&line).iter().any(|w| {
+            let w = w.rsplit_once('=').map_or(w.as_str(), |(_, v)| v);
+            !w.is_empty() && !w.starts_with(['-', '/']) && !w.contains("://") && policy::from_outside(&policy::resolve(w, cwd))
+        });
+    }
     let home = policy::home();
     loose_words(cmd).iter().any(|w| {
         // `--file=x` names x too.
@@ -160,6 +173,12 @@ pub fn reads_downloaded(cmd: &str, cwd: &Path) -> bool {
 /// Whether `cmd` names Hope's own folder, today's or one from before the rename, by its path.
 fn names_hope_folder(cmd: &str, data_dir: &Path) -> bool {
     let lower = cmd.to_lowercase();
+    if cfg!(windows) {
+        let flat = |s: &str| s.to_lowercase().replace('/', "\\").replace("\\\\", "\\").replace(['"', '\''], "");
+        let line = flat(&cmd::filled_in(cmd, |k| std::env::var(k).ok()));
+        let data = flat(&crate::tools::shell::plain(data_dir).display().to_string());
+        return line.contains(&data) || ["hope.db", "dunebot.db", r"appdata\roaming\hope", r"appdata\roaming\dunebot"].iter().any(|o| line.contains(o));
+    }
     let data = std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
     let named = [data_dir, data.as_path()].iter().any(|d| lower.contains(&d.display().to_string().to_lowercase()));
     // Its folders by name too, the ones from before the rename (Dunebot) included.
@@ -2176,6 +2195,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(windows))]
     fn run(cmd: &str) -> Check {
         let cwd = policy::home().unwrap();
         let data = cwd.join("Library/Application Support/Hope");

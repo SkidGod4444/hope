@@ -9,6 +9,7 @@ use std::{
 };
 
 use serde_json::{json, Value};
+#[cfg(not(windows))]
 use tokio::process::Command;
 
 use crate::{
@@ -212,6 +213,8 @@ pub mod clipboard;
 mod selection;
 /// Signing in with the user's password manager: fill_login (tools/fill.rs).
 pub mod fill;
+
+pub mod shell;
 
 /// The text of PDFs and Word, PowerPoint and OpenDocument files, for read_file (tools/documents.rs);
 /// lookonly.rs asks it what a command's files are.
@@ -708,8 +711,10 @@ fn arg<'a>(args: &'a Value, k: &str) -> Result<&'a str, String> {
 }
 
 fn target(app: &App, thread: &Thread, raw: &str, action: Action) -> Result<std::path::PathBuf, String> {
-    let p = policy::resolve(raw, Path::new(&thread.cwd));
-    match policy::denied(&p, &app.data_dir) {
+    let cwd = Path::new(&thread.cwd);
+    let p = policy::resolve(raw, cwd);
+    let away = policy::elsewhere(Path::new(raw.trim()), cwd).then(|| "on another computer; looking at it would sign in there".to_string());
+    match away.or_else(|| policy::denied(&p, &app.data_dir)) {
         Some(why) => {
             let shown = p.display().to_string();
             let _ = app.db(|d| d.ledger_add(Some(&thread.id), action.key(), &shown, "blocked (protected)", &why));
@@ -745,6 +750,10 @@ async fn run_command(app: &App, thread: &Thread, args: &Value) -> Result<String,
     if !cwd.is_dir() {
         return Err(format!("{} is not a folder.", cwd.display()));
     }
+    // cmd can't work in one: it would run in Windows' own folder instead, without a word.
+    if cfg!(windows) && shell::plain(&cwd).to_string_lossy().starts_with(r"\\") {
+        return Err(format!("{} is on another computer, and Windows can't run commands there. Give a folder on this one.", cwd.display()));
+    }
     let secs = args.get("timeout_seconds").and_then(Value::as_u64).unwrap_or(120).clamp(1, 1800);
     let look = crate::lookonly::check(command, &cwd, &app.data_dir);
     let nothing_risky = look.is_ok();
@@ -765,7 +774,7 @@ async fn run_command(app: &App, thread: &Thread, args: &Value) -> Result<String,
     // choice, 2026-12-02). Never and a bot without it refuse it. At most one card: when the command's
     // own card will show anyway, that card says which documents it reads; otherwise the documents'
     // card shows. Cards name the documents and what reads them, never what's in them.
-    let mut shown_where = format!("in {}", cwd.display());
+    let mut shown_where = format!("in {}", shell::plain(&cwd).display());
     let mut on_command_card = None;
     // (Off the async threads: it may list a folder, or walk one for up to 300 ms.)
     let (c, w, data) = (command.to_string(), cwd.clone(), app.data_dir.clone());
@@ -799,16 +808,19 @@ async fn run_command(app: &App, thread: &Thread, args: &Value) -> Result<String,
         app.taint(&thread.id, policy::Taint::Document);
     }
 
-    let mut cmd = if cfg!(windows) {
-        let mut c = Command::new("cmd");
-        c.arg("/C").arg(command);
-        c
-    } else {
+    #[cfg(windows)]
+    if let Some(what) = shell::opens(command) {
+        return shell::open(&what).await;
+    }
+    #[cfg(windows)]
+    let mut cmd = shell::command_line(command);
+    #[cfg(not(windows))]
+    let mut cmd = {
         let mut c = Command::new("/bin/sh");
         c.arg("-c").arg(command);
         c
     };
-    cmd.current_dir(&cwd)
+    cmd.current_dir(shell::plain(&cwd))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -829,6 +841,15 @@ async fn run_command(app: &App, thread: &Thread, args: &Value) -> Result<String,
             if let Some(v) = std::env::var_os(k) {
                 cmd.env(k, v);
             }
+        }
+    }
+    #[cfg(windows)]
+    {
+        if clean_env {
+            shell::clean_env(&mut cmd);
+        }
+        if nothing_risky {
+            shell::own_programs_first(&mut cmd);
         }
     }
     if app.cancelled.lock().unwrap_or_else(|e| e.into_inner()).contains(&thread.id) {
