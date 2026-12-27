@@ -22,8 +22,9 @@ const PARTS_WORDS: &str = ",;=";
 /// Commands with one form (or a few): the whole line, in small letters.
 const WHOLE: &[&str] = &["ver", "vol", "cd", "date /t", "time /t", "whoami", "hostname", "ipconfig", "ipconfig /all", "tasklist", "systeminfo"];
 
-/// Asking one of these which version it is runs nothing else.
-const VERSIONS: &[&str] = &["git", "node", "npm", "python", "py", "java", "go", "cargo", "rustc", "dotnet", "docker", "gh"];
+/// Asking one of these which version it is runs nothing else. (Not cargo, rustc, dotnet or go: a file in
+/// the folder can name the program that answers for them.)
+const VERSIONS: &[&str] = &["git", "node", "npm", "python", "py", "java", "docker", "gh"];
 
 /// Ok when `cmd` only looks, or opens an app by its name.
 pub fn check(cmd: &str, cwd: &Path, data_dir: &Path) -> Check {
@@ -283,7 +284,9 @@ mod tests {
             "type C:/x/y", r"type ~\x", "type a/b",
             // programs
             "del x", "powershell -c dir", "python x.py", "findstr x y", "more x", "set", "path", "tree", "start x", "git status", "git log", r#"dir "a&b""#, "curl -o x https://example.com", r#"curl -d "a=b" https://example.com"#, "curl file:///C:/x",
-            r#"curl "https://example.com\" -o x "y""#, r"curl https://example.com\x", "curl https://example.com/?a=1&b=2", "open https://example.com", "npm install", "python x --version", "attrib x", "reg query x", "wmic", "",
+            r#"curl "https://example.com\" -o x "y""#, r"curl https://example.com\x", "curl https://example.com/?a=1&b=2", "open https://example.com", "npm install", "python x --version",
+            // a settings file in the folder can name the program these run (rust-toolchain.toml, global.json, go.mod)
+            "cargo --version", "rustc -V", "dotnet --version", "go --version", "attrib x", "reg query x", "wmic", "",
         ] {
             assert!(run(c).is_err(), "{c}");
         }
