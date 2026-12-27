@@ -67,6 +67,10 @@ pub enum Action {
     OutlookMailWrite,
     /// Adding or changing an event in the user's Outlook calendar, with nobody invited.
     OutlookCalendarWrite,
+    /// Adding a task to the user's Microsoft To Do (connectors/microsoft.rs).
+    TodoWrite,
+    /// Adding a page to the user's OneNote.
+    OnenoteWrite,
     /// The text the user has selected in the app they're in (tools/selection.rs): every system.
     SelectionRead,
     /// Pressing the user's password manager's own fill shortcut (tools/fill.rs). A card before every
@@ -75,7 +79,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 35] = [
+    pub const ALL: [Action; 37] = [
         Action::RunCommand,
         Action::WriteFile,
         Action::ReadFile,
@@ -109,6 +113,8 @@ impl Action {
         Action::DocumentsRead,
         Action::OutlookMailWrite,
         Action::OutlookCalendarWrite,
+        Action::TodoWrite,
+        Action::OnenoteWrite,
         Action::SelectionRead,
         Action::PasswordFill,
     ];
@@ -148,6 +154,8 @@ impl Action {
             Action::DocumentsRead => "documents-read",
             Action::OutlookMailWrite => "outlook-mail-write",
             Action::OutlookCalendarWrite => "outlook-calendar-write",
+            Action::TodoWrite => "todo-write",
+            Action::OnenoteWrite => "onenote-write",
             Action::SelectionRead => "selection-read",
             Action::PasswordFill => "password-fill",
         }
@@ -190,6 +198,8 @@ impl Action {
             Action::DocumentsRead => "Read PDFs and Word files",
             Action::OutlookMailWrite => "Draft or change email in Outlook",
             Action::OutlookCalendarWrite => "Add or change Outlook calendar events",
+            Action::TodoWrite => "Add tasks to Microsoft To Do",
+            Action::OnenoteWrite => "Add pages to OneNote",
             Action::SelectionRead => "Read what you've selected",
             Action::PasswordFill => "Fill logins from your password manager",
         }
@@ -240,6 +250,9 @@ impl Action {
             Action::DocumentsRead => Mode::Always,
             // Drafts and events with nobody invited: nothing is sent (microsoft.rs).
             Action::OutlookMailWrite | Action::OutlookCalendarWrite => Mode::Always,
+            // The user's own tasks and pages; in a list or notebook shared with others, the step
+            // counts down (microsoft.rs).
+            Action::TodoWrite | Action::OnenoteWrite => Mode::Always,
             Action::PasswordFill => Mode::Ask,
         }
     }
@@ -275,13 +288,15 @@ impl Action {
                 | Action::RemindersWrite
                 | Action::OutlookMailWrite
                 | Action::OutlookCalendarWrite
+                | Action::TodoWrite
+                | Action::OnenoteWrite
         )
     }
 
     /// Beta (the user's choice, 2026-12-02): new, and so far tried only on test machines (CI's),
     /// not on a real computer. Permissions marks these rows "Beta". Each new feature adds its
     /// actions here; one comes off when it has been tried for real.
-    pub const BETA: &'static [Action] = &[Action::ClipboardRead, Action::ClipboardWrite, Action::QuickReminders, Action::DocumentsRead, Action::OutlookMailWrite, Action::OutlookCalendarWrite, Action::SelectionRead, Action::PasswordFill];
+    pub const BETA: &'static [Action] = &[Action::ClipboardRead, Action::ClipboardWrite, Action::QuickReminders, Action::DocumentsRead, Action::OutlookMailWrite, Action::OutlookCalendarWrite, Action::TodoWrite, Action::OnenoteWrite, Action::SelectionRead, Action::PasswordFill];
 
     pub fn beta(self) -> bool {
         Self::BETA.contains(&self)
@@ -416,12 +431,14 @@ pub enum Taint {
     Email,
     /// Messages, Slack.
     Message,
-    /// A PDF or Word file, a Notion page, a OneDrive file.
+    /// A PDF or Word file, a Notion or OneNote page, a OneDrive file.
     Document,
     /// A file downloaded from the internet (macOS marks those), or one in Downloads.
     Download,
     /// Calendar events: an invitation is written by whoever sent it.
     Event,
+    /// Tasks in Microsoft To Do: a shared list's are anyone's on it, a flagged email's its sender's.
+    Task,
     /// Posts on X.
     Post,
     /// What one of the user's Shortcuts gave back (it can fetch anything).
@@ -445,6 +462,7 @@ impl Taint {
             Taint::Document => "a document",
             Taint::Download => "a downloaded file",
             Taint::Event => "a calendar event",
+            Taint::Task => "a task in Microsoft To Do",
             Taint::Post => "a post on X",
             Taint::ShortcutOutput => "what a shortcut gave back",
             Taint::BotAnswer => "another bot's answer, from outside text",
@@ -662,8 +680,10 @@ pub fn asks_after_reading(action: Action, kind: &Kind, read: Taint) -> bool {
 
 /// Changes in an account (connectors/): after a look at a page or an email, these ask even when
 /// they can be undone (a draft, a page).
-const CONNECTOR_WRITES: [Action; 7] =
-    [Action::SlackWrite, Action::GmailWrite, Action::NotionWrite, Action::CalendarWrite, Action::XPost, Action::OutlookMailWrite, Action::OutlookCalendarWrite];
+const CONNECTOR_WRITES: [Action; 9] = [
+    Action::SlackWrite, Action::GmailWrite, Action::NotionWrite, Action::CalendarWrite, Action::XPost, Action::OutlookMailWrite, Action::OutlookCalendarWrite,
+    Action::TodoWrite, Action::OnenoteWrite,
+];
 
 /// [`decide`], in a turn that has `read` outside text ([`Taint`]): its commands, clicks and typing,
 /// and every step that can't be undone, show a card. Refusals still refuse.
@@ -875,6 +895,9 @@ const PROTECTED_UNDER_HOME: &[&str] = &[
     "library/group containers/ubf8t346g9.office/outlook",
     "appdata/local/microsoft/outlook",
     "appdata/local/microsoft/olk",
+    // To Do's and OneNote's (Windows), likewise.
+    "appdata/local/packages/microsoft.todos_8wekyb3d8bbwe",
+    "appdata/local/microsoft/onenote",
 ];
 
 /// With Full Disk Access (Messages search needs it: macapps/messages.rs), every app's private data
@@ -1099,7 +1122,19 @@ mod tests {
         // Outlook's own copies of mail: through the Microsoft 365 tools only.
         assert!(denied(&resolve("~/Library/Group Containers/UBF8T346G9.Office/Outlook/Outlook 15 Profiles/Main Profile/Data/x.olk15Message", &cwd), &data).is_some());
         assert!(denied(&resolve("~/AppData/Local/Microsoft/Outlook/me@outlook.com.ost", &cwd), &data).is_some());
+        // To Do's and OneNote's too.
+        assert!(denied(&resolve("~/AppData/Local/Packages/Microsoft.Todos_8wekyb3d8bbwe/LocalState/todo.db", &cwd), &data).is_some());
+        assert!(denied(&resolve("~/AppData/Local/Microsoft/OneNote/16.0/cache/x.bin", &cwd), &data).is_some());
         assert!(denied(&resolve("~/OneDrive/Q3 budget.xlsx", &cwd), &data).is_none(), "the user's own files stay theirs to share");
+    }
+
+    #[test]
+    fn to_do_and_onenote_have_a_permission_each_like_outlooks() {
+        for (a, key, label) in [(Action::TodoWrite, "todo-write", "Add tasks to Microsoft To Do"), (Action::OnenoteWrite, "onenote-write", "Add pages to OneNote")] {
+            assert_eq!((a.key(), a.label(), Action::from_key(key)), (key, label, Some(a)));
+            assert!(a.beta() && a.is_account_change() && a.new_bots_lack() && !a.mac_only() && !a.own_chats_only(), "{key}");
+            assert_eq!((a.default_mode(), a.choices()), (Action::OutlookMailWrite.default_mode(), Action::OutlookMailWrite.choices()), "{key}");
+        }
     }
 
     #[test]
@@ -1260,7 +1295,7 @@ mod tests {
             assert_eq!(decide_after(Action::ShortcutsRun, Mode::Always, &Kind::of(Action::ShortcutsRun), false, s), Verdict::Ask, "{t:?}");
             assert_eq!(decide_after(Action::GmailWrite, Mode::Always, &Kind::last("Sending email"), false, s), Verdict::Ask, "{t:?}");
             // Connector changes, even ones that can be undone (an Outlook draft, a Notion page).
-            for a in [Action::OutlookMailWrite, Action::OutlookCalendarWrite, Action::NotionWrite, Action::SlackWrite, Action::CalendarWrite, Action::XPost] {
+            for a in [Action::OutlookMailWrite, Action::OutlookCalendarWrite, Action::TodoWrite, Action::OnenoteWrite, Action::NotionWrite, Action::SlackWrite, Action::CalendarWrite, Action::XPost] {
                 assert_eq!(decide_after(a, Mode::Always, &Kind::Undoable, false, s), Verdict::Ask, "{t:?} {a:?}");
             }
             // Plain clicks, typing, keys and scrolls stay free; so does what was free before.
@@ -1442,8 +1477,9 @@ mod tests {
         assert_eq!(d(Action::SlackWrite, &crate::connectors::vendor::change_kind(crate::asked::Source::Slack, "slack_send_message")), cd("Posting in Slack"));
         assert_eq!(d(Action::XPost, &crate::connectors::vendor::change_kind(crate::asked::Source::X, "create_post")), cd("Posting on X"));
         assert_eq!(d(Action::ShortcutsRun, &Kind::of(Action::ShortcutsRun)), cd("Running a shortcut"), "Hope can't see what a shortcut does");
-        // Drafts and notes on this Mac, and Outlook drafts and events with nobody invited, never reach anyone.
-        for a in [Action::NotesWrite, Action::MailDraft, Action::AppleCalendarWrite, Action::RemindersWrite, Action::OutlookMailWrite, Action::OutlookCalendarWrite, Action::DocumentsRead] {
+        // Drafts and notes on this Mac, Outlook drafts and events with nobody invited, and the user's own
+        // To Do tasks and OneNote pages never reach anyone.
+        for a in [Action::NotesWrite, Action::MailDraft, Action::AppleCalendarWrite, Action::RemindersWrite, Action::OutlookMailWrite, Action::OutlookCalendarWrite, Action::TodoWrite, Action::OnenoteWrite, Action::DocumentsRead] {
             assert_eq!(d(a, &Kind::of(a)), Verdict::Do, "{a:?}");
         }
 

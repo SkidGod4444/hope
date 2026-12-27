@@ -37,7 +37,7 @@ pub enum Source {
     Notion,
     Calendar,
     X,
-    /// Outlook mail and calendar, and OneDrive (connectors/microsoft.rs).
+    /// Outlook mail and calendar, OneDrive, To Do and OneNote (connectors/microsoft.rs).
     Microsoft,
 }
 
@@ -216,6 +216,75 @@ impl MacApp {
     }
 }
 
+/// The parts of Microsoft 365 that open on their own: naming one opens its tools and nothing else in
+/// the account (naming Outlook, OneDrive or Microsoft 365 opens all of it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    ToDo,
+    OneNote,
+}
+
+impl Part {
+    pub const ALL: [Part; 2] = [Part::ToDo, Part::OneNote];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Part::ToDo => "Microsoft To Do",
+            Part::OneNote => "OneNote",
+        }
+    }
+
+    /// The part a tool belongs to, by the name agents call.
+    pub fn of_tool(name: &str) -> Option<Part> {
+        match name.split('_').next() {
+            Some("todo") => Some(Part::ToDo),
+            Some("onenote") => Some(Part::OneNote),
+            _ => None,
+        }
+    }
+
+    /// Windows has no Apple Reminders or Notes: there, the words that name them ("my reminders", "my
+    /// notes") name their Microsoft twins. `system` is std::env::consts::OS.
+    pub fn stands_in_for(self, system: &str) -> Option<MacApp> {
+        (system == "windows").then_some(match self {
+            Part::ToDo => MacApp::Reminders,
+            Part::OneNote => MacApp::Notes,
+        })
+    }
+
+    /// Whether a message names it. "To do" and "one note" are everyday words, so in small letters they
+    /// count only as Microsoft's ("Microsoft To Do", "my Microsoft tasks") or the user's own ("my to do
+    /// list"; "my to do app" is what someone building one says). Written as the app writes itself,
+    /// a word that points at a place is enough: "in To Do", "open One Note".
+    fn named_in(self, text: &str, words: &[&str]) -> bool {
+        const MICROSOFT: &[&str] = &["microsoft", "ms", "माइक्रोसॉफ्ट"];
+        const MINE: &[&str] = &["my", "mere", "mera", "meri", "मेरे", "मेरा", "मेरी"];
+        const PLACE: &[&str] = &["in", "on", "from", "to", "into", "check", "open", "search", "my", "the"];
+        // One word nothing else has, its two words, and what Microsoft's own are called.
+        let (alone, two, things): (&[&str], [[&str; 2]; 2], &[&str]) = match self {
+            Part::ToDo => (&[], [["to", "do"], ["टू", "डू"]], &["todo", "todos", "to-do", "to-dos", "task", "tasks", "reminders", "टास्क"]),
+            Part::OneNote => (&["onenote", "वननोट"], [["one", "note"], ["वन", "नोट"]], &["note", "notes", "नोट्स"]),
+        };
+        let spelled = match self {
+            Part::ToDo => ["To", "Do"],
+            Part::OneNote => ["One", "Note"],
+        };
+        words.iter().any(|w| alone.contains(w))
+            || words.windows(2).any(|p| MICROSOFT.contains(&p[0]) && things.contains(&p[1]))
+            || words.windows(3).enumerate().any(|(i, p)| {
+                two.contains(&[p[1], p[2]]) && (MICROSOFT.contains(&p[0]) || (MINE.contains(&p[0]) && words.get(i + 3) != Some(&"app")))
+            })
+            || words_of(text).windows(3).any(|p| [p[1], p[2]] == spelled && PLACE.contains(&p[0].to_lowercase().as_str()))
+    }
+}
+
+/// The parts of Microsoft 365 the user's own message names.
+pub fn named_parts(text: &str) -> Vec<Part> {
+    let lower = text.to_lowercase();
+    let words = words_of(&lower);
+    Part::ALL.into_iter().filter(|p| p.named_in(text, &words)).collect()
+}
+
 /// Words that name the user's selection, wherever they wrote or said them.
 const SELECTION_WORDS: &[&str] = &["selected", "selection", "highlighted", "highlight", "marked", "चुना", "चुने", "चुनी", "सेलेक्ट", "सिलेक्ट", "हाइलाइट"];
 
@@ -342,6 +411,8 @@ struct Asked {
     named: Vec<Source>,
     /// And every Mac app (Notes).
     apps: Vec<MacApp>,
+    /// And every part of Microsoft 365 named on its own (To Do, OneNote).
+    parts: Vec<Part>,
     /// What the running schedule's own text names, of the apps a schedule may read (Calendar,
     /// Reminders: `SCHEDULE_MAY_READ`). Only for that scheduled turn: never the user's naming.
     schedule_apps: Vec<MacApp>,
@@ -367,7 +438,7 @@ pub fn begin(thread_id: &str, origin: Origin, text: &str) {
 
 fn begin_at(thread_id: &str, origin: Origin, text: &str, now: Instant) {
     let mut turns = TURNS.lock().unwrap_or_else(|e| e.into_inner());
-    let chat = turns.entry(thread_id.to_string()).or_insert(Asked { origin, named: Vec::new(), apps: Vec::new(), schedule_apps: Vec::new(), said: None, messages: Vec::new(), maybe_browsers: Vec::new() });
+    let chat = turns.entry(thread_id.to_string()).or_insert(Asked { origin, named: Vec::new(), apps: Vec::new(), parts: Vec::new(), schedule_apps: Vec::new(), said: None, messages: Vec::new(), maybe_browsers: Vec::new() });
     chat.origin = origin;
     chat.schedule_apps = if origin == Origin::Schedule { named_apps(text).into_iter().filter(|a| SCHEDULE_MAY_READ.contains(a)).collect() } else { Vec::new() };
     if origin == Origin::User {
@@ -375,6 +446,7 @@ fn begin_at(thread_id: &str, origin: Origin, text: &str, now: Instant) {
         if chat.said.is_some_and(|t| now.saturating_duration_since(t) > QUIET) {
             chat.named.clear();
             chat.apps.clear();
+            chat.parts.clear();
             chat.messages.clear();
             chat.maybe_browsers.clear();
         }
@@ -405,6 +477,11 @@ fn begin_at(thread_id: &str, origin: Origin, text: &str, now: Instant) {
                 chat.apps.push(a);
             }
         }
+        for p in named_parts(text) {
+            if !chat.parts.contains(&p) {
+                chat.parts.push(p);
+            }
+        }
     }
 }
 
@@ -423,6 +500,20 @@ pub fn forget(thread_id: &str) {
 /// after Hope restarts, a chat must name the account again.
 pub fn may_read(thread_id: &str, source: Source) -> Result<(), String> {
     decide(thread_id, source.label(), |t| t.named.contains(&source))
+}
+
+/// `may_read` for one of an account's tools, by the name agents call: To Do's and OneNote's open on
+/// their own names too, and on Windows on the words for Apple's twins ([`Part`]).
+pub fn may_read_tool(thread_id: &str, source: Source, tool: &str) -> Result<(), String> {
+    may_read_tool_on(std::env::consts::OS, thread_id, source, tool)
+}
+
+fn may_read_tool_on(system: &str, thread_id: &str, source: Source, tool: &str) -> Result<(), String> {
+    let Some(part) = Part::of_tool(tool).filter(|_| source == Source::Microsoft) else {
+        return may_read(thread_id, source);
+    };
+    let twin = part.stands_in_for(system);
+    decide(thread_id, part.label(), |t| t.named.contains(&source) || t.parts.contains(&part) || twin.is_some_and(|a| t.apps.contains(&a)))
 }
 
 /// What a schedule's own text may open: the user's choice (2026-12-01), so a "morning agenda" they
@@ -809,6 +900,103 @@ mod tests {
         begin("t-ms-again", Origin::User, "check my Microsoft 365");
         assert!(may_read("t-ms-again", Source::Microsoft).is_ok());
         for t in ["t-ms", "t-ms-sched", "t-ms-bot", "t-ms-again"] {
+            forget(t);
+        }
+    }
+
+    #[test]
+    fn names_to_do_and_onenote_in_the_users_words() {
+        let parts = |t: &str| named_parts(t);
+        for said in [
+            "add milk to my To Do",
+            "what's on my to do list?",
+            "what's left in To Do?",
+            "Open To Do and read me today's",
+            "put it in Microsoft To Do",
+            "check my microsoft to-do",
+            "show my MS todo lists",
+            "what are my Microsoft tasks?",
+            "माइक्रोसॉफ्ट टू डू में क्या है",
+        ] {
+            assert_eq!(parts(said), vec![Part::ToDo], "{said}");
+        }
+        for said in ["find the recipe in OneNote", "check my onenote", "what's in my one note?", "save it to Microsoft One Note", "look in One Note", "my Microsoft notes", "वननोट में ढूंढो"] {
+            assert_eq!(parts(said), vec![Part::OneNote], "{said}");
+        }
+        assert_eq!(parts("copy my To Do list into OneNote"), vec![Part::ToDo, Part::OneNote]);
+        // Everyday words name neither.
+        for said in [
+            "what do I have to do today?",
+            "I came in to do the dishes",
+            "are you open to do this now?",
+            "build me a todo app",
+            "fix the bug in my to do app",
+            "things to do in Goa",
+            "What To Do In Goa",
+            "add a note",
+            "put it all in one note",
+            "take one note of this",
+            "check my notes",
+            "check my reminders",
+            "how do I use Microsoft Word?",
+        ] {
+            assert!(parts(said).is_empty(), "{said}");
+        }
+        // Neither opens the rest of Microsoft 365.
+        assert!(named("check my To Do and OneNote").is_empty());
+    }
+
+    #[test]
+    fn naming_to_do_opens_to_do_alone_and_naming_microsoft_365_opens_both() {
+        const MAIL: &str = "outlook_search_mail";
+        let may = |chat: &str, tool: &str| may_read_tool_on("macos", chat, Source::Microsoft, tool);
+        begin("t-part", Origin::User, "hi");
+        let e = may("t-part", "todo_tasks").unwrap_err();
+        assert!(e.contains("hasn't asked for their Microsoft To Do in this conversation") && e.contains("\"check my Microsoft To Do\""), "{e}");
+        assert!(may("t-part", "onenote_search").unwrap_err().contains("\"check my OneNote\""));
+        // The refusal's own example opens it, and nothing else.
+        begin("t-part", Origin::User, "check my Microsoft To Do");
+        assert!(may("t-part", "todo_tasks").is_ok() && may("t-part", "todo_add_task").is_ok());
+        assert!(may("t-part", "onenote_search").is_err() && may("t-part", MAIL).is_err() && may("t-part", "onedrive_search").is_err());
+        begin("t-part", Origin::User, "check my OneNote");
+        assert!(may("t-part", "onenote_read").is_ok() && may("t-part", MAIL).is_err());
+        // The whole account named: everything in it, as before.
+        begin("t-part-all", Origin::User, "check my Microsoft 365");
+        for tool in ["todo_tasks", "onenote_search", MAIL, "onedrive_search"] {
+            assert!(may("t-part-all", tool).is_ok(), "{tool}");
+        }
+        // Never a schedule's or another bot's words.
+        begin("t-part-sched", Origin::Schedule, "read my OneNote every morning");
+        assert!(may("t-part-sched", "onenote_search").unwrap_err().contains("schedule"));
+        begin("t-part-bot", Origin::Bot, "check my Microsoft To Do");
+        assert!(may("t-part-bot", "todo_tasks").unwrap_err().contains("Another bot"));
+        // Another account's tools go by the account.
+        assert!(may_read_tool_on("windows", "t-part-all", Source::Slack, "slack_search_public").is_err());
+        for t in ["t-part", "t-part-all", "t-part-sched", "t-part-bot"] {
+            forget(t);
+        }
+    }
+
+    #[test]
+    fn on_windows_my_reminders_and_my_notes_reach_to_do_and_onenote_and_nothing_else() {
+        begin("t-win-rem", Origin::User, "what's on my reminders?");
+        begin("t-win-todo", Origin::User, "add milk to my to-do list");
+        begin("t-win-notes", Origin::User, "check my notes for the wifi password");
+        begin("t-win-none", Origin::User, "add a note about the release notes");
+        begin("t-win-sched", Origin::Schedule, "what's on my reminders?");
+        let may = |system: &str, chat: &str, tool: &str| may_read_tool_on(system, chat, Source::Microsoft, tool).is_ok();
+        for chat in ["t-win-rem", "t-win-todo"] {
+            assert!(may("windows", chat, "todo_tasks") && may("windows", chat, "todo_add_task"), "{chat}");
+            assert!(!may("windows", chat, "onenote_search") && !may("windows", chat, "outlook_search_mail"), "{chat}");
+            // Elsewhere they name Apple's app, or nothing.
+            assert!(!may("macos", chat, "todo_tasks") && !may("linux", chat, "todo_tasks"), "{chat}");
+        }
+        assert!(may("windows", "t-win-notes", "onenote_search") && may("windows", "t-win-notes", "onenote_add_page"));
+        assert!(!may("windows", "t-win-notes", "todo_tasks") && !may("windows", "t-win-notes", "outlook_search_mail") && !may("windows", "t-win-notes", "onedrive_search"));
+        assert!(!may("macos", "t-win-notes", "onenote_search"));
+        assert!(!may("windows", "t-win-none", "onenote_search"), "everyday words");
+        assert!(!may("windows", "t-win-sched", "todo_tasks"), "a schedule reads no account");
+        for t in ["t-win-rem", "t-win-todo", "t-win-notes", "t-win-none", "t-win-sched"] {
             forget(t);
         }
     }

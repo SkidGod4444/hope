@@ -1,5 +1,5 @@
-//! Microsoft 365 through Microsoft Graph: the user's Outlook mail and calendar, and OneDrive (read
-//! only). Hope's own tools, not Microsoft's MCP servers (vendor.rs says why). The rules are the
+//! Microsoft 365 through Microsoft Graph: the user's Outlook mail and calendar, OneDrive (read
+//! only), and To Do and OneNote (microsoft/todo.rs, microsoft/onenote.rs: read, and add). Hope's own tools, not Microsoft's MCP servers (vendor.rs says why). The rules are the
 //! other accounts' (mod.rs): a read only when the user named the account in this chat; a draft or an
 //! event only after its card, which shows it whole; what comes back is fenced as data.
 //!
@@ -13,8 +13,12 @@
 use chrono::{DateTime, Duration, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use serde_json::{json, Value};
 
+mod html;
+mod onenote;
+mod todo;
+
 use super::{http, remote::Fail};
-use crate::policy::Action;
+use crate::policy::{Action, Taint};
 
 /// Hope's tools, by Hope's own short name (the "vendor" name in mod.rs's `Tool`).
 pub const SEARCH_MAIL: &str = "search_mail";
@@ -26,23 +30,53 @@ pub const ADD_EVENT: &str = "add_event";
 pub const CHANGE_EVENT: &str = "change_event";
 pub const FILES: &str = "onedrive_search";
 pub const READ_FILE: &str = "onedrive_read";
+pub const TASKS: &str = "todo_tasks";
+pub const ADD_TASK: &str = "todo_add_task";
+pub const PAGES: &str = "onenote_search";
+pub const READ_PAGE: &str = "onenote_read";
+pub const ADD_PAGE: &str = "onenote_add_page";
 
 /// The ones that change something (each after its card).
 #[cfg(test)]
-pub const WRITES: [&str; 4] = [DRAFT, CHANGE_DRAFT, ADD_EVENT, CHANGE_EVENT];
+pub const WRITES: [&str; 6] = [DRAFT, CHANGE_DRAFT, ADD_EVENT, CHANGE_EVENT, ADD_TASK, ADD_PAGE];
 
-/// The permission a change uses: mail or calendar. None for a read.
+/// The permission a change uses: mail, calendar, To Do or OneNote. None for a read.
 pub fn action_of(op: &str) -> Option<Action> {
     match op {
         DRAFT | CHANGE_DRAFT => Some(Action::OutlookMailWrite),
         ADD_EVENT | CHANGE_EVENT => Some(Action::OutlookCalendarWrite),
+        ADD_TASK => Some(Action::TodoWrite),
+        ADD_PAGE => Some(Action::OnenoteWrite),
+        _ => None,
+    }
+}
+
+/// What reading with one of the tools brings into a chat: words other people may have written. None
+/// for a change, which reads nothing back.
+pub fn taint_of(op: &str) -> Option<Taint> {
+    match op {
+        SEARCH_MAIL | READ_MAIL => Some(Taint::Email),
+        EVENTS => Some(Taint::Event),
+        FILES | READ_FILE | PAGES | READ_PAGE => Some(Taint::Document),
+        TASKS => Some(Taint::Task),
+        _ => None,
+    }
+}
+
+/// What the user must have allowed at Microsoft for one of the tools. Only To Do's and OneNote's are
+/// looked at: every account Hope ever connected was asked for the rest.
+pub fn scope_of(op: &str) -> Option<&'static str> {
+    match op {
+        TASKS | ADD_TASK => Some("Tasks.ReadWrite"),
+        PAGES | READ_PAGE => Some("Notes.Read"),
+        ADD_PAGE => Some("Notes.Create"),
         _ => None,
     }
 }
 
 /// The name agents call for one of the tools.
 pub fn exposed(op: &str) -> String {
-    if op.starts_with("onedrive_") { op.to_string() } else { format!("outlook_{op}") }
+    if ["onedrive_", "todo_", "onenote_"].iter().any(|p| op.starts_with(p)) { op.to_string() } else { format!("outlook_{op}") }
 }
 
 /// Most messages, events or files one answer lists.
@@ -57,7 +91,7 @@ const MAX_DAYS: i64 = 62;
 /// Every tool: (Hope's short name, description, input schema).
 pub fn tools() -> Vec<(&'static str, String, Value)> {
     let times = "Times are the user's local time, YYYY-MM-DDTHH:MM, like the computer's clock.";
-    vec![
+    let mut all = vec![
         (
             SEARCH_MAIL,
             "Searches the user's Outlook mail (Microsoft 365: Outlook.com, Hotmail or a work or school account), newest first: each message's date, sender, subject, a short preview and its id. With no query, the newest in the folder.".into(),
@@ -142,7 +176,11 @@ pub fn tools() -> Vec<(&'static str, String, Value)> {
             "Reads one OneDrive item (its id from onedrive_search): a folder's list of files; a text file's text (plain text, Markdown, CSV, JSON, HTML and the like, up to 2 MB); an Excel workbook's sheets, on a work or school OneDrive only (Microsoft doesn't open workbooks on a personal one). Not yet the text inside Word, PowerPoint or PDF files: it says so, with the file's name and link. Read only: Hope never changes OneDrive.".into(),
             json!({ "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }),
         ),
-    ]
+        todo::tasks_tool(),
+        todo::add_tool(),
+    ];
+    all.extend(onenote::tools());
+    all
 }
 
 // ---------- Graph ----------
@@ -169,7 +207,9 @@ impl Graph<'_> {
         let a = a.map_err(|e| Fail::Other(http::redact(&e, &[self.token])))?;
         match a.status {
             200..=299 => Ok(if a.body.trim().is_empty() { json!({}) } else { a.json() }),
-            401 => Err(Fail::Unauthorized),
+            // OneNote lacking its own permission: signing in anew as before wouldn't add it, and Outlook
+            // still works.
+            401 => Err(onenote::said(&code_of(&a.json())).map(|w| Fail::Other(w.into())).unwrap_or(Fail::Unauthorized)),
             s => Err(Fail::Other(said(s, &a.json()))),
         }
     }
@@ -183,6 +223,20 @@ impl Graph<'_> {
         self.answer(http::get(&format!("{}{path}", self.base), &h, 8 << 20))
     }
 
+    /// A page's HTML (OneNote's), whole.
+    fn get_html(&self, path: &str) -> Result<String, Fail> {
+        let a = http::get(&format!("{}{path}", self.base), &[("authorization", &self.auth()), ("accept", "text/html")], 8 << 20);
+        match a {
+            Ok(a) if (200..300).contains(&a.status) => Ok(a.body),
+            a => self.answer(a).map(|_| String::new()),
+        }
+    }
+
+    fn post_html(&self, path: &str, page: &str) -> Result<Value, Fail> {
+        let auth = self.auth();
+        self.answer(http::post_html(&format!("{}{path}", self.base), page, &[("authorization", &auth), ("accept", "application/json")], 1 << 20, 30))
+    }
+
     fn post(&self, path: &str, body: &Value) -> Result<Value, Fail> {
         let auth = self.auth();
         self.answer(http::post_json(&format!("{}{path}", self.base), body, &[("authorization", &auth), ("accept", "application/json")], 1 << 20, 30))
@@ -194,9 +248,16 @@ impl Graph<'_> {
     }
 }
 
+fn code_of(v: &Value) -> String {
+    v.pointer("/error/code").and_then(Value::as_str).unwrap_or("").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '.').take(60).collect()
+}
+
 /// What Graph's refusal says, in words (its code only: a message could carry anything).
 fn said(status: u16, v: &Value) -> String {
-    let code: String = v.pointer("/error/code").and_then(Value::as_str).unwrap_or("").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '.').take(60).collect();
+    let code = code_of(v);
+    if let Some(words) = onenote::said(&code) {
+        return words.into();
+    }
     let code = if code.is_empty() { String::new() } else { format!(", {code}") };
     match status {
         403 => format!("Microsoft refused (403{code}): this account doesn't let Hope do that. A work or school account's admin may have to allow Hope first."),
@@ -335,6 +396,9 @@ pub fn read(g: &Graph, op: &str, args: &Value) -> Result<String, Fail> {
         EVENTS => events(g, args),
         FILES => files(g, args),
         READ_FILE => read_file(g, args),
+        TASKS => todo::tasks(g, args),
+        PAGES => onenote::pages(g, args),
+        READ_PAGE => onenote::read_page(g, args),
         _ => Err(Fail::Other(format!("no such read ({op})"))),
     }
 }
@@ -655,6 +719,9 @@ fn workbook(g: &Graph, id: &str, about: &str, link: &str) -> Result<String, Stri
 /// or event) and what's sent once the user allows it.
 pub struct Plan {
     pub action: Action,
+    /// Set when other people see it at once (a list or notebook they share): it counts down first,
+    /// with these words. Everything else here stays the user's own and can be undone.
+    pub last: Option<&'static str>,
     pub target: String,
     pub detail: String,
     method: Method,
@@ -666,6 +733,8 @@ pub struct Plan {
 enum Method {
     Post,
     Patch,
+    /// A OneNote page: `body` is its HTML, sent as it is.
+    Page,
 }
 
 /// Checks a change and works out its card. Looks things up first where the card needs them (a
@@ -678,6 +747,8 @@ pub fn plan(g: &Graph, op: &str, args: &Value, me: Option<&str>) -> Result<Plan,
         CHANGE_DRAFT => plan_change_draft(g, args),
         ADD_EVENT => plan_event(args),
         CHANGE_EVENT => plan_change_event(g, args),
+        ADD_TASK => todo::plan_add(g, args),
+        ADD_PAGE => onenote::plan_add(g, args),
         _ => Err(Fail::Other(format!("no such change ({op})"))),
     }
 }
@@ -687,6 +758,7 @@ pub fn perform(g: &Graph, p: &Plan) -> Result<String, Fail> {
     let v = match p.method {
         Method::Post => g.post(&p.path, &p.body)?,
         Method::Patch => g.patch(&p.path, &p.body)?,
+        Method::Page => g.post_html(&p.path, p.body.as_str().unwrap_or(""))?,
     };
     // A draft must still be a draft: Hope never sends.
     if v.get("isDraft") == Some(&json!(false)) {
@@ -711,6 +783,15 @@ fn text_arg(args: &Value, k: &str, what: &str) -> Result<Option<String>, Fail> {
 
 fn line_arg(args: &Value, k: &str, what: &str, max: usize) -> Result<Option<String>, Fail> {
     Ok(text_arg(args, k, what)?.map(|t| one_line(&t, max)))
+}
+
+/// A title or a name for To Do or OneNote, on one line: refused when it's longer, not cut.
+fn line(args: &Value, k: &str, what: &str, max: usize) -> Result<String, Fail> {
+    let v = s(args, k).trim();
+    if v.chars().count() > max || v.chars().any(|c| c.is_control()) {
+        return Err(Fail::Other(format!("Give the {what} on one line (at most {max} characters).")));
+    }
+    Ok(v.to_string())
 }
 
 /// Email addresses an agent gave: plain addresses, at most 50 in all.
@@ -765,6 +846,7 @@ fn plan_draft(args: &Value) -> Result<Plan, Fail> {
     card.push(body.clone());
     Ok(Plan {
         action: Action::OutlookMailWrite,
+        last: None,
         target: "Outlook: save a draft (not sent)".into(),
         detail: card.join("\n").trim_end().to_string(),
         method: Method::Post,
@@ -814,6 +896,7 @@ fn plan_reply(g: &Graph, args: &Value, me: Option<&str>) -> Result<Plan, Fail> {
     card.push(body.clone());
     Ok(Plan {
         action: Action::OutlookMailWrite,
+        last: None,
         target: "Outlook: save a reply as a draft (not sent; Outlook adds the message below)".into(),
         detail: card.join("\n").trim_end().to_string(),
         method: Method::Post,
@@ -867,6 +950,7 @@ fn plan_change_draft(g: &Graph, args: &Value) -> Result<Plan, Fail> {
     }
     Ok(Plan {
         action: Action::OutlookMailWrite,
+        last: None,
         target: "Outlook: change a draft (it stays a draft, not sent)".into(),
         detail: card.join("\n").trim_end().to_string(),
         method: Method::Patch,
@@ -922,6 +1006,7 @@ fn plan_event(args: &Value) -> Result<Plan, Fail> {
     }
     Ok(Plan {
         action: Action::OutlookCalendarWrite,
+        last: None,
         target: "Outlook calendar: new event (nobody invited)".into(),
         detail: card.join("\n"),
         method: Method::Post,
@@ -1005,6 +1090,7 @@ fn plan_change_event(g: &Graph, args: &Value) -> Result<Plan, Fail> {
     }
     Ok(Plan {
         action: Action::OutlookCalendarWrite,
+        last: None,
         target: "Outlook calendar: change an event (nobody is invited to it)".into(),
         detail: card.join("\n"),
         method: Method::Patch,

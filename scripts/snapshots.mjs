@@ -213,7 +213,7 @@ const SHOTS = [
 const problems = [];
 // The New bot editor's chips, a Mac's page (the Mac's own apps: reading in the first group, changes
 // with the accounts); Windows' has the browser's tab and flows, other systems' neither.
-const BOT_PILLS = { darwin: "23,11", win32: "17,7", linux: "15,7" };
+const BOT_PILLS = { darwin: "23,13", win32: "17,9", linux: "15,9" };
 const MAC_ONLY = ["notes-read", "notes-write", "mail-read", "mail-draft", "messages-read", "apple-calendar-read", "apple-calendar-write", "reminders-read", "reminders-write", "shortcuts-read", "shortcuts-run", "browser-read", "password-fill"];
 // The core's default for a new bot, as the page sees it: a Mac drawing another system's page has a
 // core that offers the Mac's apps, which that page doesn't show.
@@ -464,7 +464,7 @@ for (const theme of ["light", "dark"])
       try {
         res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
       } catch {}
-      const accounts = ["slack-write", "gmail-write", "notion-write", "calendar-write", "x-post", "outlook-mail-write", "outlook-calendar-write"];
+      const accounts = ["slack-write", "gmail-write", "notion-write", "calendar-write", "x-post", "outlook-mail-write", "outlook-calendar-write", "todo-write", "onenote-write"];
       const good =
         name === "bots-new"
           ? res?.groups?.join() === "On this computer,Changes in your accounts (sending, posting, editing)" &&

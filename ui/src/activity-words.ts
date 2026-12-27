@@ -19,6 +19,8 @@ const WHAT: Record<string, string> = {
   "x-post": "Post on X",
   "outlook-mail-write": "Outlook mail",
   "outlook-calendar-write": "Outlook calendar",
+  "todo-write": "To Do task",
+  "onenote-write": "OneNote page",
   "notes-read": "Read notes",
   "notes-write": "New note",
   "mail-read": "Read Mail",
