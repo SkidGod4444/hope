@@ -151,13 +151,19 @@ mod win {
         unsafe extern "system" {
             fn AssocQueryStringW(flags: u32, what: i32, assoc: *const u16, extra: *const u16, out: *mut u16, len: *mut u32) -> i32;
         }
+        // A Store app is known by its name only; a program put in the registry by hand may have only
+        // its command. (IGNORE_UNKNOWN: not what Windows runs for links nothing opens.)
         const IS_PROTOCOL: u32 = 0x1000;
+        const IGNORE_UNKNOWN: u32 = 0x400;
+        const COMMAND: i32 = 1;
         const FRIENDLY_APP_NAME: i32 = 4;
         let scheme: Vec<u16> = scheme.encode_utf16().chain([0]).collect();
-        let (mut name, mut len) = ([0u16; 512], 512u32);
-        // SAFETY: both strings end in a zero, and `len` is what `name` holds.
-        let said = unsafe { AssocQueryStringW(IS_PROTOCOL, FRIENDLY_APP_NAME, scheme.as_ptr(), std::ptr::null(), name.as_mut_ptr(), &mut len) };
-        said == 0 && name[0] != 0
+        [(IS_PROTOCOL, FRIENDLY_APP_NAME), (IGNORE_UNKNOWN, COMMAND)].into_iter().any(|(flags, what)| {
+            let (mut said, mut len) = ([0u16; 2048], 2048u32);
+            // SAFETY: the scheme ends in a zero, and `len` is what `said` holds.
+            let r = unsafe { AssocQueryStringW(flags, what, scheme.as_ptr(), std::ptr::null(), said.as_mut_ptr(), &mut len) };
+            r == 0 && said[0] != 0
+        })
     }
 
     fn start(mut c: Command) -> Result<(), String> {
