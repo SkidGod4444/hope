@@ -212,8 +212,8 @@ const SHOTS = [
 ];
 const problems = [];
 // The New bot editor's chips, a Mac's page (the Mac's own apps: reading in the first group, changes
-// with the accounts); other systems' pages have 15 and 7.
-const BOT_PILLS_MAC = "23,11";
+// with the accounts); other systems' pages have 15 and 9.
+const BOT_PILLS_MAC = "23,13";
 const MAC_ONLY = ["notes-read", "notes-write", "mail-read", "mail-draft", "messages-read", "apple-calendar-read", "apple-calendar-write", "reminders-read", "reminders-write", "shortcuts-read", "shortcuts-run", "browser-read", "password-fill"];
 // The core's default for a new bot, as the page sees it: a Mac drawing another system's page has a
 // core that offers the Mac's apps, which that page doesn't show.
@@ -464,11 +464,11 @@ for (const theme of ["light", "dark"])
       try {
         res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
       } catch {}
-      const accounts = ["slack-write", "gmail-write", "notion-write", "calendar-write", "x-post", "outlook-mail-write", "outlook-calendar-write"];
+      const accounts = ["slack-write", "gmail-write", "notion-write", "calendar-write", "x-post", "outlook-mail-write", "outlook-calendar-write", "todo-write", "onenote-write"];
       const good =
         name === "bots-new"
           ? res?.groups?.join() === "On this computer,Changes in your accounts (sending, posting, editing)" &&
-            res.pills?.join() === (res.platform === "darwin" ? BOT_PILLS_MAC : "15,7") &&
+            res.pills?.join() === (res.platform === "darwin" ? BOT_PILLS_MAC : "15,9") &&
             res.on?.[0]?.length === botCore(res).length &&
             res.on?.[1]?.length === 0 &&
             !res.coreDefault.some((k) => accounts.includes(k)) &&

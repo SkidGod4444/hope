@@ -105,6 +105,8 @@ export const MAY_ACCOUNTS: [string, string][] = [
   ["x-post", "Post on X"],
   ["outlook-mail-write", "Outlook mail"],
   ["outlook-calendar-write", "Outlook calendar"],
+  ["todo-write", "To Do"],
+  ["onenote-write", "OneNote"],
   ...(MAC
     ? ([
         ["notes-write", "Create notes"],
