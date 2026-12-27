@@ -172,17 +172,19 @@ pub fn reads_downloaded(cmd: &str, cwd: &Path) -> bool {
 
 /// Whether `cmd` names Hope's own folder, today's or one from before the rename, by its path.
 fn names_hope_folder(cmd: &str, data_dir: &Path) -> bool {
-    let lower = cmd.to_lowercase();
+    // Its folders by name too, the ones from before the rename (Dunebot) included.
+    let own = [
+        "hope.db", "dunebot.db", "application support/hope", "application support/dunebot", ".local/share/hope", ".local/share/dunebot", ".config/hope", ".config/dunebot",
+        "appdata/roaming/hope", "appdata/roaming/dunebot",
+    ];
     if cfg!(windows) {
-        let flat = |s: &str| s.to_lowercase().replace('/', "\\").replace("\\\\", "\\").replace(['"', '\''], "");
+        let flat = |s: &str| s.to_lowercase().replace('\\', "/").replace("//", "/").replace(['"', '\''], "");
         let line = flat(&cmd::filled_in(cmd, |k| std::env::var(k).ok()));
-        let data = flat(&crate::tools::shell::plain(data_dir).display().to_string());
-        return line.contains(&data) || ["hope.db", "dunebot.db", r"appdata\roaming\hope", r"appdata\roaming\dunebot"].iter().any(|o| line.contains(o));
+        return line.contains(&flat(&crate::tools::shell::plain(data_dir).display().to_string())) || own.iter().any(|o| line.contains(o));
     }
+    let lower = cmd.to_lowercase();
     let data = std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
     let named = [data_dir, data.as_path()].iter().any(|d| lower.contains(&d.display().to_string().to_lowercase()));
-    // Its folders by name too, the ones from before the rename (Dunebot) included.
-    let own = ["hope.db", "dunebot.db", "application support/hope", "application support/dunebot", ".local/share/hope", ".local/share/dunebot", ".config/hope", ".config/dunebot"];
     named || own.iter().any(|o| lower.contains(o))
 }
 

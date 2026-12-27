@@ -813,7 +813,7 @@ async fn run_command(app: &App, thread: &Thread, args: &Value) -> Result<String,
         return shell::open(&what).await;
     }
     #[cfg(windows)]
-    let mut cmd = shell::command_line(command);
+    let mut cmd = shell::command_line(command, clean_env);
     #[cfg(not(windows))]
     let mut cmd = {
         let mut c = Command::new("/bin/sh");
@@ -844,13 +844,8 @@ async fn run_command(app: &App, thread: &Thread, args: &Value) -> Result<String,
         }
     }
     #[cfg(windows)]
-    {
-        if clean_env {
-            shell::clean_env(&mut cmd);
-        }
-        if nothing_risky {
-            shell::own_programs_first(&mut cmd);
-        }
+    if nothing_risky {
+        shell::own_programs_first(&mut cmd);
     }
     if app.cancelled.lock().unwrap_or_else(|e| e.into_inner()).contains(&thread.id) {
         return Err("The user stopped this command.".into());

@@ -82,17 +82,24 @@ mod win {
         PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join("System32")
     }
 
-    /// `command` for cmd, exactly as typed: /s takes off the outer pair of quotes and nothing else, /d
-    /// runs nothing first (AutoRun), and the hidden console reads and writes UTF-8, so names in any
-    /// language come through.
-    pub fn command_line(command: &str) -> Command {
+    /// `command` for cmd, exactly as typed: /s takes off the outer pair of quotes and nothing else, and
+    /// /d runs nothing first (AutoRun). Names in any language come through only when the hidden console
+    /// is on UTF-8 before that cmd starts (it looks once), so another one sets it and starts it. That one
+    /// gets the line in a variable it fills in after it has read its own (/v, `!…!`), so nothing in the
+    /// line means anything to it. Called last: the environment is the command's.
+    pub fn command_line(command: &str, clean: bool) -> Command {
         let sys = system32();
-        let mut c = Command::new(sys.join("cmd.exe"));
-        c.raw_arg(format!("/d /s /c \">nul {} 65001 & {command}\"", sys.join("chcp.com").display()));
+        let cmd = sys.join("cmd.exe");
+        let mut c = Command::new(&cmd);
+        if clean {
+            clean_env(&mut c);
+        }
+        c.env("HOPE_RUN", format!("\"{command}\""));
+        c.raw_arg(format!("/v:on /d /s /c \">nul {} 65001 & {} /d /s /c !HOPE_RUN!\"", sys.join("chcp.com").display(), cmd.display()));
         c
     }
 
-    pub fn clean_env(c: &mut Command) {
+    fn clean_env(c: &mut Command) {
         c.env_clear();
         for k in KEPT {
             if let Some(v) = std::env::var_os(k) {
