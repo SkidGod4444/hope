@@ -139,8 +139,9 @@ pub fn write_action(source: Source, tool: &str) -> Action {
 }
 
 /// What a change with one of an account's tools (by the vendor's name) does: Microsoft 365's own
-/// tools only save drafts and events with nobody invited (microsoft.rs), which can be undone; every
-/// other account's change reaches other people or can't be taken back, so it counts down.
+/// tools only save drafts, events with nobody invited, tasks and pages (microsoft.rs), which can be
+/// undone (where others share the list or notebook, its plan says so and it counts down); every other
+/// account's change reaches other people or can't be taken back, so it counts down.
 pub fn change_kind(source: Source, tool: &str) -> crate::policy::Kind {
     use crate::policy::Kind;
     let t = tool.to_lowercase();
@@ -402,7 +403,7 @@ mod tests {
         }
         // Outlook's mail and calendar each have their own.
         assert_ne!(write_action(Source::Microsoft, "draft"), write_action(Source::Microsoft, "add_event"));
-        assert_eq!(seen.len(), Source::ALL.len() + 1);
+        assert_eq!(seen.len(), Source::ALL.len() + 2);
     }
 
     #[test]

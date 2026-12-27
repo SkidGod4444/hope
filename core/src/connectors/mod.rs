@@ -845,7 +845,8 @@ async fn microsoft_call(app: &App, thread: &Thread, tool: &Tool, args: &Value) -
     let me = meta(app, s).and_then(|m| m.account);
     let (a, b, o) = (args.clone(), base.clone(), op.clone());
     let plan = Arc::new(with_token(app, s, move |t| microsoft::plan(&microsoft::Graph { base: &b, token: t, allow_http: allow }, &o, &a, me.as_deref())).await?);
-    app.gate(&thread.id, plan.action, &plan.target, &plan.detail).await?;
+    let kind = plan.last.map(crate::policy::Kind::last).unwrap_or(vendor::change_kind(s, &tool.vendor));
+    app.gate_kind(&thread.id, plan.action, &plan.target, &plan.detail, kind).await?;
     let p = plan.clone();
     let done = with_token(app, s, move |t| microsoft::perform(&microsoft::Graph { base: &base, token: t, allow_http: allow }, &p)).await?;
     Ok(fence(label, &done))

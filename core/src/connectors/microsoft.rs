@@ -30,16 +30,18 @@ pub const CHANGE_EVENT: &str = "change_event";
 pub const FILES: &str = "onedrive_search";
 pub const READ_FILE: &str = "onedrive_read";
 pub const TASKS: &str = "todo_tasks";
+pub const ADD_TASK: &str = "todo_add_task";
 
 /// The ones that change something (each after its card).
 #[cfg(test)]
-pub const WRITES: [&str; 4] = [DRAFT, CHANGE_DRAFT, ADD_EVENT, CHANGE_EVENT];
+pub const WRITES: [&str; 5] = [DRAFT, CHANGE_DRAFT, ADD_EVENT, CHANGE_EVENT, ADD_TASK];
 
-/// The permission a change uses: mail or calendar. None for a read.
+/// The permission a change uses: mail, calendar, To Do or OneNote. None for a read.
 pub fn action_of(op: &str) -> Option<Action> {
     match op {
         DRAFT | CHANGE_DRAFT => Some(Action::OutlookMailWrite),
         ADD_EVENT | CHANGE_EVENT => Some(Action::OutlookCalendarWrite),
+        ADD_TASK => Some(Action::TodoWrite),
         _ => None,
     }
 }
@@ -165,6 +167,7 @@ pub fn tools() -> Vec<(&'static str, String, Value)> {
             json!({ "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }),
         ),
         todo::tasks_tool(),
+        todo::add_tool(),
     ]
 }
 
@@ -679,6 +682,9 @@ fn workbook(g: &Graph, id: &str, about: &str, link: &str) -> Result<String, Stri
 /// or event) and what's sent once the user allows it.
 pub struct Plan {
     pub action: Action,
+    /// Set when other people see it at once (a list or notebook they share): it counts down first,
+    /// with these words. Everything else here stays the user's own and can be undone.
+    pub last: Option<&'static str>,
     pub target: String,
     pub detail: String,
     method: Method,
@@ -702,6 +708,7 @@ pub fn plan(g: &Graph, op: &str, args: &Value, me: Option<&str>) -> Result<Plan,
         CHANGE_DRAFT => plan_change_draft(g, args),
         ADD_EVENT => plan_event(args),
         CHANGE_EVENT => plan_change_event(g, args),
+        ADD_TASK => todo::plan_add(g, args),
         _ => Err(Fail::Other(format!("no such change ({op})"))),
     }
 }
@@ -789,6 +796,7 @@ fn plan_draft(args: &Value) -> Result<Plan, Fail> {
     card.push(body.clone());
     Ok(Plan {
         action: Action::OutlookMailWrite,
+        last: None,
         target: "Outlook: save a draft (not sent)".into(),
         detail: card.join("\n").trim_end().to_string(),
         method: Method::Post,
@@ -838,6 +846,7 @@ fn plan_reply(g: &Graph, args: &Value, me: Option<&str>) -> Result<Plan, Fail> {
     card.push(body.clone());
     Ok(Plan {
         action: Action::OutlookMailWrite,
+        last: None,
         target: "Outlook: save a reply as a draft (not sent; Outlook adds the message below)".into(),
         detail: card.join("\n").trim_end().to_string(),
         method: Method::Post,
@@ -891,6 +900,7 @@ fn plan_change_draft(g: &Graph, args: &Value) -> Result<Plan, Fail> {
     }
     Ok(Plan {
         action: Action::OutlookMailWrite,
+        last: None,
         target: "Outlook: change a draft (it stays a draft, not sent)".into(),
         detail: card.join("\n").trim_end().to_string(),
         method: Method::Patch,
@@ -946,6 +956,7 @@ fn plan_event(args: &Value) -> Result<Plan, Fail> {
     }
     Ok(Plan {
         action: Action::OutlookCalendarWrite,
+        last: None,
         target: "Outlook calendar: new event (nobody invited)".into(),
         detail: card.join("\n"),
         method: Method::Post,
@@ -1029,6 +1040,7 @@ fn plan_change_event(g: &Graph, args: &Value) -> Result<Plan, Fail> {
     }
     Ok(Plan {
         action: Action::OutlookCalendarWrite,
+        last: None,
         target: "Outlook calendar: change an event (nobody is invited to it)".into(),
         detail: card.join("\n"),
         method: Method::Patch,

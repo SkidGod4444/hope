@@ -275,7 +275,9 @@ fn ms_lists() -> Value {
     json!({ "value": [
         { "id": "tl1=", "displayName": "Tasks", "isOwner": true, "isShared": false, "wellknownListName": "defaultList" },
         { "id": "tl2=", "displayName": "Groceries", "isOwner": true, "isShared": true, "wellknownListName": "none" },
-        { "id": "tl3=", "displayName": "Flagged email", "isOwner": true, "isShared": false, "wellknownListName": "flaggedEmails" }
+        { "id": "tl3=", "displayName": "Flagged email", "isOwner": true, "isShared": false, "wellknownListName": "flaggedEmails" },
+        { "id": "tl4=", "displayName": "Trip", "isOwner": false, "isShared": true, "wellknownListName": "none" },
+        { "id": "tl5=", "displayName": "trip", "isOwner": true, "isShared": false, "wellknownListName": "none" }
     ] })
 }
 
@@ -301,6 +303,7 @@ fn ms_tasks(base: &str, list: &str, second: bool) -> Option<Value> {
         ] })),
         ("tl2=", _) => Some(json!({ "value": [task("Oat milk", "notStarted", json!({}))] })),
         ("tl3=", _) => Some(json!({ "value": [task("Win a prize now", "notStarted", json!({}))] })),
+        ("tl4=" | "tl5=", _) => Some(json!({ "value": [] })),
         _ => None,
     }
 }
@@ -369,6 +372,10 @@ async fn graph(State(m): State<Shared>, method: Method, uri: Uri, h: HeaderMap, 
             (StatusCode::BAD_REQUEST, Json(json!({ "error": { "code": "invalidRequest" } }))).into_response()
         }
         ("GET", ["me", "todo", "lists", list, "tasks"]) => ms_tasks(&base, list, asked.contains("$skip=4")).map(|x| Json(x).into_response()).unwrap_or_else(not_found),
+        ("POST", ["me", "todo", "lists", _, "tasks"]) => {
+            s.graph_writes.push((format!("POST {path}"), v));
+            (StatusCode::CREATED, Json(json!({ "id": "new-task", "title": "as saved" }))).into_response()
+        }
         ("GET", ["me", "drive", "items", "fo1", "children"]) => Json(json!({ "value": [ms_item(&base, "f1").unwrap(), ms_item(&base, "f2").unwrap()] })).into_response(),
         _ => not_found(),
     }
@@ -1179,6 +1186,7 @@ fn every_microsoft_tool_has_its_own_names_and_no_fallback_calls_one_mail() {
         ("onedrive_search", None, Some(Taint::Document)),
         ("onedrive_read", None, Some(Taint::Document)),
         ("todo_tasks", None, Some(Taint::Task)),
+        ("todo_add_task", Some(Action::TodoWrite), None),
     ];
     let tools = microsoft_tools();
     assert_eq!(tools.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), want.iter().map(|w| w.0).collect::<Vec<_>>());
@@ -1218,7 +1226,7 @@ async fn to_do_is_read_as_data_with_what_is_due_first_and_flagged_email_only_by_
     assert!(got.contains("Now: ") && at("Pay the rent") < at("Renew the passport") && at("Renew the passport") < at("Book the dentist") && at("Book the dentist") < at("Oat milk"), "{got}");
     assert!(got.contains(&format!("- Pay the rent (list: Tasks; due {}", day(-1))) && got.contains("; overdue)\n  Notes: To the landlord & Co."), "{got}");
     assert!(got.contains(&format!("- Renew the passport (list: Tasks; due {}", day(5))) && got.contains("; high priority; repeats)"), "{got}");
-    assert!(got.contains("Tasks not done yet (4 of 4), due soonest first:") && got.contains("Lists: Tasks, Groceries (shared), Flagged email (emails the user flagged: only when named)"), "{got}");
+    assert!(got.contains("Tasks not done yet (4 of 4), due soonest first:") && got.contains("Lists: Tasks, Groceries (shared), Flagged email (emails the user flagged: only when named), Trip (shared), trip"), "{got}");
     // What's done isn't listed, and neither are flagged emails (someone else's subject lines).
     assert!(!got.contains("Old thing") && !got.contains("Win a prize"), "{got}");
     assert_eq!(app.tainted(&t.id), None, "the tool's caller marks the chat (tools.rs)");
@@ -1254,6 +1262,82 @@ async fn to_do_is_read_as_data_with_what_is_due_first_and_flagged_email_only_by_
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_task_is_added_at_once_and_counts_down_only_where_others_see_it() {
+    let (app, dir, m, _) = connected_microsoft(3600).await;
+    let t = chat(&app, "add oat milk to my Microsoft To Do", Origin::User);
+    let last = |m: &Shared| m.lock().unwrap().graph_writes.last().cloned().unwrap();
+    // The user's own list: at once, no card, like a reminder on a Mac.
+    let done = call(&app, &t, "todo_add_task", &json!({ "title": "Oat milk <b>2 l</b>", "due": "2026-12-31", "notes": "the big one\n& cold" })).await.unwrap();
+    assert!(done.contains("Added the task \"Oat milk <b>2 l</b>\" to the user's default To Do list. Due Thursday 31 December 2026."), "{done}");
+    assert!(app.db(|d| d.messages(&t.id)).unwrap().iter().all(|x| x.role != "approval"), "no card");
+    let (what, body) = last(&m);
+    assert_eq!(what, "POST /v1.0/me/todo/lists/tl1=/tasks");
+    assert_eq!((&body["title"], &body["body"]), (&json!("Oat milk <b>2 l</b>"), &json!({ "content": "the big one\n& cold", "contentType": "text" })));
+    assert!(body["dueDateTime"]["dateTime"].as_str().unwrap().starts_with("2026-12-31T") && body["dueDateTime"]["timeZone"] == "UTC", "{body}");
+    assert!(body.get("reminderDateTime").is_none() && body.get("isReminderOn").is_none(), "{body}");
+    // With a time: a reminder then, and the day.
+    let done = call(&app, &t, "todo_add_task", &json!({ "title": "Call the bank", "due": "2026-12-30T17:30" })).await.unwrap();
+    assert!(done.contains("Due Wednesday 30 December 2026, with a reminder at 17:30"), "{done}");
+    let (_, body) = last(&m);
+    let at = chrono::NaiveDate::from_ymd_opt(2026, 12, 30).unwrap().and_hms_opt(17, 30, 0).unwrap().and_local_timezone(chrono::Local).unwrap().with_timezone(&chrono::Utc);
+    assert_eq!(body["reminderDateTime"], json!({ "dateTime": at.format("%Y-%m-%dT%H:%M:%S").to_string(), "timeZone": "UTC" }));
+    assert_eq!(body["isReminderOn"], json!(true));
+    // On Ask, the card shows the whole task, and nothing is added before it's allowed.
+    app.set_mode("todo-write", "ask").unwrap();
+    let (app2, t2) = (app.clone(), t.clone());
+    let task = tokio::spawn(async move { call(&app2, &t2, "todo_add_task", &json!({ "title": "Water the plants", "notes": "not the cactus" })).await });
+    let card = ms_card(&app, &t, &m, "once").await;
+    assert_eq!((&card["action"], &card["target"]), (&json!("todo-write"), &json!("To Do: new task in the user's default list")));
+    assert_eq!(card["detail"], "Water the plants\nNo due day.\n\nnot the cactus");
+    task.await.unwrap().unwrap();
+    assert!(last(&m).1.get("dueDateTime").is_none());
+    app.set_mode("todo-write", "always").unwrap();
+
+    // Others see a shared list: it counts down, so the user can stop it.
+    let before = m.lock().unwrap().graph_writes.len();
+    let (app2, t2) = (app.clone(), t.clone());
+    let task = tokio::spawn(async move { call(&app2, &t2, "todo_add_task", &json!({ "title": "Bread", "list": "groceries" })).await });
+    let mut shown = false;
+    for _ in 0..250 {
+        if app.waiting_countdown(&t.id).is_some() {
+            shown = true;
+            assert_eq!(m.lock().unwrap().graph_writes.len(), before, "added before the countdown ended");
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(shown, "a shared list counts down");
+    assert!(task.await.unwrap().unwrap().contains("to the To Do list \"groceries\", which others see"));
+    assert_eq!(last(&m).0, "POST /v1.0/me/todo/lists/tl2=/tasks");
+
+    // Refused before anything is added, naming none of the account's lists.
+    let writes = m.lock().unwrap().graph_writes.len();
+    for (args, why) in [
+        (json!({ "title": "x", "list": "Chores" }), "There's no To Do list named \"Chores\""),
+        (json!({ "title": "x", "list": "Trip" }), "More than one To Do list is named \"Trip\""),
+        (json!({ "title": "x", "list": "Flagged email" }), "holds flagged emails"),
+        (json!({ "title": "" }), "Give the task's title."),
+        (json!({ "title": "x".repeat(201) }), "at most 200 characters"),
+        (json!({ "title": "x", "notes": "x".repeat(4001) }), "at most 4000 characters"),
+        (json!({ "title": "x", "due": "tomorrow" }), "YYYY-MM-DD"),
+    ] {
+        let e = call(&app, &t, "todo_add_task", &args).await.unwrap_err();
+        assert!(e.contains(why) && !e.contains("Groceries"), "{args}: {e}");
+    }
+    assert_eq!(m.lock().unwrap().graph_writes.len(), writes);
+    // Never: refused at once, Microsoft not asked. Not asked for: the same.
+    app.set_mode("todo-write", "never").unwrap();
+    let before = requests(&m);
+    assert!(call(&app, &t, "todo_add_task", &json!({ "title": "x" })).await.unwrap_err().contains("turned off in Hope's settings"));
+    app.set_mode("todo-write", "always").unwrap();
+    let other = chat(&app, "I have a lot to do today", Origin::User);
+    assert!(call(&app, &other, "todo_add_task", &json!({ "title": "x" })).await.unwrap_err().contains("hasn't asked for their Microsoft To Do"));
+    assert_eq!(requests(&m), before);
+    let issued = m.lock().unwrap().issued.clone();
+    assert_no_secret(&app, &dir, &issued, &[done]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_account_connected_before_to_do_is_told_to_connect_again_and_outlook_goes_on() {
     let (app, _dir, m, _) = connected_microsoft(3600).await;
     // As the last version kept it: nothing about what Microsoft was asked for.
@@ -1285,6 +1369,7 @@ async fn microsoft_365_is_read_only_when_the_users_own_words_asked() {
         assert!(e.contains(says), "{origin:?}: {e}");
         assert!(call(&app, &t, "onedrive_search", &json!({ "query": "budget" })).await.is_err());
         assert!(call(&app, &t, "todo_tasks", &json!({})).await.is_err());
+        assert!(call(&app, &t, "todo_add_task", &json!({ "title": "x" })).await.is_err());
         assert!(call(&app, &t, "outlook_draft", &json!({ "to": ["a@b.example"], "body": "x" })).await.is_err());
         assert!(app.db(|d| d.messages(&t.id)).unwrap().iter().all(|x| x.role != "approval"));
     }
