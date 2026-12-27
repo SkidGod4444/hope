@@ -1,0 +1,20 @@
+# Temporary, for this branch only: how Windows really behaves (removed before this is ready).
+name: windows-live
+on:
+  push:
+    branches: [windows-same]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [keys, cmd, handlers, tabs]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Look
+        shell: powershell
+        run: ./scripts/tmp/probe.ps1 -Part ${{ matrix.part }}
