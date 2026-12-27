@@ -29,6 +29,11 @@ ok(item({ topUp: "card_failed" }, "status").label === "Card declined: credits pa
 
 ok(item({}, "ask").sublabel === "Tap ⌥⌘ to ask, hold to talk", `ask: the keys in its sublabel (${item({}, "ask").sublabel})`);
 ok(item({ plan: "own_agent" }, "ask").sublabel === "Tap ⌥⌘ to ask", `ask: Hope Basic has no voice, so no talking (${item({ plan: "own_agent" }, "ask").sublabel})`);
+// Windows has no second line in a menu: the keys are in the item's own words.
+const win = { mac: false, keys: "Ctrl+Win" };
+ok(item(win, "ask").label === "Ask Hope (tap Ctrl+Win, hold to talk)", `Windows: the keys are in the words (${item(win, "ask").label})`);
+ok(item({ ...win, plan: "own_agent" }, "ask").label === "Ask Hope (tap Ctrl+Win)", "Windows, Hope Basic: no talking");
+ok(item({ mac: false, keys: "" }, "ask").label === "Ask Hope", "no keys to hold: just Ask Hope");
 ok(!item({}, "approvals") && !item({}, "stop"), "idle: no approvals or stop line");
 ok(item({ need: 2 }, "approvals")?.label === "2 awaiting approval", "approvals line when some wait");
 ok(item({ busy: 1 }, "stop")?.label === "Stop agent" && item({ busy: 3 }, "stop")?.label === "Stop all 3 agents", "stop line while working");

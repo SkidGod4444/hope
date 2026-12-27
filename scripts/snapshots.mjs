@@ -713,7 +713,7 @@ for (const theme of ["light", "dark"])
         want(ten.strokes && fs.readFileSync(path.join(root, "assets", "icon", "hope.svg"), "utf8").includes(`d="${ten.strokes}"`), "the logo isn't the icon's H");
         want(!ten.spelled, "the name is spelled out beside or instead of the logo");
         want(ten.mainSaid === 1 && one.words.match(/main/gi)?.length === 1, "the main agent says Main twice");
-        want(ten.mainKeys === mac, "the main agent's keys are a Mac's only");
+        want(ten.mainKeys === ({ darwin: "⌥⌘", win32: "Ctrl+Win" }[tag] ?? ""), `the main agent's keys on its card (${ten.mainKeys || "none"})`);
         const { search, ...cards } = ten.lefts; // on a Mac the search has the logo before it
         want(new Set(Object.values(mac ? cards : ten.lefts)).size === 1 && ten.rights.main === ten.rights.card && ten.rights.search - ten.scrollBar === ten.rights.card, "the edges don't line up");
         want(!mac || (search >= ten.logo?.right + 8 && search <= ten.logo?.right + 12), "the search isn't right after the logo");

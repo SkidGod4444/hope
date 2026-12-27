@@ -1,7 +1,8 @@
 import { cardChatFor } from "./composer";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Maximize2, Mic, RotateCcw, Square } from "lucide-react";
-import { call, errorText, get, keysLabel, noVoicePlan, openMain, openThread, pickMainEngine, sendFromBar, set, startFresh, toast as showToast, useStore } from "./store";
+import { keysLabel } from "./keys";
+import { call, errorText, get, noVoicePlan, openMain, openThread, pickMainEngine, sendFromBar, set, startFresh, toast as showToast, useStore } from "./store";
 import { Mascot, Typing } from "./parts";
 import { botLook, useBots } from "./bots";
 import { afterTurn, cardDone, hold, READ_WAIT_MS, readWaitOver, type Held, type Step } from "./held";
@@ -218,7 +219,7 @@ export function Bar() {
     input.current?.focus();
   }
 
-  // Hold-to-talk button (every system; on macOS holding ⌥⌘ does the same). From the keyboard,
+  // Hold-to-talk button (every system; holding the keys, ⌥⌘ or Ctrl+Win, does the same). From the keyboard,
   // holding Space or Enter on it does the same as holding it down.
   async function talkStart(e: React.PointerEvent) {
     e.preventDefault();
@@ -257,7 +258,7 @@ export function Bar() {
     ? "release to send · esc cancel"
     : noVoice
       ? "↩ send"
-      : mac
+      : keys
         ? `↩ send · hold ${keys} to talk`
         : "↩ send · hold the mic button to talk";
 

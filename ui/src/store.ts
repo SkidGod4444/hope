@@ -384,17 +384,6 @@ export async function bootCaption() {
   set({ ready: true, threads, modes: settings.modes, prefs: settings.prefs, view: "chat", activeId: null });
 }
 
-/** The keys that tap (open the bar) and hold (talk) on macOS: pref `keys.chord` (⌥⌘ by default). */
-export const KEYS = [
-  ["opt-cmd", "⌥⌘"],
-  ["ctrl-opt", "⌃⌥"],
-  ["ctrl-cmd", "⌃⌘"],
-  ["right-cmd", "Right ⌘"],
-] as const;
-export function keysLabel(prefs: Record<string, string | null>) {
-  return (KEYS.find(([k]) => k === prefs["keys.chord"]) ?? KEYS[0])[1];
-}
-
 /** A bar chat with no question or answer for this long is left; the next question starts a new one. */
 /** What the bar asks goes to the main agent, whatever the bar last showed (another agent's card);
  * its conversation goes on until "Start fresh". */

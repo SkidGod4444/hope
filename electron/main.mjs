@@ -37,6 +37,7 @@ import { browserProgram, isBrowser } from "./browsers.mjs";
 import { forWindows, watchCore } from "./core-process.mjs";
 import { answersNow, asksFor, needsSetup as needsSetupFor } from "./setup-needed.mjs";
 import { afterAccountChange, gateSignedIn, launchGate } from "./sign-in-gate.mjs";
+import { keysLabel as talkKeysLabel } from "./talk-keys.mjs";
 import { trayItems } from "./tray-menu.mjs";
 import { glassLook, lookMessage, overlayLook } from "./glass-look.mjs";
 import { checkApiAgent, startApiAgent, stopAllApiAgents, stopApiAgent } from "./api-agent.mjs";
@@ -497,8 +498,8 @@ function startCore() {
   }
   const env = { ...process.env };
   delete env.HOPE_SARVAM_ENV; // a developer's one-time import (below); agents inherit the core's env
-  // The core watches the keys: on macOS the ⌥⌘ chord (tap opens the bar, hold talks) and Right ⌥ for
-  // dictation; on Windows and Linux (X11) Right Ctrl for dictation, or Ctrl twice on any keyboard
+  // The core watches the keys: ⌥⌘ on macOS and Ctrl+Win on Windows (tap opens the bar, hold talks);
+  // Right ⌥ for dictation on macOS; on Windows and Linux (X11) Right Ctrl for it, or Ctrl twice on any keyboard
   // (pref dictation.key; core/src/dictation.rs).
   if (!snapshot && !selfcheck) env.HOPE_CHORD = "1";
   // The test engine (no AI) isn't offered in the app people use (HOPE_TEST_ENGINE=1 brings it back, for checks).
@@ -926,16 +927,8 @@ const BAR_PLACES = [
   ["pointer", "Next to the pointer"],
 ];
 const barPlace = () => (BAR_PLACES.some(([k]) => k === prefs["bar.place"]) ? prefs["bar.place"] : "bottom");
-// The keys that tap (open the bar) and hold (talk) on macOS; the core watches them (core/src/keys.rs).
-// Other apps may claim ⌥⌘ too (HeyClicky, Grok Bot), so it's a choice.
-const KEYS = [
-  ["opt-cmd", "⌥⌘"],
-  ["ctrl-opt", "⌃⌥"],
-  ["ctrl-cmd", "⌃⌘"],
-  ["right-cmd", "Right ⌘"],
-];
-const keysName = () => (KEYS.some(([k]) => k === prefs["keys.chord"]) ? prefs["keys.chord"] : "opt-cmd");
-const keysLabel = () => KEYS.find(([k]) => k === keysName())[1];
+// The keys that tap (open the bar) and hold (talk); the core watches them (core/src/keys.rs).
+const keysLabel = () => talkKeysLabel(pagePlatform, prefs);
 // Hope's colours, in every window: dark unless you pick Light or Match the system (pref
 // `look.theme`; set in Settings › Look or the menu bar's Theme). The pages follow the system's
 // light/dark, which Electron takes from `themeSource`; the glass tint and Windows/Linux title bars
@@ -2740,7 +2733,7 @@ ipcMain.handle("setup:finish", async (e, done) => {
 // ---------- menu bar / tray ----------
 let tray = null;
 let hotkey = null;
-let chord = false; // macOS ⌥⌘ chord heard by the core
+let chord = false; // the keys to tap and hold (⌥⌘; Ctrl+Win on Windows) are watched by the core
 let prefs = {};
 const busy = new Set();
 const waiting = new Map();
@@ -2772,7 +2765,7 @@ function refreshTray() {
   };
   const items = trayItems({
     mac: isMac,
-    keys: isMac && chord ? keysLabel() : "",
+    keys: chord ? keysLabel() : "",
     plan: hopeAccount ? (trayAccount?.selected ?? null) : undefined,
     topUp: trayAccount?.topUp,
     need,
@@ -2904,7 +2897,7 @@ function onCoreEvent(m) {
       return;
     case "chord.ready":
       chord = !!m.available;
-      log(`chord ${chord ? `listening (tap ${m.keys ?? "⌥⌘"} opens, hold talks)` : "unavailable"}`);
+      log(`chord ${chord ? `listening (tap ${m.keys} opens, hold talks)` : "unavailable"}`);
       break;
     case "chord.keys": // picked in Settings
       if (prefs["keys.chord"] !== m.name) {
@@ -2975,7 +2968,8 @@ function onCoreEvent(m) {
   refreshTray();
 }
 
-// Windows/Linux only; macOS uses the ⌥⌘ chord (no key combo that other apps already use).
+// Windows and Linux: a shortcut that opens the bar, beside Windows' Ctrl+Win (and all there is on
+// Linux). macOS has the ⌥⌘ chord alone (no key combo that other apps already use).
 function registerHotkey() {
   if (isMac) return;
   // GNOME on Wayland takes apps' keys and never sends them: its own shortcuts stand in (gnome-keys.mjs).
@@ -3385,7 +3379,7 @@ app.whenReady().then(async () => {
   // macOS: the microphone made ready, not started (no mic light, nothing heard): its first open
   // after launch took ~2 s, longer than a short hold. Only once it's allowed: never a system box.
   if (isMac && !micBlocked()) call("voice.warm").catch(() => {});
-  log(`menu bar ready; ${isMac ? `chord ${keysLabel()}` : `hotkey ${hotkey ?? "none (taken, or blocked by the desktop)"}`}${process.platform === "linux" ? `; ${gnome ? `Wayland on GNOME (keys: GNOME's own shortcuts, ${gnome.status().added ? "added" : "not added yet"})` : wayland ? "Wayland (keys via the desktop's shortcut portal)" : "X11"}` : ""}`);
+  log(`menu bar ready; ${keysLabel() ? `chord ${keysLabel()}` : ""}${isMac ? "" : `${keysLabel() ? ", " : ""}hotkey ${hotkey ?? "none (taken, or blocked by the desktop)"}`}${process.platform === "linux" ? `; ${gnome ? `Wayland on GNOME (keys: GNOME's own shortcuts, ${gnome.status().added ? "added" : "not added yet"})` : wayland ? "Wayland (keys via the desktop's shortcut portal)" : "X11"}` : ""}`);
   createBar();
   refreshTray();
   sarvamImport();
@@ -3406,7 +3400,7 @@ app.whenReady().then(async () => {
     () =>
       notify(
         "Hope is in the menu bar",
-        isMac ? (chord ? `Tap ${keysLabel()} to ask.${trayAccount?.selected === "own_agent" ? "" : ` Hold ${keysLabel()} to talk.`}` : "Click its icon to ask.") : hotkey ? `Press ${hotkey} to ask.` : "Click its icon to ask.",
+        chord ? `Tap ${keysLabel()} to ask.${trayAccount?.selected === "own_agent" ? "" : ` Hold ${keysLabel()} to talk.`}` : hotkey ? `Press ${hotkey} to ask.` : "Click its icon to ask.",
         () => showBar({ focus: true }),
       ),
     1500,

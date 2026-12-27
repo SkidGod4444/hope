@@ -1,4 +1,5 @@
-//! The chord on macOS (⌥⌘ unless Settings picks other keys): tap it to open the bar, hold it to talk.
+//! The chord on macOS (⌥⌘ unless Settings picks other keys) and Windows (Ctrl+Win): tap it to open
+//! the bar, hold it to talk.
 //!
 //! It polls the modifier state and "time since the last key/mouse press" instead of watching
 //! keystrokes, so it needs no Input Monitoring permission and never sees what you type.
@@ -32,26 +33,51 @@ pub struct Chord {
     pub forbid: u64,
 }
 
-/// The choices (Settings › Keys, the tray): pref value, label, keys.
-pub const CHORDS: [(&str, &str, Chord); 4] = [
-    ("opt-cmd", "⌥⌘", Chord { mods: OPT | CMD, need: 0, forbid: 0 }),
-    ("ctrl-opt", "⌃⌥", Chord { mods: CTRL | OPT, need: 0, forbid: 0 }),
-    ("ctrl-cmd", "⌃⌘", Chord { mods: CTRL | CMD, need: 0, forbid: 0 }),
+/// One choice: pref value, label, keys.
+pub type Choice = (&'static str, &'static str, Chord);
+
+const fn only(mods: u64) -> Chord {
+    Chord { mods, need: 0, forbid: 0 }
+}
+
+/// The choices (Settings › Keys, the tray), the first one unless the user picks another.
+#[cfg_attr(windows, allow(dead_code))]
+const MAC_CHORDS: [Choice; 4] = [
+    ("opt-cmd", "⌥⌘", only(OPT | CMD)),
+    ("ctrl-opt", "⌃⌥", only(CTRL | OPT)),
+    ("ctrl-cmd", "⌃⌘", only(CTRL | CMD)),
     ("right-cmd", "Right ⌘", Chord { mods: CMD, need: RIGHT_CMD, forbid: LEFT_CMD }),
 ];
+/// Windows' own. With Ctrl, Alt or Shift, the Windows key doesn't open Start, whichever goes up first
+/// (measured on Windows Server 2025, 2026-12-28). No Ctrl+Alt: that's AltGr, held to type @ or €.
+#[cfg_attr(not(windows), allow(dead_code))]
+const WIN_CHORDS: [Choice; 3] = [
+    ("ctrl-cmd", "Ctrl+Win", only(CTRL | CMD)),
+    ("opt-cmd", "Alt+Win", only(OPT | CMD)),
+    ("shift-cmd", "Shift+Win", only(SHIFT | CMD)),
+];
+#[cfg(not(windows))]
+pub const CHORDS: &[Choice] = &MAC_CHORDS;
+#[cfg(windows)]
+pub const CHORDS: &[Choice] = &WIN_CHORDS;
 #[cfg(test)]
 const CHORD: u64 = OPT | CMD;
 
 static CHOSEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Picks the keys by pref value ("opt-cmd" …); unknown or empty means ⌥⌘. Returns the label.
+/// Which of `list` a pref value names; unknown or empty means the first.
+fn picked(list: &[Choice], name: Option<&str>) -> usize {
+    list.iter().position(|(n, _, _)| Some(*n) == name).unwrap_or(0)
+}
+
+/// Picks the keys by pref value ("opt-cmd" …). Returns the label.
 pub fn choose(name: Option<&str>) -> &'static str {
-    let i = CHORDS.iter().position(|(n, _, _)| Some(*n) == name).unwrap_or(0);
+    let i = picked(CHORDS, name);
     CHOSEN.store(i, std::sync::atomic::Ordering::SeqCst);
     CHORDS[i].1
 }
 
-pub fn chosen() -> (&'static str, &'static str, Chord) {
+pub fn chosen() -> Choice {
     CHORDS[CHOSEN.load(std::sync::atomic::Ordering::SeqCst).min(CHORDS.len() - 1)]
 }
 
@@ -498,10 +524,17 @@ pub(crate) mod mac {
     }
 }
 
-/// Starts the poller (macOS only). `on_fire` and `on_esc` (a press of Esc while it's looked for) run
-/// on the poller thread.
-#[cfg(target_os = "macos")]
+/// Starts the poller (macOS, Windows). `on_fire` and `on_esc` (a press of Esc while it's looked for)
+/// run on the poller thread. Windows keeps keys pressed in a program running as administrator from
+/// ordinary ones, so neither is expected to be seen while one is in front (not tried; Stop works).
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn watch(on_fire: impl Fn(Fire) + Send + 'static, on_esc: impl Fn() + Send + 'static) -> bool {
+    #[cfg(target_os = "macos")]
+    let (esc_down, mut sample) = (mac::esc_down, mac::sample);
+    #[cfg(target_os = "windows")]
+    let mut polls = Polls::default();
+    #[cfg(target_os = "windows")]
+    let (esc_down, mut sample) = (win::esc_down, move |now| polls.sample(now, win::held()));
     std::thread::Builder::new()
         .name("hope-chord".into())
         .spawn(move || {
@@ -513,55 +546,32 @@ pub fn watch(on_fire: impl Fn(Fire) + Send + 'static, on_esc: impl Fn() + Send +
                 // Esc, only while there's something to stop. Asked even while Hope types, so a key
                 // it holds down then is never taken for a new press after.
                 let watched = esc_watched();
-                let esc = watched && mac::esc_down();
+                let esc = watched && esc_down();
                 if esc_pressed(watched, input_busy(), esc_was, esc) {
                     on_esc();
                 }
                 esc_was = esc;
+                // Quick while a modifier is down, relaxed otherwise.
+                // (And while Esc is looked for: a quick tap of a key is down for some 50 ms.)
+                let quick = std::time::Duration::from_millis(12);
+                let relaxed = if watched { quick } else { std::time::Duration::from_millis(30) };
                 // While Hope types, nothing new starts: whatever is held is part of its keys, so it
                 // waits for all of it to go. A hold to talk that was already going runs its course
                 // (its end or cancel still fires).
                 if input_busy() && !matches!(state, State::Down { holding: true, .. }) {
                     state = State::Spoiled;
-                    std::thread::sleep(std::time::Duration::from_millis(30));
+                    std::thread::sleep(relaxed);
                     continue;
                 }
-                let (next, fire) = step(state, mac::sample(now), chosen().2);
+                let (next, fire) = step(state, sample(now), chosen().2);
                 state = next;
                 if let Some(f) = fire {
                     on_fire(f);
                 }
-                // Quick while a modifier is down, relaxed otherwise.
-                // (And while Esc is looked for: a quick tap of a key is down for some 50 ms.)
-                let ms = if matches!(state, State::Idle { .. }) && !watched { 30 } else { 12 };
-                std::thread::sleep(std::time::Duration::from_millis(ms));
+                std::thread::sleep(if matches!(state, State::Idle { .. }) { relaxed } else { quick });
             }
         })
         .is_ok()
-}
-
-/// Windows: Esc only. The chord there is a shortcut the app registers (electron/main.mjs), so this
-/// says the chord isn't heard. Windows keeps keys pressed in a program running as administrator from
-/// ordinary ones, so Esc isn't expected to be seen while one is in front (not tried; Stop works).
-#[cfg(target_os = "windows")]
-pub fn watch(_on_fire: impl Fn(Fire) + Send + 'static, on_esc: impl Fn() + Send + 'static) -> bool {
-    let spawned = std::thread::Builder::new().name("hope-esc".into()).spawn(move || {
-        let mut esc_was = false;
-        loop {
-            let watched = esc_watched();
-            let esc = watched && win::esc_down();
-            if esc_pressed(watched, input_busy(), esc_was, esc) {
-                on_esc();
-            }
-            esc_was = esc;
-            // As on macOS: quick while it's looked for (a tap of a key is down for some 50 ms).
-            std::thread::sleep(std::time::Duration::from_millis(if watched { 12 } else { 30 }));
-        }
-    });
-    if let Err(e) = spawned {
-        eprintln!("esc: not looked at ({e})");
-    }
-    false
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -578,7 +588,7 @@ mod tests {
         let mut state = State::default();
         let mut out = vec![];
         for &(now, flags, since_key, since_mouse) in samples {
-            let (next, fire) = step(state, Sample { now, flags, since_key, since_mouse }, CHORDS[0].2);
+            let (next, fire) = step(state, Sample { now, flags, since_key, since_mouse }, MAC_CHORDS[0].2);
             state = next;
             out.extend(fire);
         }
@@ -681,7 +691,7 @@ mod tests {
 
     #[test]
     fn other_chords() {
-        let ctrl_opt = CHORDS[1].2;
+        let ctrl_opt = MAC_CHORDS[1].2;
         assert_eq!(run_with(ctrl_opt, &[(0, 0), (20, CTRL | OPT), (100, 0)]), vec![Fire::Tap]);
         assert_eq!(run_with(ctrl_opt, &[(0, 0), (20, CTRL | OPT), (400, CTRL | OPT), (900, 0)]), vec![Fire::HoldStart, Fire::HoldEnd]);
         // ⌥⌘ does nothing once ⌃⌥ is picked, and ⌃⌥⌘ is another shortcut.
@@ -691,7 +701,7 @@ mod tests {
 
     #[test]
     fn right_command_alone() {
-        let right = CHORDS[3].2;
+        let right = MAC_CHORDS[3].2;
         assert_eq!(run_with(right, &[(0, 0), (20, CMD | RIGHT_CMD), (100, 0)]), vec![Fire::Tap]);
         assert_eq!(run_with(right, &[(0, 0), (20, CMD | RIGHT_CMD), (400, CMD | RIGHT_CMD), (700, 0)]), vec![Fire::HoldStart, Fire::HoldEnd]);
         // Left ⌘ never fires; both ⌘ is something else; ⌘ without the device bits never fires.
@@ -704,10 +714,50 @@ mod tests {
 
     #[test]
     fn choosing() {
-        assert_eq!(choose(Some("ctrl-cmd")), "⌃⌘");
-        assert_eq!(chosen().0, "ctrl-cmd");
-        assert_eq!(choose(Some("nonsense")), "⌥⌘");
-        assert_eq!(choose(None), "⌥⌘");
+        let label = |list: &[Choice], name| list[picked(list, name)].1;
+        assert_eq!(label(&MAC_CHORDS, Some("ctrl-cmd")), "⌃⌘");
+        assert_eq!(label(&MAC_CHORDS, Some("nonsense")), "⌥⌘");
+        assert_eq!(label(&MAC_CHORDS, None), "⌥⌘");
+        assert_eq!(label(&WIN_CHORDS, None), "Ctrl+Win");
+        assert_eq!(label(&WIN_CHORDS, Some("opt-cmd")), "Alt+Win");
+        assert_eq!(label(&WIN_CHORDS, Some("right-cmd")), "Ctrl+Win", "a Mac's choice that isn't one here");
+        let (first, second) = (CHORDS[0], CHORDS[1]);
+        assert_eq!(choose(Some(second.0)), second.1);
+        assert_eq!(chosen().0, second.0);
+        assert_eq!(choose(None), first.1);
+    }
+
+    #[test]
+    fn every_choice_on_windows_has_the_windows_key() {
+        // Never Ctrl+Alt: on many keyboards that's AltGr, held to type @ or €.
+        assert!(WIN_CHORDS.iter().all(|(_, label, c)| c.mods & CMD != 0 && label.ends_with("+Win")), "{WIN_CHORDS:?}");
+    }
+
+    /// Runs what Windows says is held, as its poller does, and collects what fired.
+    fn run_held(polls: &[(u64, Held)]) -> Vec<Fire> {
+        let (mut p, mut state, mut out) = (Polls::default(), State::default(), vec![]);
+        for &(now, held) in polls {
+            let (next, fire) = step(state, p.sample(now, held), WIN_CHORDS[0].2);
+            state = next;
+            out.extend(fire);
+        }
+        out
+    }
+
+    #[test]
+    fn ctrl_and_the_windows_key_tap_and_talk() {
+        const NONE: Held = Held { shift: false, left_ctrl: false, right_ctrl: false, alt: false, logo: false, other_key: false, button: false };
+        let (ctrl, both) = (Held { left_ctrl: true, ..NONE }, Held { left_ctrl: true, logo: true, ..NONE });
+        assert_eq!(run_held(&[(0, NONE), (30, ctrl), (60, both), (150, both), (180, ctrl), (200, NONE)]), vec![Fire::Tap]);
+        assert_eq!(run_held(&[(0, NONE), (30, ctrl), (60, both), (400, both), (900, ctrl), (920, NONE)]), vec![Fire::HoldStart, Fire::HoldEnd]);
+        // Ctrl+Win+→ (the next desktop), quickly and after a hold began.
+        let arrow = Held { other_key: true, ..both };
+        assert!(run_held(&[(0, NONE), (30, both), (100, arrow), (120, both), (500, both), (520, NONE)]).is_empty());
+        assert_eq!(run_held(&[(0, NONE), (30, both), (400, both), (500, arrow), (520, NONE)]), vec![Fire::HoldStart, Fire::HoldCancel]);
+        // Ctrl+Win+Shift, or either key alone: nothing.
+        assert!(run_held(&[(0, NONE), (30, Held { shift: true, ..both }), (500, both), (520, NONE)]).is_empty());
+        assert!(run_held(&[(0, NONE), (30, ctrl), (900, ctrl), (920, NONE)]).is_empty());
+        assert!(run_held(&[(0, NONE), (30, Held { logo: true, ..NONE }), (900, Held { logo: true, ..NONE }), (920, NONE)]).is_empty());
     }
 
     #[test]

@@ -48,7 +48,7 @@ fn min_read_time() -> Duration {
 /// again only if it forgets one of those (electron/setup-needed.mjs).
 /// `bar.place`: where the bar opens when you ask for it ("bottom", "top", "pointer").
 /// `voice.speak`: "1" reads answers aloud (the text cloud's speaker button); unset or "0" is silent.
-/// `keys.chord`: the keys that tap/hold on macOS ("opt-cmd" ⌥⌘ by default, "ctrl-opt", "ctrl-cmd", "right-cmd").
+/// `keys.chord`: the keys that tap/hold (macOS "opt-cmd" ⌥⌘ by default, Windows "ctrl-cmd" Ctrl+Win; the choices are keys.rs CHORDS).
 /// `dictation`: "off" stops Right ⌥ held alone from typing what you say (macOS; unset is on).
 /// `look.theme`: Hope's colours: unset is dark; "light", or "system" to follow the computer.
 /// `dictation.key`: the key dictation listens for (dictation::CHOICES; unset is Right ⌥ / Right Ctrl).

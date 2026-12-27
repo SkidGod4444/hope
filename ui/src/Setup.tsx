@@ -14,7 +14,7 @@ export type SetupStatus = {
   /** The plan has voice (Hope Basic has none, and then asks for no microphone). */
   voice: boolean;
   hotkey: string | null;
-  /** The keys that tap and hold on macOS (⌥⌘ unless picked otherwise). */
+  /** The keys that tap and hold (⌥⌘ on macOS, Ctrl+Win on Windows, unless picked otherwise; "" on Linux). */
   keys?: string;
   done: boolean;
   /** Linux on Wayland: the desktop that asks ("GNOME", "KDE", "Your desktop"); its box gives the
@@ -177,7 +177,7 @@ export function Setup() {
         )}
       </div>
     );
-  const keys = st.keys ?? "⌥⌘";
+  const keys = st.keys ?? (mac ? "⌥⌘" : "");
 
   const folders = Object.entries(st.folders);
   const foldersAsked = folders.every(([, v]) => v !== "not-asked");
@@ -218,7 +218,7 @@ export function Setup() {
       <Row
         icon={<Mic size={16} />}
         title="Microphone"
-        why={!st.voice ? "Your plan has no voice, so Hope doesn't need it." : mac ? `Used only while you hold ${keys} or the mic button.` : "Used only while you hold the mic button or dictate."}
+        why={!st.voice ? "Your plan has no voice, so Hope doesn't need it." : mac ? `Used only while you hold ${keys} or the mic button.` : keys ? `Used only while you hold ${keys} or the mic button, or dictate.` : "Used only while you hold the mic button or dictate."}
         focus={step === "mic" && !micOk}
         {...(!asks.mic
           ? nothing
@@ -242,7 +242,7 @@ export function Setup() {
         <Mascot size={28} />
         <h1 className="text-[16px] font-semibold tracking-[-0.01em]">Set up Hope</h1>
         <p className="ml-auto text-[12.5px] text-muted">
-          {mac
+          {keys
             ? `${keys}: tap to ask${st.voice ? ", hold to talk" : ""}`
             : `${hotkey ? `${hotkey} to ask.` : "Open Hope again to ask."}${st.voice ? " Hold the mic button to talk." : ""}`}
         </p>
@@ -257,7 +257,7 @@ export function Setup() {
       )}
 
       {step === "mic" && !micOk && (
-        <p className="mt-2.5 rounded-lg bg-brand/12 px-3 py-1.5 text-[12.5px] font-medium text-ink">Allow the microphone below, then hold {keys} again.</p>
+        <p className="mt-2.5 rounded-lg bg-brand/12 px-3 py-1.5 text-[12.5px] font-medium text-ink">Allow the microphone below, then hold {keys || "the mic button"} again.</p>
       )}
 
       <div className="mt-3 flex flex-col divide-y divide-line rounded-xl bg-white">
