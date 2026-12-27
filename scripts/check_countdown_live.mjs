@@ -339,13 +339,14 @@ const ready = await since(0, "ready", 20_000);
 ok(!!ready, "the core is ready");
 /** An app that's hung doesn't hold a click up for long. Last: the window is no use after it. */
 async function hung(w) {
-  await addon.pointerPress(...w.at.hang.map(Math.round), false, 1);
-  await until(() => clicks(w, "hang").length, 3000);
+  await agentClicks(w, "hang");
+  await until(() => clicks(w, "hang").length, 10_000);
   await sleep(300);
   const began = Date.now();
   const said = await addon.elementAt(...w.at.send.map(Math.round), 3000);
   const took = Date.now() - began;
-  ok(clicks(w, "hang").length === 1 && took < 1500, `${w.name}, hung: the look gives up soon (${JSON.stringify(said)}, ${took} ms)`);
+  ok(clicks(w, "hang").length === 1, `${w.name}: it hangs (${clicks(w, "hang").length} click)`);
+  ok(took < 1500, `${w.name}, hung: the look gives up soon (${JSON.stringify(said)}, ${took} ms)`);
 }
 for (const [what, open, run] of [...Object.keys(BROWSERS).map((b) => [b, (retry) => browserWindow(b, retry), [names]]), ["a desktop window", desktopWindow, [names, escapes, hung]]]) {
   for (const retry of [true, false]) {
