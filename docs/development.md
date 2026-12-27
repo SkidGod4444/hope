@@ -62,7 +62,8 @@ sidebar sit on Apple's Liquid Glass (`NSGlassEffectView`), added by the
 [`electron-liquid-glass`](https://github.com/Meridius-Labs/electron-liquid-glass) package (pinned to
 1.1.1; we also pin `node-gyp-build`, which it loads but doesn't list). The glass is Apple's Control
 Center style, tinted toward the page colour; the page paints its own solid fill over it
-(`--dm-fill` in `ui/src/styles.css`), so nothing behind shows through and the glass adds its lit
+(`--dm-fill` in `ui/src/styles.css`; the chats window's sidebar and pages share one,
+`--dm-fill-pane`), so nothing behind shows through and the glass adds its lit
 edge. Older macOS gets the system blur. Fonts: Geist, Geist Mono and Geist Pixel, from the `geist`
 package. The addon in `native/` sets the glass's own corner radius in place (the package only clips
 it, which leaves the edge light on square-ish corners) and logs what macOS made of the glass, so a

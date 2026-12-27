@@ -138,7 +138,7 @@ function Sidebar() {
   );
   const logo = <Logo className="h-[19px] w-[33px] shrink-0 text-ink" />;
   return (
-    <aside className="dm-sidebar flex w-[268px] shrink-0 flex-col border-r border-line bg-side">
+    <aside className="dm-sidebar flex w-[268px] shrink-0 flex-col border-r border-line bg-white">
       {/* A Mac's window buttons have the left of this row (electron/main.mjs), so the logo starts the next. */}
       <div className="drag flex h-[52px] shrink-0 items-center pt-1 pr-2 pl-[18px]">
         {!mac && logo}
@@ -153,7 +153,7 @@ function Sidebar() {
       </div>
       <div className={`flex items-center gap-2.5 pr-2 pb-2 ${mac ? "pl-[18px]" : "pl-2"}`}>
         {mac && logo}
-        <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-xl bg-black/[.045] px-2.5 text-muted focus-within:bg-white focus-within:ring-1 focus-within:ring-line">
+        <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-xl bg-black/[.045] px-2.5 text-muted focus-within:bg-white focus-within:outline-1 focus-within:-outline-offset-1 focus-within:outline-ink/50">
           <Search size={15} />
           <input
             value={query}
@@ -226,7 +226,8 @@ function SideButton({ icon, label, note, active, onClick }: { icon: React.ReactN
 }
 
 const DOT: Partial<Record<AgentState, Dot>> = { "needs-you": "waiting", working: "busy", failed: "failed", done: "done" };
-const PICKED = "bg-white text-ink shadow-[0_1px_2px_rgba(0,0,0,.06)]";
+// What you've picked is on the sidebar's own background, so an outline marks it (the keyboard's focus ring takes its place).
+const PICKED = "bg-white text-ink not-focus-visible:outline-1 not-focus-visible:-outline-offset-1 not-focus-visible:outline-ink/50";
 const cardLook = (active: boolean) => `w-full rounded-xl p-2.5 text-left ${active ? PICKED : "bg-black/[.045] hover:bg-black/[.07]"}`;
 const open = (t: Thread) => openThread(t.id).catch((e) => toast(errorText(e)));
 type CardProps = { t: Thread; now: number; mac: boolean; active: boolean; state: AgentState };
