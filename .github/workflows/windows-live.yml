@@ -5,30 +5,65 @@ on:
     branches: [windows-same]
 permissions:
   contents: read
-concurrency:
-  group: windows-live-${{ github.sha }}
 jobs:
-  commands:
+  check:
     runs-on: windows-latest
     timeout-minutes: 30
-    env:
-      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [commands, core, tabs, keys, probe]
     steps:
       - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: core
-          shared-key: core-windows-live
+          shared-key: windows-live
+          save-if: ${{ matrix.part == 'tabs' }}
+          workspaces: |
+            core
+            native
+      - shell: bash
+        run: echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Build
+      - name: Look
+        if: matrix.part == 'probe'
+        run: |
+          python scripts/tmp/probe.py
+          exit 1
+      - run: bun install --frozen-lockfile
+      - name: Build the core
         run: cargo build --manifest-path core/Cargo.toml
       - name: Commands
-        if: always()
+        if: matrix.part == 'commands'
         shell: bash
-        run: python -I scripts/core_windows_commands_turn.py core/target/debug/hope-core.exe "$(mktemp -d)"
+        run: |
+          python -I scripts/core_windows_commands_turn.py core/target/debug/hope-core.exe "$(mktemp -d)"
+      - name: The rest, end to end
+        if: always() && matrix.part == 'commands'
+        shell: bash
+        run: |
+          r=0
+          python -I scripts/core_fill_turn.py core/target/debug/hope-core.exe "$(mktemp -d)" || r=1
+          python -I scripts/core_smoke.py core/target/debug/hope-core.exe "$(mktemp -d)" || r=1
+          exit $r
       - name: The core's own tests
-        if: always()
+        if: matrix.part == 'core'
         run: cargo test --manifest-path core/Cargo.toml
+      - name: Build the addon
+        if: matrix.part == 'tabs' || matrix.part == 'keys'
+        run: node scripts/native.mjs
+      - name: The front tab
+        if: matrix.part == 'tabs'
+        run: node scripts/check_tab_live.mjs
+      - name: Keys
+        if: matrix.part == 'keys'
+        run: node scripts/check_talk_keys_live.mjs

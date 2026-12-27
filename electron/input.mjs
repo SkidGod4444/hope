@@ -414,7 +414,24 @@ export function createInput(h) {
     return { log: "counted Safari's normal windows", note: String(n) };
   }
 
-  return { nativePoint, clickAt, scrollAt, dragFrom, typeText, pressKeys, keyCodeOf, elementOf, frontApp, safariWindows };
+  /** Windows: the browsers there are, for the core to pick one (macapps/browser.rs). The app the user came
+   * from counts as in front when Hope's bar is. */
+  async function browsersHere() {
+    const list = platform === "win32" && typeof h.webBrowsers === "function" ? await Promise.race([h.webBrowsers().catch(() => null), wait(3000).then(() => null)]) : null;
+    if (!Array.isArray(list)) throw new Error("Hope can't tell which browsers are open right now. Ask the user to paste the address.");
+    return { log: "looked at which browsers are open", note: JSON.stringify({ apps: list }) };
+  }
+
+  /** Windows: the address and title of the front tab of the browser whose program this is, never of a
+   * private window (native/src/tab.rs). Neither ever goes in the log. */
+  async function frontTab({ program }) {
+    const f = h.addon()?.frontTab;
+    const said = platform === "win32" && typeof f === "function" ? await Promise.race([f(String(program ?? ""), WAKING), wait(WAKING + 3000).then(() => "")]) : "";
+    if (!said) throw new Error("Hope can't tell whether the browser's window is private right now, so it wasn't read. Ask the user to paste the address.");
+    return { log: "looked at the browser's front tab", note: said };
+  }
+
+  return { nativePoint, clickAt, scrollAt, dragFrom, typeText, pressKeys, keyCodeOf, elementOf, frontApp, safariWindows, browsersHere, frontTab };
 }
 
 /** An app's name from its program's path: the outermost `.app` ("/System/Applications/Messages.app/…"

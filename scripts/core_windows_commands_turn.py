@@ -133,10 +133,10 @@ for name, path in [("the internet's mark on it", os.path.join(work, "page.txt"))
     if "mark" in name:
         with open(path + ":Zone.Identifier", "w") as f: f.write("[ZoneTransfer]\nZoneId=3\n")
     fresh = c.chat(work)
-    before = c.run(fresh, "del nothing.txt")[0]
     how, st, out = c.run(fresh, f'type "{path}"')
-    after = c.run(fresh, "del nothing.txt")[0]
-    check(f"a file with {name}: read at once, and the next risky step asks", (before, how, after) == ("counted down", "at once", "asked") and "hello" in out, f"{before} {how} {after} {out!r}")
+    # The reading and the risky step in the same turn (policy.rs asks_after_reading).
+    plain, after = (c.run(fresh, f"{first} ;; run del nothing.txt", "steps")[0] for first in ["run cd", f'run type "{path}"'])
+    check(f"a file with {name}: read at once, and a risky step after it asks", (how, plain, after) == ("at once", "counted down", "asked") and "hello" in out, f"{how} {plain} {after} {out!r}")
     os.remove(path)
 c.p.stdin.close(); c.p.wait(timeout=15)
 print("ALL PASS" if all(results) else f"{results.count(False)} FAILED")

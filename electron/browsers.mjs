@@ -20,6 +20,29 @@ export async function isBrowser(dir, usual) {
 /** The program a Windows command starts ('"C:\\…\\chrome.exe" --arg', or one without quotes). */
 const programIn = (command) => (/^\s*"([^"]+)"/.exec(command)?.[1] ?? /^\s*(.+?\.exe)(?:\s|$)/i.exec(command)?.[1] ?? "").toLowerCase();
 
+/** Windows' browsers, for the core to pick one to read a tab from (macapps/browser.rs `pick`): each by
+ * its program, with its name, whether it's open, in front, the user's default, and built on Chromium
+ * (known only while it's open). `listed`: Windows' list, [{name, command}]; `open`: the programs with a
+ * window, [{path, chromium}]; `front`: the program in front; `usual`: the user's default, {path, name}. */
+export function webBrowsers({ listed, open, front, usual }) {
+  const same = (a, b) => !!a && String(a).toLowerCase() === String(b ?? "").toLowerCase();
+  const all = [];
+  const add = (id, name) => {
+    if (!id || !name || all.some((b) => same(b.id, id))) return;
+    const windows = open.filter((o) => same(o?.path, id));
+    all.push({ id, name, open: windows.length > 0, chromium: windows.some((o) => o.chromium === true), front: same(front, id), default: same(usual?.path, id) });
+  };
+  for (const b of listed) add(programIn(String(b?.command ?? "")), String(b?.name ?? ""));
+  if (usual?.path) add(String(usual.path).toLowerCase(), String(usual.name || path.win32.basename(usual.path, path.win32.extname(usual.path))));
+  return all;
+}
+
+/** `webBrowsers`, from the add-on as it sees them now. `usual()`: the user's default, {path, name}. */
+export async function browsersNow(addon, usual) {
+  const read = (f) => JSON.parse(addon?.[f]?.() || "null");
+  return webBrowsers({ listed: read("browserPrograms") ?? [], open: read("openBrowsers") ?? [], front: read("frontProgram")?.path ?? "", usual: await usual().catch(() => null) });
+}
+
 /** The browser the Windows program at `file` is, by name ("Google Chrome"); "" when it isn't one.
  * `usual()`: the user's default, {path, name}. `listed()`: Windows' list, [{name, command}]
  * (the add-on's `browserPrograms`). By the program's whole path: another chrome.exe isn't Chrome. */

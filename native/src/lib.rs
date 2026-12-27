@@ -1622,6 +1622,57 @@ pub fn browser_programs() -> String {
     }
 }
 
+/// Windows: the browsers with a window open, the nearest to the front first, as JSON [{path, chromium}]
+/// (apps built on Chromium too: `browserPrograms` says which are browsers); none on other systems.
+#[napi]
+pub fn open_browsers() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        serde_json::Value::from_iter(tab::win::open().into_iter().map(|o| serde_json::json!({ "path": o.program, "chromium": o.chromium }))).to_string()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        "[]".into()
+    }
+}
+
+pub struct TabTask(String, u32);
+
+impl napi::Task for TabTask {
+    type Output = String;
+    type JsValue = String;
+
+    fn compute(&mut self) -> napi::Result<String> {
+        #[cfg(target_os = "windows")]
+        {
+            use tab::win::Said;
+            Ok(match tab::win::front(&self.0, std::time::Duration::from_millis(self.1.into())) {
+                Said::NoWindow => serde_json::json!({ "none": true }),
+                Said::Private => serde_json::json!({ "private": true }),
+                Said::Page { title, url } => serde_json::json!({ "title": title, "url": url }),
+            }
+            .to_string())
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = (&self.0, self.1);
+            Ok(String::new())
+        }
+    }
+
+    fn resolve(&mut self, _env: napi::Env, output: String) -> napi::Result<String> {
+        Ok(output)
+    }
+}
+
+/// Windows: the front tab of the browser whose program this is, as JSON: {title, url}, {private} (or
+/// it can't be told that it isn't) or {none} (no window open). `patience`: how many ms a browser that's
+/// only now naming its page may take. "" on other systems.
+#[napi]
+pub fn front_tab(program: String, patience: u32) -> napi::bindgen_prelude::AsyncTask<TabTask> {
+    napi::bindgen_prelude::AsyncTask::new(TabTask(program, patience))
+}
+
 /// How many normal (not private) Safari windows on the screen are titled exactly this; -1 when that
 /// can't be told (Safari isn't open, no Accessibility permission, another system).
 #[napi]
@@ -2248,6 +2299,7 @@ pub fn location_stop() {
 mod location_windows;
 #[cfg(target_os = "windows")]
 mod program;
+mod tab;
 #[cfg(target_os = "linux")]
 mod location_linux;
 

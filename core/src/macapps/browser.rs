@@ -1,4 +1,4 @@
-//! The front tab of the user's browser on this Mac: its address and title, never the page itself.
+//! The front tab of the user's browser: its address and title, never the page itself.
 //! Only once the user says "this page", "this tab", "this site" or names the browser in the chat
 //! (asked.rs; the user's choice, 2026-12-02).
 //!
@@ -23,6 +23,10 @@
 //! the normal windows with the front window's name (`input.do` "safari"), and the tab is asked for
 //! only when that's every window scripting has of that name: whichever of them is in front, it's normal.
 //!
+//! Windows has no scripting for this, so the app reads the browser's window as a screen reader would
+//! (native/src/tab.rs): browsers built on Chromium only, whose own window part says when it's private.
+//! Firefox's says it only in a way other apps can't rely on, so Firefox isn't read there.
+//!
 //! The address can carry a sign-in token, so it reaches only the agent: never the activity log,
 //! the core's log.
 
@@ -34,6 +38,12 @@ use super::{fenced, jxa_as, notes::one_line};
 use crate::{app::App, asked, asked::MacApp, policy::Action, store::Thread};
 
 pub const TAB: &str = "read_browser_tab";
+
+/// On Windows the app looks instead of a script.
+const BY_LOOKING: bool = cfg!(windows);
+/// What Hope can read here, and what "here" is called.
+const READS: &str = if BY_LOOKING { "browsers built on Chromium, such as Chrome and Edge" } else { "Safari and browsers built on Chromium, such as Chrome" };
+const HERE: &str = if BY_LOOKING { "on this computer" } else { "on this Mac" };
 
 const SAFARI: &str = "com.apple.Safari";
 const MAX_URL: usize = 2_000;
@@ -65,13 +75,15 @@ pub fn owns(name: &str) -> bool {
 }
 
 pub fn tools() -> Vec<Value> {
+    let which = if BY_LOOKING { "any browser built on Chromium: Edge, Chrome, Brave and newer ones" } else { "Safari, or any browser built on Chromium: Chrome, Brave, Edge and newer ones" };
+    let named = if BY_LOOKING { "(\"Chrome\", \"Edge\")" } else { "(\"Safari\", \"Edge\")" };
     vec![json!({
         "name": TAB,
-        "description": "The address and title of the front tab in the user's web browser on this Mac (Safari, or any browser built on Chromium: Chrome, Brave, Edge and newer ones), never the page's text. Only when the user asked about \"this page\", \"this tab\", \"this site\" or named the browser in this conversation; otherwise it's refused and you say how to ask. Leave `browser` out unless the user named one: it reads the browser in front, else their default browser, else the only one open; if it still can't tell, ask the user which. Never reads a private or incognito window. Never opens a browser. To know what the page says, ask the user to paste it, or fetch the address yourself if it's a public page.",
+        "description": format!("The address and title of the front tab in the user's web browser {HERE} ({which}), never the page's text. Only when the user asked about \"this page\", \"this tab\", \"this site\" or named the browser in this conversation; otherwise it's refused and you say how to ask. Leave `browser` out unless the user named one: it reads the browser in front, else their default browser, else the only one open; if it still can't tell, ask the user which. Never reads a private or incognito window. Never opens a browser. To know what the page says, ask the user to paste it, or fetch the address yourself if it's a public page."),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "browser": { "type": "string", "description": "The browser the user named, as they said it (\"Safari\", \"Edge\"), or \"default\" for their default one (optional)" }
+                "browser": { "type": "string", "description": format!("The browser the user named, as they said it {named}, or \"default\" for their default one (optional)") }
             }
         }
     })]
@@ -115,6 +127,7 @@ fn browsers(which: &Value) -> Vec<Browser> {
         }
         let kind = match id.as_str() {
             SAFARI => Kind::Safari,
+            _ if is("chromium") => Kind::Chromium,
             _ if sdef_of(s("path"), s("sdef")).is_some_and(|d| is_chromium(&d)) => Kind::Chromium,
             _ => Kind::Unreadable,
         };
@@ -133,7 +146,7 @@ fn said_as(name: &str) -> String {
 fn readable(b: &Browser) -> Result<&Browser, String> {
     if b.kind == Kind::Unreadable {
         return Err(format!(
-            "{} can't tell Hope which windows are private, so Hope doesn't read it (it reads Safari and browsers built on Chromium, such as Chrome). Ask the user to paste the address; if they meant another browser, pass browser.",
+            "{} can't tell Hope which windows are private, so Hope doesn't read it (it reads {READS}). Ask the user to paste the address; if they meant another browser, pass browser.",
             b.name
         ));
     }
@@ -150,7 +163,7 @@ fn pick<'a>(named: &str, all: &'a [Browser]) -> Result<&'a Browser, String> {
     if !named.is_empty() {
         let found = if named == "default" { default } else { all.iter().find(|b| said_as(&b.name) == named) };
         let Some(b) = found else {
-            return Err(format!("There's no browser called \"{}\" on this Mac. Leave browser out, or ask the user which they mean.", one_line(as_said, 40)));
+            return Err(format!("There's no browser called \"{}\" {HERE}. Leave browser out, or ask the user which they mean.", one_line(as_said, 40)));
         };
         if !b.open {
             return Err(format!("{} isn't open, and Hope doesn't open it. Ask the user to.", b.name));
@@ -167,7 +180,7 @@ fn pick<'a>(named: &str, all: &'a [Browser]) -> Result<&'a Browser, String> {
     }
     let open: Vec<&Browser> = all.iter().filter(|b| b.open && b.kind != Kind::Unreadable).collect();
     match open.as_slice() {
-        [] => Err("No browser Hope can read is open (Safari, or one built on Chromium such as Chrome). Ask the user to open the page there.".into()),
+        [] => Err(format!("No browser Hope can read is open ({READS}). Ask the user to open the page there.")),
         [one] => Ok(one),
         many => Err(format!(
             "{} are open and none is in front, so Hope can't tell which the user means. Ask them, then pass browser.",
@@ -182,7 +195,11 @@ fn safari_is_normal(same: u64, normal: &str) -> bool {
     same > 0 && normal.trim().parse::<u64>() == Ok(same)
 }
 
-async fn which() -> Result<Vec<Browser>, String> {
+async fn which(app: &App) -> Result<Vec<Browser>, String> {
+    if BY_LOOKING {
+        let said = app.input(json!({ "kind": "browsers" }), 6).await?;
+        return Ok(browsers(&serde_json::from_str(&said).unwrap_or(Value::Null)));
+    }
     Ok(browsers(&jxa_as("your browser", SCRIPT, &json!({ "op": "browser-which" })).await?))
 }
 
@@ -195,7 +212,7 @@ async fn tab(app: &App, thread: &Thread, args: &Value) -> Result<String, String>
         // this Mac that Hope can read. Other apps open web addresses too, a terminal for one: "in
         // Terminal" is no word about the page open in Chrome. (Listing them asks no browser anything.)
         let said = asked::maybe_browsers(&thread.id);
-        let list = if said.is_empty() { vec![] } else { which().await.unwrap_or_default() };
+        let list = if said.is_empty() { vec![] } else { which(app).await.unwrap_or_default() };
         if !list.iter().any(|b| b.kind != Kind::Unreadable && said_as(&b.name).split(' ').next().is_some_and(|w| said.iter().any(|s| s == w))) {
             app.ledger(&thread.id, Action::BrowserRead, target, "blocked (not asked)", &why);
             return Err(why);
@@ -205,10 +222,14 @@ async fn tab(app: &App, thread: &Thread, args: &Value) -> Result<String, String>
     app.gate(&thread.id, Action::BrowserRead, target, "its address and title").await?;
     let all = match all {
         Some(list) => list,
-        None => which().await?,
+        None => which(app).await?,
     };
     let b = pick(named, &all)?;
     let name = b.name.as_str();
+    if BY_LOOKING {
+        let said = app.input(json!({ "kind": "tab", "program": b.id }), 12).await?;
+        return page_said(name, &serde_json::from_str(&said).unwrap_or(Value::Null));
+    }
     let none = |v: &Value| v.get("none").and_then(Value::as_bool) == Some(true);
     let mut ask = json!({ "op": "browser-page", "id": b.id, "kind": if b.kind == Kind::Safari { "safari" } else { "chromium" } });
     if b.kind == Kind::Safari {
@@ -232,10 +253,29 @@ async fn tab(app: &App, thread: &Thread, args: &Value) -> Result<String, String>
     if b.kind == Kind::Chromium && got.get("mode").and_then(Value::as_str) != Some("normal") {
         return Err(format!("The front {name} window is private (incognito or a guest's), or doesn't say: Hope never reads those."));
     }
+    Ok(answer(name, &got))
+}
+
+/// What the app saw of a browser's front tab on Windows. Only a title and an address together are a
+/// page: anything else is a window that's private, or may be.
+fn page_said(name: &str, got: &Value) -> Result<String, String> {
+    if got.get("none").and_then(Value::as_bool) == Some(true) {
+        return Err(format!("{name} has no window open on the screen."));
+    }
+    let said = |k: &str| got.get(k).and_then(Value::as_str);
+    if got.get("private").is_some() || said("url").is_none_or(str::is_empty) || said("title").is_none() {
+        return Err(format!(
+            "The front {name} window is private (InPrivate, incognito or a guest's), or Hope can't tell that it isn't: Hope never reads those. If it's a normal window, ask the user to paste the address."
+        ));
+    }
+    Ok(answer(name, got))
+}
+
+fn answer(name: &str, got: &Value) -> String {
     let s = |k: &str| got.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     let (title, url) = (one_line(&s("title"), MAX_TITLE), s("url").chars().filter(|c| !c.is_control()).take(MAX_URL).collect::<String>());
     let body = format!("{name}, the front tab:\nTitle: {}\nAddress: {}", if title.is_empty() { "(none)" } else { &title }, if url.is_empty() { "(none)" } else { &url });
-    Ok(format!("{}\nHope reads only a tab's address and title, never the page.", fenced(MacApp::Browser, &body)))
+    format!("{}\nHope reads only a tab's address and title, never the page.", fenced(MacApp::Browser, &body))
 }
 
 /// The script osascript runs. Which apps open web addresses, which are open and which is in front
@@ -329,6 +369,28 @@ mod tests {
         // A terminal opens web addresses too: in front, it's not the browser the user means.
         assert_eq!(got("", &[b("Terminal", Unreadable, "of"), b("Safari", Safari, "o")]), Ok("Safari".into()));
         assert!(got("", &[b("Foxlike", Unreadable, "ofd"), b("Safari", Safari, "o")]).unwrap_err().contains("Foxlike can't tell"));
+    }
+
+    #[test]
+    fn on_windows_a_tab_is_read_only_when_its_window_is_surely_normal() {
+        let got = page_said("Google Chrome", &json!({ "title": "Trip\nideas", "url": "https://example.com/a" })).unwrap();
+        assert!(got.contains("Google Chrome, the front tab:\nTitle: Trip ideas\nAddress: https://example.com/a"), "{got}");
+        for v in [json!({ "private": true }), json!({ "private": true, "title": "x", "url": "https://example.com" }), json!({ "title": "x" }), json!({ "url": "https://example.com" }), json!({ "title": "x", "url": "" }), Value::Null] {
+            let why = page_said("Microsoft Edge", &v).unwrap_err();
+            assert!(why.contains("The front Microsoft Edge window is private") && !why.contains("example.com"), "{v}: {why}");
+        }
+        assert!(page_said("Google Chrome", &json!({ "none": true })).unwrap_err().contains("no window open"));
+    }
+
+    #[test]
+    fn windows_browsers_are_known_by_what_the_app_saw() {
+        let all = browsers(&json!({ "apps": [
+            { "id": r"c:\chrome.exe", "name": "Google Chrome", "chromium": true, "open": true, "front": true, "default": false },
+            { "id": r"c:\firefox.exe", "name": "Firefox", "chromium": false, "open": true, "front": false, "default": true },
+        ] }));
+        assert_eq!(got("", &all), Ok("Google Chrome".into()));
+        assert!(got("firefox", &all).unwrap_err().contains("Firefox can't tell Hope which windows are private"));
+        assert!(got("vivaldi", &all).unwrap_err().contains("no browser called \"vivaldi\""));
     }
 
     #[test]

@@ -308,7 +308,7 @@ impl Action {
 
     /// Of those, what Hope does on Windows as well.
     pub fn windows_too(self) -> bool {
-        matches!(self, Action::PasswordFill)
+        matches!(self, Action::PasswordFill | Action::BrowserRead)
     }
 
     /// What a new bot starts without: changes in the user's accounts, their Messages, running
@@ -1303,7 +1303,7 @@ mod tests {
 
     #[test]
     fn what_hope_does_on_windows_too() {
-        assert!(Action::PasswordFill.windows_too());
+        assert!(Action::PasswordFill.windows_too() && Action::BrowserRead.windows_too());
         // Only ever some of what isn't on every system; the Mac's own apps stay the Mac's.
         assert!(Action::ALL.iter().all(|a| !a.windows_too() || a.mac_only()));
         assert!(!Action::NotesRead.windows_too() && !Action::MessagesRead.windows_too());

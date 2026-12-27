@@ -76,7 +76,9 @@ const ABOUT: Record<string, About> = {
   "browser-read": {
     warn: () => "The front tab's address and title only. Never the page itself, and never a private or incognito window.",
     more: () =>
-      "Safari, Chrome and every browser built on Chromium (Arc, Brave, Edge, Vivaldi…), only when you refer to the tab in a chat. Your default browser unless you name another or it's in front. Safari also needs Accessibility, to tell its private windows from the rest. Never for a schedule or another bot.",
+      mac()
+        ? "Safari, Chrome and every browser built on Chromium (Arc, Brave, Edge, Vivaldi…), only when you refer to the tab in a chat. Your default browser unless you name another or it's in front. Safari also needs Accessibility, to tell its private windows from the rest. Never for a schedule or another bot."
+        : "Edge, Chrome and other browsers built on Chromium, only when you refer to the tab in a chat. Not Firefox: it doesn't tell Hope which windows are private. Your default browser unless you name another or it's in front. Never for a schedule or another bot.",
   },
   "password-fill": {
     warn: () => "Asks every time. Hope presses your password manager's own shortcut, so it never sees a password. Clicks and commands can still reach your manager's own windows while it's unlocked.",

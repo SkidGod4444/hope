@@ -33,7 +33,7 @@ import { createEscStop, resumeTurn } from "./esc-stop.mjs";
 import { forCore as clipboardForCoreAnswer, waylandKind } from "./clipboard.mjs";
 import { OLD_APP_MESSAGE, oldAppRunning, refuseOldSettings } from "./old-app.mjs";
 import { barWindowOptions, keepOpen, reopen } from "./bar-window.mjs";
-import { browserProgram, isBrowser } from "./browsers.mjs";
+import { browserProgram, browsersNow, isBrowser } from "./browsers.mjs";
 import { forWindows, watchCore } from "./core-process.mjs";
 import { answersNow, asksFor, needsSetup as needsSetupFor } from "./setup-needed.mjs";
 import { afterAccountChange, gateSignedIn, launchGate } from "./sign-in-gate.mjs";
@@ -2334,12 +2334,14 @@ const input = createInput({
     ),
   isBrowser: (dir) => isBrowser(dir, async () => (await app.getApplicationInfoForProtocol("https://")).path),
   browserName: (file) => browserProgram(file, () => app.getApplicationInfoForProtocol("https://"), () => JSON.parse(addon?.browserPrograms?.() ?? "[]")),
+  webBrowsers: () => browsersNow(inputAddon, () => app.getApplicationInfoForProtocol("https://")),
   hopePid: process.pid,
   cameFrom: () => barCameFrom,
 });
 const nativePoint = (x, y) => input.nativePoint(x, y);
-// "element", "front" and "safari" only look (before a click, before Return, before a tab is read).
-const INPUTS = { click: input.clickAt, scroll: input.scrollAt, drag: input.dragFrom, type: input.typeText, keys: input.pressKeys, element: input.elementOf, front: input.frontApp, safari: input.safariWindows };
+// These only look (before a click, before Return, before a tab is read, and the tab itself).
+const LOOKS = ["element", "front", "safari", "browsers", "tab"];
+const INPUTS = { click: input.clickAt, scroll: input.scrollAt, drag: input.dragFrom, type: input.typeText, keys: input.pressKeys, element: input.elementOf, front: input.frontApp, safari: input.safariWindows, browsers: input.browsersHere, tab: input.frontTab };
 
 // Hope's steps on the screen run one at a time, in the order asked: an agent can ask for a click and
 // typing at once, and run together the click's glide read as the user taking the mouse (serial.mjs).
@@ -2347,7 +2349,7 @@ const onScreen = createSerial();
 
 async function inputForCore(m) {
   try {
-    if (!["element", "front", "safari"].includes(m.kind)) wl?.begin(); // looking needs no remote-desktop session
+    if (!LOOKS.includes(m.kind)) wl?.begin(); // looking needs no remote-desktop session
     const run = INPUTS[m.kind];
     if (!run) throw new Error(`Hope can't do "${m.kind}".`);
     const nums = ["x", "y", "x1", "y1", "x2", "y2"].filter((k) => k in m);

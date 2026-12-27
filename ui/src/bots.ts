@@ -66,8 +66,9 @@ export function botLook(id: string) {
 /** What each action lets a bot do, in a few words: every action of the core's (core/src/policy.rs
  * Action::ALL, in its order), so a bot can be given any of them. The account changes are their own
  * group: their reads follow the chat as for any chat (only when you ask). */
-/** Apple Notes' and Mail's tools exist only on a Mac (core/src/macapps). */
+/** Apple Notes' and Mail's tools exist only on a Mac (core/src/macapps); the browser's tab on Windows too. */
 const MAC = window.hope?.platform === "darwin";
+const WINDOWS = window.hope?.platform === "win32";
 export const MAY: [string, string][] = [
   ["run-command", "Run commands"],
   ["write-file", "Change files"],
@@ -88,9 +89,9 @@ export const MAY: [string, string][] = [
         ["reminders-read", "Read Reminders"],
         ["shortcuts-read", "See Shortcuts"],
         ["shortcuts-run", "Run Shortcuts"],
-        ["browser-read", "Read browser tab"],
       ] as [string, string][])
     : []),
+  ...(MAC || WINDOWS ? ([["browser-read", "Read browser tab"]] as [string, string][]) : []),
   ["clipboard-read", "Read clipboard"],
   ["clipboard-write", "Copy to clipboard"],
   ["quick-reminders", "Set reminders"],

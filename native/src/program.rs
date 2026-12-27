@@ -8,14 +8,14 @@ use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS
 use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetForegroundWindow, GetWindowThreadProcessId};
 use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR};
 
-fn pid_of(window: HWND) -> u32 {
+pub fn pid_of(window: HWND) -> u32 {
     let mut pid = 0;
     unsafe { GetWindowThreadProcessId(window, Some(&mut pid)) };
     pid
 }
 
 /// The program a process runs, whole path; "" when Windows won't say.
-fn program_of(pid: u32) -> String {
+pub fn program_of(pid: u32) -> String {
     unsafe {
         let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };
         let mut path = [0u16; 1024];

@@ -47,11 +47,17 @@ pub fn available() -> bool {
 
 /// The tools, when available.
 pub fn tools() -> Vec<Value> {
-    if !available() {
-        return Vec::new();
+    if available() {
+        all_tools()
+    } else if ON_WINDOWS_TOO {
+        browser::tools()
+    } else {
+        Vec::new()
     }
-    all_tools()
 }
+
+/// The browser's front tab is read on Windows as well (browser.rs), by another way.
+const ON_WINDOWS_TOO: bool = cfg!(windows);
 
 /// Every tool there is here, available or not (job.rs checks each has a job or none).
 pub fn all_tools() -> Vec<Value> {
@@ -65,6 +71,9 @@ pub fn all_tools() -> Vec<Value> {
 }
 
 pub fn owns(name: &str) -> bool {
+    if ON_WINDOWS_TOO && browser::owns(name) {
+        return true;
+    }
     available() && (notes::owns(name) || mail::owns(name) || messages::owns(name) || calendar::owns(name) || shortcuts::owns(name) || browser::owns(name))
 }
 
