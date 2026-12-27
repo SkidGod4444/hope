@@ -1054,7 +1054,10 @@ async fn microsoft_says_plainly_when_it_isnt_set_up_then_signs_in_as_a_public_cl
     for n in ["outlook_draft", "outlook_change_draft", "outlook_add_event", "outlook_change_event"] {
         assert!(desc(n).starts_with("Changes the user's Microsoft 365, never sending anything."), "{n}");
     }
-    assert!(desc("todo_tasks").starts_with("Reads the user's Microsoft To Do. Only when the user asked for their Microsoft To Do in this conversation"), "{}", desc("todo_tasks"));
+    // (On Windows, their reminders too.)
+    let todo = desc("todo_tasks");
+    assert!(todo.starts_with("Reads the user's Microsoft To Do. Only when the user asked for their Microsoft To Do"), "{todo}");
+    assert_eq!(todo.contains("(or their reminders: on Windows this is where they are) in this conversation;"), cfg!(windows), "{todo}");
     assert!(!listed.iter().any(|t| t["name"].as_str().unwrap().contains("send")));
     assert_eq!(change_action(&app, "outlook_draft"), Some(crate::policy::Action::OutlookMailWrite));
     assert_eq!(change_action(&app, "outlook_change_event"), Some(crate::policy::Action::OutlookCalendarWrite));

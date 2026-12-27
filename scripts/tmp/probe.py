@@ -1,27 +1,31 @@
-# Temporary: how names in other languages come out of cmd, and how fast the Start menu can be listed.
-import os, subprocess, sys, tempfile, time
-sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-d = tempfile.mkdtemp(); name = "café नमस्ते 日本.txt"
-open(os.path.join(d, name), "w", encoding="utf-8").write("ça va? ठीक")
-sys32 = os.path.join(os.environ["SystemRoot"], "System32"); chcp = os.path.join(sys32, "chcp.com"); cmd = os.path.join(sys32, "cmd.exe")
-NO_WINDOW = 0x08000000
-KEPT = ["SystemRoot", "windir", "SystemDrive", "ComSpec", "PATH", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
-        "USERNAME", "USERDOMAIN", "COMPUTERNAME", "PUBLIC", "ALLUSERSPROFILE", "APPDATA", "LOCALAPPDATA", "ProgramData",
-        "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "CommonProgramFiles(x86)", "CommonProgramW6432",
-        "OS", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "LANG", "TZ"]
-clean = {k: os.environ[k] for k in KEPT if k in os.environ}
-ps = os.path.join(sys32, "WindowsPowerShell", "v1.0", "powershell.exe")
-utf8 = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; "
-S = "Get-StartApps | ForEach-Object { $_.Name + [char]9 + $_.AppID }"
-for what, script, env in [
-    ("startapps", S, None), ("utf8", utf8 + S, None), ("clean", S, clean), ("clean utf8", utf8 + S, clean),
-    ("clean modules", S, dict(clean, PSModulePath=os.path.join(sys32, "WindowsPowerShell", "v1.0", "Modules"))),
-    ("clean com", "(New-Object -ComObject Shell.Application).NameSpace('shell:AppsFolder').Items() | ForEach-Object { $_.Name + [char]9 + $_.Path }", clean),
-]:
-    t = time.time()
-    try:
-        r = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=25, env=env)
-        out = r.stdout.decode("utf-8", "replace").splitlines()
-        print(what, f"{time.time() - t:.1f}s", r.returncode, len(out), [o for o in out if "otepad" in o or "Paint" in o], r.stderr[:200], flush=True)
-    except subprocess.TimeoutExpired as e:
-        print(what, "TOO LONG", (e.stdout or b"")[:300], flush=True)
+# Temporary: which way of opening a made-up link reaches the program registered for it.
+import os, subprocess, sys, tempfile, time, winreg
+S32 = os.path.join(os.environ["SystemRoot"], "System32")
+d = tempfile.mkdtemp()
+CLEAN = {k: v for k, v in os.environ.items() if k.upper() in ('SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'COMSPEC', 'PATH', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME', 'USERDOMAIN', 'COMPUTERNAME', 'PUBLIC', 'ALLUSERSPROFILE', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432', 'COMMONPROGRAMFILES', 'COMMONPROGRAMFILES(X86)', 'COMMONPROGRAMW6432', 'OS', 'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS', 'LANG', 'TZ')}
+def put(scheme, command):
+    base = rf"Software\Classes\{scheme}"
+    for sub, value, name in [("", "URL:made up", ""), ("", "", "URL Protocol"), (r"\shell\open\command", command, "")]:
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, base + sub) as k: winreg.SetValueEx(k, name, 0, winreg.REG_SZ, value)
+def drop(scheme):
+    for sub in [r"\shell\open\command", r"\shell\open", r"\shell", ""]: winreg.DeleteKey(winreg.HKEY_CURRENT_USER, rf"Software\Classes\{scheme}" + sub)
+n = 0
+for handler in ["cmd", "py"]:
+    for how in ["rundll32 whole env", "rundll32 clean env", "startfile", "explorer clean env"]:
+        n += 1; scheme = f"hope-probe-{n}"; out = os.path.join(d, f"{n}.txt")
+        if handler == "cmd":
+            f = os.path.join(d, f"{n}.cmd"); open(f, "w", newline="").write(f'@echo off\r\necho %1>>"{out}"\r\n'); command = f'"{f}" "%1"'
+        else:
+            f = os.path.join(d, f"{n}.py"); open(f, "w").write(f'import sys; open({out!r}, "w").write(sys.argv[1])'); command = f'"{sys.executable}" "{f}" "%1"'
+        put(scheme, command); link = f"{scheme}:/console/flow/run?workflowName=Morning%20report%20%26%20more"
+        t = time.time(); err = ""
+        try:
+            if how == "startfile": os.startfile(link)
+            elif how.startswith("explorer"): subprocess.Popen([os.path.join(os.environ["SystemRoot"], "explorer.exe"), link], env=CLEAN)
+            else: subprocess.Popen(f'"{S32}\\rundll32.exe" url.dll,FileProtocolHandler {link}', env=None if "whole" in how else CLEAN)
+        except Exception as e: err = repr(e)
+        while time.time() - t < 12 and not os.path.exists(out): time.sleep(0.1)
+        got = open(out).read().strip() if os.path.exists(out) else None
+        print("PROBE", handler, "|", how, "|", f"{time.time() - t:.1f} s", "|", got, err, flush=True)
+        drop(scheme)
+print(subprocess.run(["tasklist"], capture_output=True, text=True).stdout.count("OpenWith"), "OpenWith windows")
