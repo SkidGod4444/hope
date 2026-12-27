@@ -1,20 +1,34 @@
-# Temporary, for this branch only: how Windows really behaves (removed before this is ready).
+# Temporary, for this branch only: the Windows checks alone, sooner than the whole CI (removed before this is ready).
 name: windows-live
 on:
   push:
     branches: [windows-same]
 permissions:
   contents: read
+concurrency:
+  group: windows-live-${{ github.sha }}
 jobs:
-  probe:
+  commands:
     runs-on: windows-latest
-    timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [keys, cmd, handlers, tabs]
+    timeout-minutes: 30
+    env:
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
     steps:
       - uses: actions/checkout@v4
-      - name: Look
-        shell: powershell
-        run: ./scripts/tmp/probe.ps1 -Part ${{ matrix.part }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          shared-key: core-windows-live
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build
+        run: cargo build --manifest-path core/Cargo.toml
+      - name: Commands
+        if: always()
+        shell: bash
+        run: python -I scripts/core_windows_commands_turn.py core/target/debug/hope-core.exe "$(mktemp -d)"
+      - name: The core's own tests
+        if: always()
+        run: cargo test --manifest-path core/Cargo.toml
