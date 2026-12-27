@@ -19,7 +19,9 @@ from your password manager ([below](#signing-in-with-your-password-manager)). Ea
 Stopping a countdown: **Esc twice** or the pill's **Stop** stops Hope's whole turn (and any
 countdown, in any chat); a plain typed or spoken **"stop"** or **"no"** to that chat stops only
 that step and the turn goes on. Either way the step isn't run and the agent is told "The user
-stopped this". After Esc twice or Stop, the pill says **Stopped · Undo** for 5 seconds; Undo sends
+stopped this". Esc is looked at on macOS and Windows (there, so far tried only on CI's machine, and
+not expected to be seen while an app run as administrator is in front); on Linux, use **Stop**.
+After Esc twice or Stop, the pill says **Stopped · Undo** for 5 seconds; Undo sends
 "Continue where you left off." to that chat (re-sending the whole request could repeat a step that
 already ran). The countdown's words are generic ("Deleting files", "Posting in Slack"), never a
 name, an address or what's being sent. `HOPE_COUNTDOWN_MS` changes the 3 seconds for tests.
@@ -68,15 +70,20 @@ from. Any other app in front, or one Hope can't name (Windows, Linux), doesn't c
 
 A click on a button whose accessible name is exactly Buy, Buy now, Pay, Place order, Purchase,
 Checkout, Check out, Confirm payment ("Paying"), Send ("Sending") or Submit ("Submitting"), any
-case, counts down first (`policy::click_kind`). The app reads the name under the point from macOS
-accessibility just before the click (`elementAt` in the native addon). Return or ⌘Return with
+case, counts down first (`policy::click_kind`). The app reads the name under the point from the
+system just before the click (`elementAt` in the native addon): macOS's accessibility, or Windows'
+UI Automation (`native/src/element.rs`; so far tried only on CI's Windows machine, on a desktop
+window and a page in Edge, Chrome and Firefox). There, the first click in a browser's window
+can wait up to 3 s for the browser to name its parts, and a later click on a part with no name about
+0.6 s; if no name comes, the click is done with no countdown. Only the name is read, never what a field holds. Return or ⌘Return with
 Messages in front, and Return, ⌘Return or ⇧⌘D with Mail in front, count down too, as does typing a
 new line into Messages (`policy::keys_kind`, `typing_kind`).
 
 Not covered, said plainly: a button that names itself some other way ("Pay $12.99", "Complete
 purchase", "Order now"), one drawn on a canvas or with no accessible name, and every click on
-Windows and Linux (the name isn't read there) are clicks, done at once. A new line typed into Mail
-is a line in the message, done at once. Run under **Always** rather than Auto, a risky command
+Linux (the name isn't read there) are clicks, done at once. On Windows, Return or Ctrl+Return in a
+mail or chat app is done at once too (Hope doesn't know the app in front there). A new line typed
+into Mail is a line in the message, done at once. Run under **Always** rather than Auto, a risky command
 counts down but isn't checked for off-limits places. Tools an engine brings itself (not Hope's) are
 invisible to all of this: Hope's API engine has only Hope's tools; Claude Code and Codex run in
 codemax's `mcp-only` policy, and whether that also turns off their own web fetch and search is

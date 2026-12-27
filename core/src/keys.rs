@@ -128,7 +128,7 @@ pub fn input_busy() -> bool {
     INPUTS.load(SeqCst) > 0 || (ended > 0 && clock().saturating_sub(ended) < 400)
 }
 
-/// Esc is looked at (macOS) only while the app says there is something to stop: Hope working,
+/// Esc is looked at (macOS, Windows) only while the app says there is something to stop: Hope working,
 /// listening or reading aloud (electron/esc-stop.mjs). Twice within a second stops Hope; the app
 /// counts. The key is never taken: this only asks whether it is down, as the chord asks about ⌥⌘.
 static ESC_WATCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -137,14 +137,14 @@ pub fn watch_esc(on: bool) {
     ESC_WATCH.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 pub fn esc_watched() -> bool {
     ESC_WATCH.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// A press of Esc to tell the app about: it went down since the last poll, while it's looked for and
 /// Hope isn't pressing keys itself (an agent's own Esc must never count toward stopping it).
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 pub fn esc_pressed(watched: bool, hope_typing: bool, was_down: bool, down: bool) -> bool {
     watched && !hope_typing && down && !was_down
 }
@@ -277,6 +277,10 @@ pub(crate) mod win {
     /// VK_PACKET (characters typed by an app, Hope's own included).
     fn counted(vk: i32) -> bool {
         !matches!(vk, 0x01..=0x07 | 0x10..=0x12 | 0xA0..=0xA5 | 0x5B | 0x5C | 0xE7 | 0xFF)
+    }
+
+    pub fn esc_down() -> bool {
+        down(0x1B)
     }
 
     pub fn held() -> super::Held {
@@ -536,7 +540,31 @@ pub fn watch(on_fire: impl Fn(Fire) + Send + 'static, on_esc: impl Fn() + Send +
         .is_ok()
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Windows: Esc only. The chord there is a shortcut the app registers (electron/main.mjs), so this
+/// says the chord isn't heard. Windows keeps keys pressed in a program running as administrator from
+/// ordinary ones, so Esc isn't expected to be seen while one is in front (not tried; Stop works).
+#[cfg(target_os = "windows")]
+pub fn watch(_on_fire: impl Fn(Fire) + Send + 'static, on_esc: impl Fn() + Send + 'static) -> bool {
+    let spawned = std::thread::Builder::new().name("hope-esc".into()).spawn(move || {
+        let mut esc_was = false;
+        loop {
+            let watched = esc_watched();
+            let esc = watched && win::esc_down();
+            if esc_pressed(watched, input_busy(), esc_was, esc) {
+                on_esc();
+            }
+            esc_was = esc;
+            // As on macOS: quick while it's looked for (a tap of a key is down for some 50 ms).
+            std::thread::sleep(std::time::Duration::from_millis(if watched { 12 } else { 30 }));
+        }
+    });
+    if let Err(e) = spawned {
+        eprintln!("esc: not looked at ({e})");
+    }
+    false
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn watch(_on_fire: impl Fn(Fire) + Send + 'static, _on_esc: impl Fn() + Send + 'static) -> bool {
     false
 }

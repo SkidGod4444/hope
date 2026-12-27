@@ -131,7 +131,7 @@ watching what you type.
 - Hope at the top of the screen: a small pill under the menu bar while Hope listens or works
   ("Listening…", the step he's on, "Sending email in 3… Esc to stop"), with a Stop button, and what
   your other agents have for you ("2 need you", "1 done"). Nothing shows when nothing is happening.
-  On a Mac, Esc twice within a second stops Hope too; then "Stopped · Undo" shows for 5 seconds. (Settings › Appearance; not under Wayland yet.) Only states
+  On a Mac and on Windows, Esc twice within a second stops Hope too; then "Stopped · Undo" shows for 5 seconds. (Settings › Appearance; not under Wayland yet.) Only states
   and counts, never names or answers.
 - Light or dark: dark by default; Settings › Appearance.
 
