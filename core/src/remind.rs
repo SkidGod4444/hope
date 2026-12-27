@@ -486,6 +486,21 @@ mod tests {
         assert_eq!(notifications_off("unknown", "macos"), None, "no answer: say nothing");
     }
 
+    /// On a paused clock: the wait itself, not how fast the machine is (the end-to-end check,
+    /// scripts/core_reminders_turn.py, timed both, and a CI machine's pause failed it, 2026-12-27).
+    #[tokio::test(start_paused = true)]
+    async fn an_app_that_never_answers_holds_a_reminder_up_for_a_few_seconds_at_most() {
+        let dir = std::env::temp_dir().join(format!("hope-remind-{}", crate::app::new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = crate::store::Store::open(&dir.join("t.db")).unwrap();
+        let (out, mut rx) = crate::protocol::Out::capture();
+        let app = App::new(out, store, dir);
+        let began = tokio::time::Instant::now();
+        assert_eq!(notifications(&app).await, "unknown");
+        assert!(began.elapsed() <= Duration::from_secs(5), "waited {:?}", began.elapsed());
+        assert!(rx.recv().await.unwrap().contains("notifications.check"), "the app was asked");
+    }
+
     #[test]
     fn missed_ones_say_when_they_were_due() {
         let now = local(at(2026, 12, 2, 18, 0));

@@ -3,7 +3,7 @@
 //
 // Hope never takes Esc from the app in front. A global shortcut would (Electron's globalShortcut
 // swallows the key, so a single Esc would never reach your app while Hope works). Instead the core
-// looks at whether the key is down (core/src/keys.rs, macOS), and only while there is something to
+// looks at whether the key is down (core/src/keys.rs; macOS, Windows), and only while there is something to
 // stop (escArmed): every press still goes where it was going.
 
 export const ESC_MS = 1000;
