@@ -295,7 +295,7 @@ function waylandRig({ missing = "", caps = false, glide = async () => 0, cancell
 }
 
 // Before a click the core asks what's there (Buy, Send: those count down, 2026-12-17), and before
-// Return what app is in front (Messages, Mail). Both only ask macOS: nothing moves, nothing is pressed.
+// Return what app is in front (Messages, Mail: macOS only). Both only look: nothing moves, nothing is pressed.
 {
   const { input, calls } = rig("darwin");
   const addonWithLabel = { elementAt: async (x, y) => (x === 100 && y === 50 ? "button “Buy now”" : ""), frontmostPid: () => 42 };
@@ -310,9 +310,20 @@ function waylandRig({ missing = "", caps = false, glide = async () => 0, cancell
   ok(front?.note === "Messages|", `the app in front by name, no bundle id known (${JSON.stringify(front)})`);
   void input;
 }
+// Windows too, in the display's own pixels (here 150%): Send and Buy count down there as on a Mac.
+{
+  const asked = [];
+  const looked = createInput({
+    addon: () => ({ elementAt: async (x, y) => (asked.push([x, y]), "button “Send”") }), platform: "win32",
+    screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }), dipToScreenPoint: ({ x, y }) => ({ x: x * 1.5, y: y * 1.5 }) },
+    refuseOwn: () => {}, refuseKeyboard: () => {}, needAccess: () => {}, cancelled: () => false, stub: () => false,
+  });
+  const what = await looked.elementOf({ x: 100, y: 50 });
+  ok(what.note === "button “Send”" && asked.join() === "150,75", `windows: what's under a point, asked in the display's pixels (${JSON.stringify(what)}, asked at ${asked.join()})`);
+}
 {
   const none = createInput({
-    addon: () => ({}), screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }) }, platform: "win32",
+    addon: () => ({}), screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }), dipToScreenPoint: (p) => p }, platform: "win32",
     refuseOwn: () => {}, refuseKeyboard: () => {}, needAccess: () => {}, cancelled: () => false, stub: () => false,
   });
   const what = await none.elementOf?.({ x: 1, y: 1 });
