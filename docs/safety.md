@@ -73,9 +73,9 @@ Checkout, Check out, Confirm payment ("Paying"), Send ("Sending") or Submit ("Su
 case, counts down first (`policy::click_kind`). The app reads the name under the point from the
 system just before the click (`elementAt` in the native addon): macOS's accessibility, or Windows'
 UI Automation (`native/src/element.rs`; so far tried only on CI's Windows machine, on a desktop
-window and a page in Edge, Chrome and Firefox). There, the first click in a newly opened browser
-window can wait up to 3 s for the browser to name its parts; if it doesn't, the click is done at
-once, with no countdown. Only the name is read, never what a field holds. Return or ⌘Return with
+window and a page in Edge, Chrome and Firefox). There, the first click in a browser's window
+can wait up to 3 s for the browser to name its parts, and a later click on a part with no name about
+0.6 s; if no name comes, the click is done with no countdown. Only the name is read, never what a field holds. Return or ⌘Return with
 Messages in front, and Return, ⌘Return or ⇧⌘D with Mail in front, count down too, as does typing a
 new line into Messages (`policy::keys_kind`, `typing_kind`).
 

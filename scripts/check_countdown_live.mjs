@@ -292,7 +292,7 @@ async function names(w) {
     ok((!wanted || said.includes(wanted)) && clean, `${w.name}: ${part} is ${JSON.stringify(said)}${clean ? "" : ": a field's words came back"} (${took} ms)`);
     // The wait for a browser that's waking up is for that alone: not for a bare part of the page, nor
     // of the browser's own window, once it's awake.
-    if (BARE[part]) ok(took < 1000, `${w.name}: ${BARE[part]} isn't waited for (${took} ms)`);
+    if (BARE[part]) ok(took < 1000, `${w.name}: ${BARE[part]} isn't waited for long (${took} ms)`);
   }
 }
 
