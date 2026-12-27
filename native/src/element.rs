@@ -59,14 +59,17 @@ pub mod win {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
     use windows::Win32::UI::Accessibility::{
-        CUIAutomation8, IUIAutomation2, IUIAutomationElement, IUIAutomationTreeWalker, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
-        UIA_PaneControlTypeId, UIA_TextControlTypeId,
+        CUIAutomation8, IUIAutomation2, IUIAutomationElement, IUIAutomationTreeWalker, UIA_ButtonControlTypeId, UIA_DocumentControlTypeId,
+        UIA_EditControlTypeId, UIA_HyperlinkControlTypeId, UIA_PaneControlTypeId, UIA_TextControlTypeId, UIA_WindowControlTypeId,
     };
 
     /// The app waits 600 ms for one look (electron/input.mjs), then clicks: no use going on after.
     const ENOUGH: Duration = Duration::from_millis(500);
-    /// What one question to another app may take, so one that hangs doesn't hold a thread for long.
+    /// What one question to another app may take, so one that hangs doesn't hold a thread for long (a
+    /// browser waking up may take all of its patience to answer the first).
     const EACH_MS: u32 = 300;
+    /// How long a button with no name gets to be given one.
+    const NAME_AFTER: Duration = Duration::from_millis(600);
 
     fn part(el: &IUIAutomationElement) -> Part {
         unsafe {
@@ -87,33 +90,50 @@ pub mod win {
         }
     }
 
-    /// Whether a browser hasn't named what's here yet: it builds a page's parts only once something
-    /// asks. Until then a fresh Edge answers with a bare pane of its own, and some 50 ms later with the
-    /// button (CI, 2026-12-27); an awake page's empty part is its document, never such a pane.
-    fn waking(walker: &IUIAutomationTreeWalker, el: &IUIAutomationElement) -> bool {
+    /// How far a browser is with naming what's here. It builds a page's parts only once something asks,
+    /// so the first look at a window finds it waking up (Edge, Chrome and Firefox on CI, 2026-12-27).
+    #[derive(Clone, Copy, PartialEq)]
+    enum Awake {
+        /// A bare pane of the browser's own, or a page with nothing in it: no parts yet. (An awake
+        /// page's empty part is its document, never such a pane.)
+        NotYet,
+        /// A button or link with no name: Firefox gives the name a moment after the button. Some never
+        /// have one, so this isn't waited for long.
+        Unnamed,
+        Yes,
+    }
+
+    fn awake(walker: &IUIAutomationTreeWalker, el: &IUIAutomationElement, me: &Part) -> Awake {
         unsafe {
-            let class = el.CurrentClassName().map(|s| s.to_string()).unwrap_or_default();
-            let browsers = el.CurrentFrameworkId().is_ok_and(|f| f == "Chrome");
+            let browser = el.CurrentFrameworkId().is_ok_and(|f| f == "Chrome" || f == "Gecko");
             let kind = el.CurrentControlType().unwrap_or_default();
-            (browsers && kind == UIA_PaneControlTypeId)
-                || class.starts_with("Chrome_")
-                || class.starts_with("Mozilla")
+            if !browser {
+                Awake::Yes
+            } else if kind == UIA_PaneControlTypeId
+                || kind == UIA_WindowControlTypeId
                 || (kind == UIA_DocumentControlTypeId && walker.GetFirstChildElement(el).is_err())
+            {
+                Awake::NotYet
+            } else if me.name.trim().is_empty() && [UIA_ButtonControlTypeId, UIA_HyperlinkControlTypeId, UIA_TextControlTypeId].contains(&kind) {
+                Awake::Unnamed
+            } else {
+                Awake::Yes
+            }
         }
     }
 
-    /// One look: what the point is called, and whether that's only a browser still waking up.
-    fn look(uia: &IUIAutomation2, at: POINT) -> windows::core::Result<(String, bool)> {
+    /// One look: what the point is called, and how awake the browser there is.
+    fn look(uia: &IUIAutomation2, at: POINT) -> windows::core::Result<(String, Awake)> {
         let began = Instant::now();
         unsafe {
             let mut el = uia.ElementFromPoint(at)?;
             if el.CurrentProcessId().is_ok_and(|p| p as u32 == std::process::id()) {
-                return Ok((String::new(), false));
+                return Ok((String::new(), Awake::Yes));
             }
             let (walker, desktop) = (uia.ControlViewWalker()?, uia.GetRootElement()?);
-            let waking = waking(&walker, &el);
-            // The part, and up to four around it (as on macOS), never the desktop itself.
             let mut parts = vec![part(&el)];
+            let awake = awake(&walker, &el, &parts[0]);
+            // The part, and up to four around it (as on macOS), never the desktop itself.
             while parts.len() < 5 && began.elapsed() < ENOUGH {
                 let Ok(up) = walker.GetParentElement(&el) else { break };
                 if uia.CompareElements(&up, &desktop).is_ok_and(|b| b.as_bool()) {
@@ -122,23 +142,30 @@ pub mod win {
                 parts.push(part(&up));
                 el = up;
             }
-            Ok((label(&parts), waking))
+            Ok((label(&parts), awake))
         }
     }
 
     fn read(at: POINT, patience: Duration) -> windows::core::Result<String> {
         let began = Instant::now();
         let uia: IUIAutomation2 = unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)? };
+        let each = EACH_MS.max(patience.as_millis() as u32);
         unsafe {
-            uia.SetConnectionTimeout(EACH_MS)?;
-            uia.SetTransactionTimeout(EACH_MS)?;
+            uia.SetConnectionTimeout(each)?;
+            uia.SetTransactionTimeout(each)?;
         }
+        let mut unnamed: Option<Instant> = None;
         loop {
             let said = look(&uia, at);
-            if matches!(said, Ok((_, false))) || began.elapsed() >= patience {
+            let done = match said {
+                Ok((_, Awake::Yes)) => true,
+                Ok((_, Awake::Unnamed)) => unnamed.get_or_insert_with(Instant::now).elapsed() >= NAME_AFTER,
+                Ok((_, Awake::NotYet)) | Err(_) => false,
+            };
+            if done || began.elapsed() >= patience {
                 return said.map(|(s, _)| s);
             }
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(40));
         }
     }
 

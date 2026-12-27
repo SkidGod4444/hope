@@ -257,7 +257,7 @@ const pressesSince = (from) => events.slice(from).filter((m) => m.event === "key
 /** Send counts down, then is clicked; Cancel is clicked at once; no field's words come back. */
 async function names(w) {
   const send = await agentClicks(w, "send");
-  const started = await since(send.from, "countdown.started", 8000);
+  const started = await since(send.from, "countdown.started", 10_000);
   ok(started?.label === "Sending" && started?.ms === 3000, `${w.name}: a click on Send counts down 3 s, as "Sending" (${started ? `${started.label}, ${started.ms} ms` : "no countdown"}; the look at it: ${looks.at(-1) ?? "none"})`);
   await sleep(1500);
   ok(clicks(w, "send").length === 0, `${w.name}: nothing is clicked while it counts (${clicks(w, "send").length})`);
@@ -272,7 +272,7 @@ async function names(w) {
 
   for (const part of Object.keys(w.at)) {
     const began = Date.now();
-    const said = await addon.elementAt(...w.at[part].map(Math.round), 1500);
+    const said = await addon.elementAt(...w.at[part].map(Math.round), 3000);
     const took = Date.now() - began;
     const wanted = { send: "“Send”", cancel: "“Cancel”", buy: "“Buy now”", password: "password field" }[part];
     const clean = !said.includes(TYPED) && !said.includes(SECRET);

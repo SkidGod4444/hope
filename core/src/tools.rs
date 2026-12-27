@@ -453,7 +453,7 @@ async fn click(app: &App, thread: &Thread, args: &Value) -> Result<String, Strin
     };
     // What's there, as the screen labels it (the app asks the system's accessibility, never a field's
     // contents): Buy, Pay, Send and the like can't be undone, so they count down (policy::click_kind).
-    let label = if right { String::new() } else { app.input(json!({ "kind": "element", "x": x, "y": y }), 3).await.unwrap_or_default() };
+    let label = if right { String::new() } else { app.input(json!({ "kind": "element", "x": x, "y": y }), 5).await.unwrap_or_default() };
     app.gate_kind(&thread.id, Action::Click, &what, &format!("{how} at ({px:.0}, {py:.0}) in the picture"), policy::click_kind(&label)).await?;
     forget_shot(app, thread);
     let req = json!({ "kind": "click", "x": x, "y": y, "button": if right { "right" } else { "left" }, "count": if double { 2 } else { 1 } });
