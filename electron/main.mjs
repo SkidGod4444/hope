@@ -2292,7 +2292,7 @@ function stopHope(why) {
     .catch((e) => log(`stop: Hope's turn didn't stop (${e.message})`));
 }
 /** Esc twice within a second stops Hope (electron/esc-stop.mjs). The key is never taken from the app
- * in front: the core only looks at whether it's down (macOS), and only while Hope works, listens or
+ * in front: the core only looks at whether it's down (macOS, Windows), and only while Hope works, listens or
  * reads aloud. A global shortcut would swallow every Esc meanwhile, so there is none. */
 let voiceNow = "idle";
 /** Steps counting down in the pill, by id: their chats. */

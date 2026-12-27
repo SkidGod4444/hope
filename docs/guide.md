@@ -111,7 +111,8 @@ menu bar. When nothing is happening, nothing is there. (Settings › Appearance:
   or **1 didn't finish** shows for 20 seconds (Agents keeps showing it after).
 - Click the pill to open the chat it's about, or the list of agents when it's about several.
 
-On a Mac, pressing **Esc twice within a second** stops Hope too, whatever app is in front. Hope
+On a Mac and on Windows, pressing **Esc twice within a second** stops Hope too, whatever app is in
+front (on Windows, except an app run as administrator). Hope
 never takes the key: one Esc still does what it does in your app, and Hope only looks at it while
 he is working, listening or reading aloud.
 
