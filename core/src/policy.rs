@@ -1167,6 +1167,21 @@ mod tests {
         }
         assert_eq!(click_kind("button “Send”"), Kind::last("Sending"));
         assert_eq!(click_kind("button “submit”"), Kind::last("Submitting"));
+        // Shops' other names for the last button, and a price after Pay or Buy.
+        for l in ["button “Complete purchase”", "button “Complete order”", "button “Order now”", "button “Place your order”", "button “Pay now”",
+                  "button “Confirm and pay”", "button “Confirm & Pay”", "button “Pay $12.99”", "button “Pay ₹499”", "button “Buy for $5”", "button “PAY  US$ 1,299.00”",
+                  "button “Pay €12,99 now”", "button “Pay 12,99 €”", "button “Pay 1 299,00 kr”", "button “Pay 499 INR”", "button “Pay Rs. 499”",
+                  "button “Pay USD 20”", "button “Pay R$ 30”", "button “Pay now: £5”", "button “Buy now – $19”", "button “Pay ($8.50)”", "button “Pay\u{a0}$4”",
+                  "button “Buy now for ¥800”", "text “Pay $12.99”"] {
+            assert_eq!(click_kind(l), paying, "{l}");
+        }
+        assert_eq!(click_kind("button “Subscribe”"), Kind::last("Subscribing"));
+        // Naming a price or a number isn't paying it.
+        for l in ["link “Buyer protection $50”", "link “Payments of $5”", "button “Buy 2 get 1 free”", "button “Buy 2 for $5”", "button “Pay 3 bills”", "button “Pay later”",
+                  "button “Pay in 4 payments of $5”", "button “Buy tickets”", "button “$12.99”", "button “Pay $”", "link “Order now and save”", "button “Subscribed”",
+                  "button “Complete”", "link “How to pay $5”", "button “Pay 5 rsvps”"] {
+            assert_eq!(click_kind(l), Kind::Undoable, "{l}");
+        }
         // The whole label only, and an unknown one is an ordinary click.
         for l in ["button “Buy one get one free”", "link “Payment methods”", "button “Send feedback later”", "text field “Send to”", "button “Add to cart”", "", "group"] {
             assert_eq!(click_kind(l), Kind::Undoable, "{l}");
