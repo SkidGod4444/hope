@@ -285,7 +285,8 @@ impl Action {
         Self::BETA.contains(&self)
     }
 
-    /// Only on macOS (the Mac's own apps): the Permissions page hides it elsewhere.
+    /// Not on every system: the Mac's own apps, and what [`Action::windows_too`] names. The Permissions
+    /// page hides it where it isn't.
     pub fn mac_only(self) -> bool {
         matches!(
             self,
@@ -305,6 +306,11 @@ impl Action {
         )
     }
 
+    /// Of those, what Hope does on Windows as well.
+    pub fn windows_too(self) -> bool {
+        matches!(self, Action::PasswordFill)
+    }
+
     /// What a new bot starts without: changes in the user's accounts, their Messages, running
     /// their Shortcuts (which may do either), their PDFs and Word files, and fills (no bot's ever).
     pub fn new_bots_lack(self) -> bool {
@@ -319,7 +325,7 @@ impl Action {
 
     /// Whether this system has the tools that use it (a bot's instructions name only those).
     pub fn offered(self) -> bool {
-        !self.mac_only() || crate::macapps::available()
+        !self.mac_only() || (cfg!(windows) && self.windows_too()) || crate::macapps::available()
     }
 
     pub fn from_key(k: &str) -> Option<Self> {
@@ -1175,6 +1181,14 @@ mod tests {
         ] {
             assert_eq!(screen_taint(name, bundle), want, "{name} {bundle}");
         }
+    }
+
+    #[test]
+    fn what_hope_does_on_windows_too() {
+        assert!(Action::PasswordFill.windows_too());
+        // Only ever some of what isn't on every system; the Mac's own apps stay the Mac's.
+        assert!(Action::ALL.iter().all(|a| !a.windows_too() || a.mac_only()));
+        assert!(!Action::NotesRead.windows_too() && !Action::MessagesRead.windows_too());
     }
 
     #[test]

@@ -530,7 +530,7 @@ pub(crate) mod mac {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn watch(on_fire: impl Fn(Fire) + Send + 'static, on_esc: impl Fn() + Send + 'static) -> bool {
     #[cfg(target_os = "macos")]
-    let (esc_down, mut sample) = (mac::esc_down, mac::sample);
+    let (esc_down, sample) = (mac::esc_down, mac::sample);
     #[cfg(target_os = "windows")]
     let mut polls = Polls::default();
     #[cfg(target_os = "windows")]

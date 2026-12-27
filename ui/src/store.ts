@@ -68,8 +68,10 @@ export type Message = {
 
 /** `api`: Hope's own agent with the user's key (Settings › AI); `note` says what it needs. */
 export type Agent = { id: string; name: string; installed: boolean; version?: string; problem?: string; api?: boolean; note?: string };
-/** `mac`: only on macOS (Apple Notes); the Permissions page hides it elsewhere. */
-export type ModeRow = { action: string; label: string; mode: "auto" | "always" | "ask" | "never"; choices?: string[]; mac?: boolean; beta?: boolean };
+/** `mac`: not on every system (Apple Notes: macOS only); `windows`: of those, on Windows too. The
+ * Permissions page hides a row where it isn't (`onThisSystem`). */
+export type ModeRow = { action: string; label: string; mode: "auto" | "always" | "ask" | "never"; choices?: string[]; mac?: boolean; windows?: boolean; beta?: boolean };
+export const onThisSystem = (r: ModeRow) => !r.mac || window.hope.platform === "darwin" || (!!r.windows && window.hope.platform === "win32");
 export type LedgerRow = { id: number; threadId?: string; action: string; target: string; decision: string; detail: string; at: number };
 export type View = "chat" | "new" | "permissions" | "settings" | "activity" | "fixes" | "schedules";
 export type Schedule = {

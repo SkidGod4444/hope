@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { ChevronDown, Search, ShieldCheck } from "lucide-react";
-import { setMode, useStore, type ModeRow } from "./store";
+import { onThisSystem, setMode, useStore, type ModeRow } from "./store";
 import { Segmented, PageShell, SectionTitle, Tabs } from "./ui";
 import { Connectors, isConnectorAction } from "./Connectors";
 import { BETA_NOTE, BetaPill } from "./Beta";
@@ -110,13 +110,13 @@ const GROUPS: [Part, string, string[]][] = [
   ["computer", "Screen and keyboard", ["look-screen", "point", "click", "type", "selection-read", "clipboard-read", "clipboard-write"]],
   ["apps", "Notes, Mail and Messages", ["notes-read", "notes-write", "mail-read", "mail-draft", "messages-read"]],
   ["apps", "Calendar and Reminders", ["apple-calendar-read", "apple-calendar-write", "reminders-read", "reminders-write"]],
-  ["apps", "Shortcuts, browser and passwords", ["shortcuts-read", "shortcuts-run", "browser-read", "password-fill"]],
+  ["apps", mac() ? "Shortcuts, browser and passwords" : "Browser and passwords", ["shortcuts-read", "shortcuts-run", "browser-read", "password-fill"]],
   ["computer", "Other", []],
 ];
 const GROUPED = new Set(GROUPS.flatMap(([, , list]) => list));
 /** The rows whose words point to the off-limits list under them. */
 const POINTS_BELOW = ["run-command", "write-file", "documents-read"];
-/** Whether a row sits on the Apps part (the Mac's own apps; no such rows elsewhere). */
+/** Whether a row sits on the Apps part (the Mac's own apps, and what isn't on every system). */
 const isApp = (action: string) => GROUPS.some(([part, , list]) => part === "apps" && list.includes(action));
 
 function PermissionRow({ r }: { r: ModeRow }) {
@@ -200,7 +200,7 @@ function Actions({ part }: { part: "computer" | "apps" }) {
   const modes = useStore((s) => s.modes);
   const [find, setFind] = useState("");
   const q = find.trim().toLowerCase();
-  const rows = modes.filter((r) => !isConnectorAction(r.action) && (!r.mac || mac()) && (!q || r.label.toLowerCase().includes(q)));
+  const rows = modes.filter((r) => !isConnectorAction(r.action) && onThisSystem(r) && (!q || r.label.toLowerCase().includes(q)));
   const groups = GROUPS.filter(([p]) => q || p === part)
     .map(([, title, list]) => [title, list.length ? list.flatMap((a) => rows.filter((r) => r.action === a)) : rows.filter((r) => !GROUPED.has(r.action))] as const)
     .filter(([, list]) => list.length);
@@ -264,8 +264,8 @@ let lastPart: Part = "computer";
 
 export function Permissions() {
   const [part, setPart] = useState<Part>(lastPart);
-  // The Apps part is the Mac's own apps: only where a row of theirs is drawn.
-  const hasApps = useStore((s) => s.modes.some((r) => isApp(r.action) && (!r.mac || mac())));
+  // The Apps part: the Mac's own apps, and passwords on Windows. Only where a row of it is drawn.
+  const hasApps = useStore((s) => s.modes.some((r) => isApp(r.action) && onThisSystem(r)));
   const parts = PARTS.filter(([p]) => p !== "apps" || hasApps);
   const shown = parts.some(([p]) => p === part) ? part : "computer";
   const show = (p: Part) => {

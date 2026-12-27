@@ -161,16 +161,16 @@ const SHOTS = [
     HOPE_SHORTCUTS_LOG: path.join(os.tmpdir(), "hope-snap-shortcuts.jsonl"),
     HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "approval-shortcut.js"),
   }]]),
-  // The card before a password manager's fill, in the chat and beside the pointer (macOS's tool, so
-  // only in the Mac's own pages, not the other systems' pages a Mac draws).
-  ...(tag === "darwin" ? ["main", "caption"].map((view) => [view === "main" ? "approval-fill" : "caption-approval-fill", view, {
-    HOPE_INPUT_STUB: "front:Google Chrome|com.google.Chrome|web",
+  // The card before a password manager's fill, in the chat and beside the pointer (macOS's and
+  // Windows' tool; the shortcut in it is the core's, so not drawn for the other system).
+  ...(tag === process.platform && tag !== "linux" ? ["main", "caption"].map((view) => [view === "main" ? "approval-fill" : "caption-approval-fill", view, {
+    HOPE_INPUT_STUB: tag === "win32" ? "front:Google Chrome|chrome.exe|web" : "front:Google Chrome|com.google.Chrome|web",
     HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "approval-fill.js"),
   }]) : []),
   // Settings (bottom of the sidebar, or ⌘,): the look, keys, voice and updates; Permissions keeps every safety control.
   ["settings", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "settings.js") }],
-  // The password manager's row, on a Mac's page only (core/src/tools/fill.rs).
-  ...(tag === "darwin" ? [["permissions-fill", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "permissions-fill.js") }]] : []),
+  // The password manager's row, where Hope can fill (core/src/tools/fill.rs).
+  ...(tag !== "linux" ? [["permissions-fill", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "permissions-fill.js") }]] : []),
   ["permissions-voice", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "permissions-voice.js") }],
   // Settings › Look: the other theme picked; the window's colours follow (drawn in the one picked).
   ["permissions-theme", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "permissions-theme.js") }],
@@ -623,11 +623,12 @@ for (const theme of ["light", "dark"])
         res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
       } catch {}
       const is = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      const mac = tag === "darwin";
       const ok = res?.found && is(res.choices, ["Ask", "Never"]) && is(res.managers, ["1Password", "Bitwarden, Dashlane", "KeePassXC", "Other"])
-        && is(res.first, ["1Password", "⌘\\"]) && is(res.second, ["Bitwarden, Dashlane", "⇧⌘L", "cmd+shift+l"]) && res.focused
-        && res.plain?.[0] === "cmd+shift+l" && /⌘, ⌃ or ⌥/.test(res.plain?.[1] ?? "") && is(res.other, ["Other", "⌥⌘J", "option+cmd+j"]) && res.never;
+        && is(res.first, ["1Password", mac ? "⌘\\" : "Ctrl+\\"]) && is(res.second, ["Bitwarden, Dashlane", ...(mac ? ["⇧⌘L", "cmd+shift+l"] : ["Ctrl+Shift+L", "ctrl+shift+l"])]) && res.focused
+        && res.plain?.[0] === res.second[2] && (mac ? /⌘, ⌃ or ⌥/ : /Ctrl or Alt/).test(res.plain?.[1] ?? "") && is(res.other, ["Other", ...(mac ? ["⌥⌘J", "option+cmd+j"] : ["Ctrl+Alt+J", "ctrl+option+j"])]) && res.never;
       if (!ok) problems.push(`${name} ${theme}: the fill row should offer Ask and Never, and take the shortcut by the manager's name or as pressed (${JSON.stringify(res)})`);
-      else note += " Ask or Never; 1Password ⌘\\, Bitwarden ⇧⌘L, or the one pressed";
+      else note += ` Ask or Never; 1Password ${res.first[1]}, Bitwarden ${res.second[1]}, or the one pressed`;
     }
     if (name === "permissions-microsoft") {
       let res = null;

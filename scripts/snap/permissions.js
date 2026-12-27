@@ -31,7 +31,8 @@
   // not an account's, and a Mac row only on a Mac). Then one row marked beta for a moment, so the
   // pill is drawn even while no feature is beta.
   const pilled = () => across(() => [...document.querySelectorAll("[data-permission-rows] span")].filter((s) => s.textContent === "Beta").map((s) => s.previousElementSibling?.textContent));
-  const drawn = (r) => !(r.mac && window.hope.platform !== "darwin") && rows.includes(r.label);
+  const here = window.hope.platform;
+  const drawn = (r) => (!r.mac || here === "darwin" || (r.windows && here === "win32")) && rows.includes(r.label);
   const beta = { want: dm.get().modes.filter((r) => r.beta && drawn(r)).map((r) => r.label).sort(), got: (await pilled()).sort() };
   const real = dm.get().modes;
   dm.set({ modes: real.map((r) => (r.action === "read-file" ? { ...r, beta: true } : r)) });

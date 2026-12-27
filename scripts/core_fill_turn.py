@@ -8,17 +8,19 @@ script standing in for the app (which app is in front, and the keys pressed). Th
    presses everything else as before;
  - the shortcut can be changed in Settings, to one with cmd, ctrl or option;
  - the activity log has the shortcut and the app's name.
-macOS and Linux. Usage: python3 -I core_fill_turn.py <core> <data-dir>"""
+Every system (on Windows with no stand-in: the tool is really offered there). Usage: python3 -I core_fill_turn.py <core> <data-dir>"""
 import json, os, queue, sqlite3, subprocess, sys, tempfile, threading, time
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 core, data = sys.argv[1], sys.argv[2]
 results = []
 CMD = "cmd" if sys.platform == "darwin" else "ctrl"  # "cmd" means Ctrl elsewhere (tools.rs parse_keys)
-CHROME = "Google Chrome|com.google.Chrome|web"
+WIN = sys.platform == "win32"
+CHROME = "Google Chrome|chrome.exe|web" if WIN else "Google Chrome|com.google.Chrome|web"
 
 class Core:
     def __init__(self):
-        env = dict(os.environ, HOPE_DATA_DIR=data, HOPE_APPROVAL_MIN_MS="0", HOPE_OSASCRIPT="/usr/bin/false", HOPE_COUNTDOWN_MS="300")
+        env = dict(os.environ, HOPE_DATA_DIR=data, HOPE_APPROVAL_MIN_MS="0", HOPE_COUNTDOWN_MS="300")
+        if not WIN: env["HOPE_OSASCRIPT"] = "/usr/bin/false"
         self.p = subprocess.Popen([core], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(os.path.join(data, "core-stderr.log"), "a"),
                                   env=env, text=True, encoding="utf-8", bufsize=1)
         self.q = queue.Queue(); self.n = 0; self.cards = []; self.keys = []; self.decision = "once"
@@ -84,17 +86,18 @@ tool, status, out = c.send(chat, "fillpw", decision="deny")
 check("declined: nothing is pressed", status == "failed" and "declined" in out and len(c.cards) == 1 and not c.keys, f"{status} {c.keys} {out!r}")
 
 # ---------- only into the browser the card named ----------
-for name, after in [("another app", "Messages|com.apple.MobileSMS"), ("another browser", "Safari|com.apple.Safari|web"), ("Hope itself, or unknown", "")]:
+for name, after in [("another app", "Phone Link|phoneexperiencehost.exe" if WIN else "Messages|com.apple.MobileSMS"),
+                    ("another browser", "Microsoft Edge|msedge.exe|web" if WIN else "Safari|com.apple.Safari|web"), ("Hope itself, or unknown", "")]:
     tool, status, out = c.send(chat, "fillpw", after=after)
     check(f"in front after the yes: {name}: nothing is pressed", len(c.cards) == 1 and status == "failed" and not c.keys and "nothing was pressed" in out, f"{status} {c.keys} {out!r}")
-for name, front in [("not a browser", "Code|com.microsoft.VSCode"), ("unknown", "")]:
+for name, front in [("not a browser", "Code|code.exe" if WIN else "Code|com.microsoft.VSCode"), ("unknown", "")]:
     tool, status, out = c.send(chat, "fillpw", front=front)
     check(f"in front at the start: {name}: refused before any card", status == "failed" and not c.cards and not c.keys and "browser" in out, f"{status} {out!r}")
-tool, status, out = c.send(chat, "fillpw", front="Firefox|org.mozilla.firefox")
+tool, status, out = c.send(chat, "fillpw", front="Firefox|firefox.exe" if WIN else "Firefox|org.mozilla.firefox")
 check("a browser known only by its id counts", status == "done" and c.keys == [FILL], f"{status} {c.keys} {out!r}")
 
 # ---------- press_keys can't do it instead ----------
-known = ["cmd+\\", "Command+\\", "⌘+\\", "cmd+shift+l", "shift+cmd+L"] + (["ctrl+shift+u", "ctrl+shift+p"] if CMD == "cmd" else [])
+known = ["cmd+\\", "Command+\\", "⌘+\\", "cmd+shift+l", "shift+cmd+L"] + (["ctrl+shift+u", "ctrl+shift+p"] if CMD == "cmd" else ["alt+shift+u", "Shift+Alt+P"])
 bad = []
 for k in known:
     tool, status, out = c.send(chat, f"keys {k}")

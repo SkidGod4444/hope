@@ -821,7 +821,7 @@ impl App {
         let modes: Vec<Value> = Action::ALL
             .iter()
             .map(|a| {
-                json!({ "action": a.key(), "label": a.label(), "mode": self.mode(*a).key(), "choices": a.choices(), "mac": a.mac_only(), "beta": a.beta() })
+                json!({ "action": a.key(), "label": a.label(), "mode": self.mode(*a).key(), "choices": a.choices(), "mac": a.mac_only(), "windows": a.windows_too(), "beta": a.beta() })
             })
             .collect();
         let mut prefs = serde_json::Map::new();
