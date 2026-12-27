@@ -38,8 +38,8 @@ export function createInput(h) {
     return { x, y };
   }
 
-  /** What's at the point, as the system's accessibility labels it (macOS; "" elsewhere, or when it
-   * doesn't answer quickly). It never holds the click up for long and never stops it. */
+  /** What's at the point, as the system's accessibility labels it (macOS and Windows; "" elsewhere, or
+   * when it doesn't answer quickly). It never holds the click up for long and never stops it. */
   async function elementAt(at) {
     const f = h.addon()?.elementAt;
     if (typeof f !== "function") return "";
@@ -352,7 +352,7 @@ export function createInput(h) {
   /** What's at a point, before a click (the core counts down Buy, Pay, Send…: policy::click_kind).
    * Nothing moves and nothing is pressed; "" when unknown. */
   async function elementOf({ x, y }) {
-    if (h.stub() || !mac) return { log: "what's at a point: not known here", note: "" };
+    if (h.stub() || !(mac || platform === "win32")) return { log: "what's at a point: not known here", note: "" };
     return { log: "looked at what's at a point", note: await elementAt(nativePoint(x, y)) };
   }
 

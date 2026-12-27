@@ -1530,7 +1530,11 @@ impl napi::Task for ElementTask {
         {
             Ok(if self.0.is_finite() && self.1.is_finite() { ax::element_at(self.0, self.1) } else { String::new() })
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "windows")]
+        {
+            Ok(if self.0.is_finite() && self.1.is_finite() { element::win::at(self.0, self.1) } else { String::new() })
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
             let _ = (self.0, self.1);
             Ok(String::new())
@@ -1542,9 +1546,9 @@ impl napi::Task for ElementTask {
     }
 }
 
-/// What's at a point of the screen (macOS points), as the accessibility tree labels it: "button
-/// “Send”". A label only, never a field's contents. Resolves "" when unknown, when it's Hope's
-/// own, and on other systems.
+/// What's at a point of the screen (macOS points, Windows' physical pixels), as the accessibility
+/// tree labels it: "button “Send”". A label only, never a field's contents. Resolves "" when unknown,
+/// when it's Hope's own, and on Linux.
 #[napi]
 pub fn element_at(x: f64, y: f64) -> napi::bindgen_prelude::AsyncTask<ElementTask> {
     napi::bindgen_prelude::AsyncTask::new(ElementTask(x, y))
@@ -2385,6 +2389,7 @@ pub fn calendar_create_reminder(title: String, list: String, due: Vec<i64>, note
 }
 
 mod selection;
+mod element;
 
 /// Reads the selected text on a worker thread (`max`: characters at most); resolves JSON text.
 pub struct SelectionTask(u32);

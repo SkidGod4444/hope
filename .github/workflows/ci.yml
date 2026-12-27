@@ -162,7 +162,7 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1440x900x24" node scripts/check_selection_live.mjs
           else node scripts/check_selection_live.mjs; fi
-          cargo test --manifest-path native/Cargo.toml --lib selection
+          cargo test --manifest-path native/Cargo.toml --lib -- selection element
       # macOS: a shortcut's key on the French, German and US layouts' own data, and reminders' dates
       # in Gregorian whatever calendar the Mac shows (made-up dates; nothing of the runner changes).
       - name: Shortcut keys by layout, reminder dates (macOS)

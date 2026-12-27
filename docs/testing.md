@@ -81,6 +81,7 @@ python3 -I scripts/check_deepgram_live.py core/target/debug/hope-core <.env file
 node scripts/check_follow.mjs      # where the card goes as it follows the pointer (never on it, on screen, no flapping); moving toward it holds it
 node scripts/check_dictation.mjs   # dictation: words fed to the core (no mic) typed exactly through input.mjs (fake addon); refusals type nothing
 node scripts/check_dictation_keys_live.mjs   # Windows, Linux X11: Right Ctrl, then Ctrl twice, pressed for real (addon), the core starts/ends/cancels a dictation
+node scripts/check_countdown_live.mjs   # CI's Windows only: Send in a desktop window and in Edge counts down for real, Esc twice stops it, Cancel is clicked at once, no field's words are read
 node scripts/check_dictation_press.mjs   # Wayland's pressed shortcut: start, end a moment later, double tap, stop key, the desktop asking first
 node scripts/check_location.mjs    # find_location asked of this system for real (addon): a known answer in time, never the place printed
 node scripts/check_updates.mjs     # the new-version check reads GitHub's answer right (stand-ins; --live asks GitHub once)
