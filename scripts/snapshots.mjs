@@ -212,12 +212,12 @@ const SHOTS = [
 ];
 const problems = [];
 // The New bot editor's chips, a Mac's page (the Mac's own apps: reading in the first group, changes
-// with the accounts); other systems' pages have 15 and 7.
-const BOT_PILLS_MAC = "23,11";
+// with the accounts); Windows' has the browser's tab and flows, other systems' neither.
+const BOT_PILLS = { darwin: "23,11", win32: "17,7", linux: "15,7" };
 const MAC_ONLY = ["notes-read", "notes-write", "mail-read", "mail-draft", "messages-read", "apple-calendar-read", "apple-calendar-write", "reminders-read", "reminders-write", "shortcuts-read", "shortcuts-run", "browser-read", "password-fill"];
 // The core's default for a new bot, as the page sees it: a Mac drawing another system's page has a
 // core that offers the Mac's apps, which that page doesn't show.
-const botCore = (res) => (res.coreDefault ?? []).filter((k) => res.platform === "darwin" || !MAC_ONLY.includes(k));
+const botCore = (res) => (res.coreDefault ?? []).filter((k) => res.platform === "darwin" || !MAC_ONLY.includes(k) || (res.platform === "win32" && k === "browser-read"));
 // HOPE_SNAPSHOT_ONLY=caption,caption-stream: just those views.
 const only = process.env.HOPE_SNAPSHOT_ONLY?.split(",").map((s) => s.trim()).filter(Boolean);
 
@@ -468,11 +468,11 @@ for (const theme of ["light", "dark"])
       const good =
         name === "bots-new"
           ? res?.groups?.join() === "On this computer,Changes in your accounts (sending, posting, editing)" &&
-            res.pills?.join() === (res.platform === "darwin" ? BOT_PILLS_MAC : "15,7") &&
+            res.pills?.join() === BOT_PILLS[res.platform] &&
             res.on?.[0]?.length === botCore(res).length &&
             res.on?.[1]?.length === 0 &&
             !res.coreDefault.some((k) => accounts.includes(k)) &&
-            res.summary?.some((s) => /No account changes(, Messages or running Shortcuts)?; the rest Permissions allows$/.test(s)) &&
+            res.summary?.some((s) => /No account changes(, Messages or running Shortcuts| or running flows)?; the rest Permissions allows$/.test(s)) &&
             res.summary?.some((s) => /^Runs on Claude \(your API key\) · Haiku 5\.5 · /.test(s)) &&
             res.model?.value === "claude-haiku-5-5" &&
             res.model?.options?.join() === "On Sonnet 5.5,On Haiku 5.5" &&
@@ -480,7 +480,7 @@ for (const theme of ["light", "dark"])
             // The chips are behind one line until it's opened: closed first, no chip showing, the line saying where they stand.
             res.closed?.is === true &&
             res.closed.chips === 0 &&
-            /No account changes(, Messages or running Shortcuts)?; the rest Permissions allows$/.test(res.closed.line ?? "") &&
+            /No account changes(, Messages or running Shortcuts| or running flows)?; the rest Permissions allows$/.test(res.closed.line ?? "") &&
             res.opened === true
           : name === "schedules-delete"
             ? res?.dialog === "Delete this schedule?" && /won't run again/.test(res.text ?? "") && res.focused === "Cancel" && res.faded === 0 && res.rows === 5 && res.left === 5 && res.inView === true
@@ -593,15 +593,17 @@ for (const theme of ["light", "dark"])
       else note += ` "${res.why}", no countdown, ${res.buttons.join(" · ")}`;
     }
     if (name === "permissions") {
-      // The Mac's own apps' rows on a Mac only (a Mac drawing Windows' page has none).
+      // The Mac's own apps' rows on a Mac only; Windows has two of them: the browser's tab, and its
+      // shortcuts, which are Power Automate's flows.
       let res = null;
       try {
         res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
       } catch {}
       const mac = res?.platform === "darwin";
       const rows = ["notesRead", "notesWrite", "mailRead", "mailDraft", "messagesRead", "messagesExplained", "calendarRead", "calendarWrite", "remindersRead", "remindersWrite", "shortcutsRead", "shortcutsRun", "browserRead"];
-      if (!res || rows.some((k) => res[k] !== mac)) problems.push(`${name} ${theme}: the Mac apps' rows (Notes, Mail, Messages, Calendar, Reminders, Shortcuts, browser) should be ${mac ? "shown" : "hidden"} (${JSON.stringify(res)})`);
-      else note += mac ? " Notes, Mail, Messages, Calendar, Reminders, Shortcuts and browser rows shown" : " no Mac app rows";
+      const here = (k) => mac || (res?.platform === "win32" && ["shortcutsRun", "browserRead"].includes(k));
+      if (!res || rows.some((k) => res[k] !== here(k))) problems.push(`${name} ${theme}: the Mac apps' rows (Notes, Mail, Messages, Calendar, Reminders, Shortcuts, browser) should be ${mac ? "shown" : "hidden"} (${JSON.stringify(res)})`);
+      else note += mac ? " Notes, Mail, Messages, Calendar, Reminders, Shortcuts and browser rows shown" : res.platform === "win32" ? " of the Mac apps' rows, flows and the browser only" : " no Mac app rows";
       if (res?.selectionRead !== true) problems.push(`${name} ${theme}: the "Read what you've selected" row should show on every system`);
       else note += "; selected text row shown";
       const b = res?.beta;

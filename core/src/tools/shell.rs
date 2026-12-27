@@ -31,6 +31,7 @@ pub fn opens(command: &str) -> Option<Opens> {
 
 /// The app among `known` (its name, its id) that `name` means: the same name, letter case aside. Never
 /// one that takes a program off the computer. Otherwise the closest names, for the agent to choose from.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn pick<'a>(known: &'a [(String, String)], name: &str) -> Result<&'a (String, String), String> {
     let want = name.trim().to_lowercase();
     let removes = |n: &str| n.to_lowercase().contains("uninstall");
@@ -122,9 +123,7 @@ mod win {
         match what {
             // What the default browser's own links go through; no shell reads the address.
             Opens::Page(address) => {
-                let mut c = Command::new(system32().join("rundll32.exe"));
-                c.raw_arg(format!("url.dll,FileProtocolHandler {address}"));
-                start(c)?;
+                open_link(address)?;
                 Ok(format!("exit code 0\nOpened {address} in the default browser."))
             }
             Opens::App(name) => {
@@ -136,6 +135,29 @@ mod win {
                 Ok(format!("exit code 0\nOpened {name}."))
             }
         }
+    }
+
+    /// Opens an address or a link with whatever Windows opens that kind with.
+    pub fn open_link(link: &str) -> Result<(), String> {
+        let mut c = Command::new(system32().join("rundll32.exe"));
+        c.raw_arg(format!("url.dll,FileProtocolHandler {link}"));
+        start(c)
+    }
+
+    /// Whether a program here opens links that begin with `scheme:` (AssocQueryString, which knows
+    /// apps from the Microsoft Store too).
+    pub fn opens_links(scheme: &str) -> bool {
+        #[link(name = "shlwapi")]
+        unsafe extern "system" {
+            fn AssocQueryStringW(flags: u32, what: i32, assoc: *const u16, extra: *const u16, out: *mut u16, len: *mut u32) -> i32;
+        }
+        const IS_PROTOCOL: u32 = 0x1000;
+        const FRIENDLY_APP_NAME: i32 = 4;
+        let scheme: Vec<u16> = scheme.encode_utf16().chain([0]).collect();
+        let (mut name, mut len) = ([0u16; 512], 512u32);
+        // SAFETY: both strings end in a zero, and `len` is what `name` holds.
+        let said = unsafe { AssocQueryStringW(IS_PROTOCOL, FRIENDLY_APP_NAME, scheme.as_ptr(), std::ptr::null(), name.as_mut_ptr(), &mut len) };
+        said == 0 && name[0] != 0
     }
 
     fn start(mut c: Command) -> Result<(), String> {
@@ -152,7 +174,8 @@ mod win {
             .stdin(Stdio::null())
             .kill_on_drop(true)
             .creation_flags(0x0800_0000);
-        clean_env(&mut c);
+        // Windows' own program and Hope's own words, so with the whole environment: without it this
+        // takes 12 to 25 s in place of one (measured 2026-12-28).
         let out = tokio::time::timeout(std::time::Duration::from_secs(20), c.output())
             .await
             .map_err(|_| "Windows took too long to list its apps.".to_string())?
@@ -197,6 +220,13 @@ mod tests {
         assert_eq!(pick(&known, "uninstall zoom").unwrap_err(), "There's no app called “uninstall zoom” in the Start menu.");
         assert_eq!(pick(&known, "Zoom").unwrap_err(), "There's no app called “Zoom” in the Start menu. Close to it: Zoom Workplace.");
         assert_eq!(pick(&known, "Paint").unwrap_err(), "There's no app called “Paint” in the Start menu.");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_knows_which_links_it_opens() {
+        assert!(opens_links("https"));
+        assert!(!opens_links("hope-made-up-scheme"));
     }
 
     #[test]

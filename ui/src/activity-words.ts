@@ -29,7 +29,8 @@ const WHAT: Record<string, string> = {
   "reminders-read": "Read Reminders",
   "reminders-write": "New reminder",
   "shortcuts-read": "List Shortcuts",
-  "shortcuts-run": "Run a Shortcut",
+  // (On Windows, Power Automate's flows. This file is read without a window too: check_activity.ts.)
+  "shortcuts-run": globalThis.window?.hope?.platform === "win32" ? "Run a flow" : "Run a Shortcut",
   "browser-read": "Browser tab",
   "clipboard-read": "Read clipboard",
   "clipboard-write": "Copy",

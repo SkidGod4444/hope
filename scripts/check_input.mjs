@@ -404,9 +404,9 @@ function waylandRig({ missing = "", caps = false, glide = async () => 0, cancell
   const on = (platform, more = {}) => createInput({ addon: () => addon, screen: {}, platform, refuseOwn: () => {}, refuseKeyboard: () => {}, needAccess: () => {}, cancelled: () => false, stub: () => false, webBrowsers: async () => list, ...more });
   const tried = async (f) => { try { return await f(); } catch (e) { return { error: e.message }; } };
   const seen = await tried(() => on("win32").browsersHere());
-  ok(JSON.parse(seen.note ?? "{}").apps?.length === 3 && !/chrome/i.test(seen.log), "windows: the core gets the list");
+  ok(seen.data?.apps?.length === 3 && !/chrome/i.test(seen.log), "windows: the core gets the list");
   const tab = await tried(() => on("win32").frontTab({ program: list?.[0].id }));
-  ok(JSON.parse(tab.note ?? "{}").url === "https://example.com/?code=SECRET-9" && !/SECRET|Made-up/.test(tab.log), `windows: the core gets the tab, and the log neither its address nor its title (${tab.log ?? tab.error})`);
+  ok(tab.data?.url === "https://example.com/?code=SECRET-9" && !/SECRET|Made-up/.test(tab.log), `windows: the core gets the tab, and the log neither its address nor its title (${tab.log ?? tab.error})`);
   for (const [what, r] of [["one that doesn't answer", await tried(() => on("win32").frontTab({ program: "c:\\x.exe" }))], ["another system", await tried(() => on("linux").frontTab({ program: list?.[0].id }))], ["no list", await tried(() => on("win32", { webBrowsers: async () => { throw new Error("made up"); } }).browsersHere())]])
     ok(/Ask the user to paste the address/.test(r.error ?? ""), `windows: a tab that can't be read says so: ${what} (${r.error ?? JSON.stringify(r)})`);
 }

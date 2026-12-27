@@ -91,6 +91,8 @@ export const MAY: [string, string][] = [
         ["shortcuts-run", "Run Shortcuts"],
       ] as [string, string][])
     : []),
+  // Power Automate's flows are Windows' shortcuts (core/src/tools/flows.rs).
+  ...(WINDOWS ? ([["shortcuts-run", "Run flows"]] as [string, string][]) : []),
   ...(MAC || WINDOWS ? ([["browser-read", "Read browser tab"]] as [string, string][]) : []),
   ["clipboard-read", "Read clipboard"],
   ["clipboard-write", "Copy to clipboard"],
@@ -135,10 +137,11 @@ export function mayText(may: string[]) {
   const no = MAY_ALL.filter(([k]) => !may.includes(k)).map(([k]) => k);
   if (!no.length) return "May do what Permissions allows";
   if (no.length === MAY_ACCOUNTS.length && MAY_ACCOUNTS.every(([k]) => no.includes(k))) return "No account changes; the rest Permissions allows";
-  // A new bot on a Mac: no account changes, and not your Messages or running Shortcuts either (team.rs, policy.rs).
+  // A new bot on a Mac: no account changes, and not your Messages or running Shortcuts either (on
+  // Windows: running flows; team.rs, policy.rs).
   const lacks = NEW_LACKS.filter((k) => MAY.some(([x]) => x === k));
   if (no.length === MAY_ACCOUNTS.length + lacks.length && lacks.every((k) => no.includes(k)) && MAY_ACCOUNTS.every(([k]) => no.includes(k)))
-    return "No account changes, Messages or running Shortcuts; the rest Permissions allows";
+    return `No account changes${WINDOWS ? " or running flows" : ", Messages or running Shortcuts"}; the rest Permissions allows`;
   if (!yes.length) return "Only answers and hands over";
   return no.length < yes.length ? `May do all but: ${no.map(label).join(", ")}` : `May: ${yes.map(label).join(", ")}`;
 }

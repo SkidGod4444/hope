@@ -496,6 +496,22 @@ pub fn check_shortcut_run(thread_id: &str, name: &str) -> Result<(), String> {
     })
 }
 
+/// Whether this chat may run the Power Automate flow named `name` (tools/flows.rs): one of the user's
+/// messages in it holds every word of the name. Windows can't list the flows, so saying "flow" isn't
+/// enough: the agent could only be guessing which.
+pub fn check_flow_run(thread_id: &str, name: &str) -> Result<(), String> {
+    let lower = name.to_lowercase();
+    let want = words_of(&lower);
+    let said = |t: &Asked| !want.is_empty() && t.messages.iter().any(|m| want.iter().all(|w| m.iter().any(|x| x == w)));
+    decide(thread_id, "Power Automate flows", said).map_err(|e| {
+        if e.starts_with("The user hasn't asked") {
+            format!("No message of the user's in this chat names the flow \"{name}\", so Hope won't run it. Windows can't list their flows: ask the user which one, by its exact name.")
+        } else {
+            e
+        }
+    })
+}
+
 /// Whether this chat may put text on the clipboard (tools/clipboard.rs): one of the user's own
 /// messages in this conversation asked to copy ("copy that", "put it on my clipboard", "कॉपी करो"),
 /// so a web page the agent reads can't plant a command there for the user to paste. Never a

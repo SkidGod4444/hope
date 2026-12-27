@@ -61,6 +61,7 @@ const TOOLS: &[(&str, Option<&str>)] = &[
     ("create_note", Some(DAY)),
     ("list_shortcuts", Some(WORK)),
     ("run_shortcut", Some(WORK)),
+    ("run_flow", Some(WORK)),
     ("read_browser_tab", None),
     // remind.rs
     ("set_quick_reminder", Some(DAY)),
@@ -148,7 +149,7 @@ mod tests {
         }
         // and nothing in the table that Hope no longer offers (some are listed only where the system
         // has them, or once an account is connected)
-        let conditional = ["click", "scroll", "drag", "type_text", "press_keys", "fill_login", "connected_accounts", "messages_status"];
+        let conditional = ["click", "scroll", "drag", "type_text", "press_keys", "fill_login", "run_flow", "connected_accounts", "messages_status"];
         for (n, _) in TOOLS {
             assert!(names.iter().any(|m| m == n) || conditional.contains(n), "{n} is no tool of Hope's any more");
         }

@@ -53,6 +53,7 @@ jobs:
         run: |
           r=0
           python -I scripts/core_fill_turn.py core/target/debug/hope-core.exe "$(mktemp -d)" || r=1
+          python -I scripts/core_flows_turn.py core/target/debug/hope-core.exe "$(mktemp -d)" || r=1
           python -I scripts/core_smoke.py core/target/debug/hope-core.exe "$(mktemp -d)" || r=1
           exit $r
       - name: The core's own tests

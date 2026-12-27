@@ -180,6 +180,8 @@ impl Action {
             Action::RemindersRead => "Read your Reminders",
             Action::RemindersWrite => "Add reminders",
             Action::ShortcutsRead => "See your Shortcuts",
+            // On Windows these are Power Automate's flows (tools/flows.rs).
+            Action::ShortcutsRun if cfg!(windows) => "Run your Power Automate flows",
             Action::ShortcutsRun => "Run your Shortcuts",
             Action::BrowserRead => "Read your browser's front tab",
             Action::ClipboardRead => "Read your clipboard",
@@ -308,7 +310,7 @@ impl Action {
 
     /// Of those, what Hope does on Windows as well.
     pub fn windows_too(self) -> bool {
-        matches!(self, Action::PasswordFill | Action::BrowserRead)
+        matches!(self, Action::PasswordFill | Action::BrowserRead | Action::ShortcutsRun)
     }
 
     /// What a new bot starts without: changes in the user's accounts, their Messages, running
@@ -1303,7 +1305,7 @@ mod tests {
 
     #[test]
     fn what_hope_does_on_windows_too() {
-        assert!(Action::PasswordFill.windows_too() && Action::BrowserRead.windows_too());
+        assert!(Action::PasswordFill.windows_too() && Action::BrowserRead.windows_too() && Action::ShortcutsRun.windows_too());
         // Only ever some of what isn't on every system; the Mac's own apps stay the Mac's.
         assert!(Action::ALL.iter().all(|a| !a.windows_too() || a.mac_only()));
         assert!(!Action::NotesRead.windows_too() && !Action::MessagesRead.windows_too());

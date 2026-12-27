@@ -2392,10 +2392,11 @@ async function inputForCore(m) {
       throw new Error(
         `That point is on Hope's own ${own} (on Wayland Hope can't tell where its windows are), so the ${m.kind} went to it and nothing in it was pressed. Nothing else was ${m.kind === "click" ? "clicked" : m.kind === "drag" ? "dragged" : "scrolled"}. Ask the user to move it out of the way, then look again.`,
       );
-    // A step answers a line for the log, or that and a note for the agent (what a click landed on).
+    // A step answers a line for the log, or that and a note for the agent (what a click landed on), or
+    // what it looked up (`data`: the browsers, a tab).
     const said = typeof done === "string" ? { log: done, note: "" } : done;
     log(`input: ${said.log}`);
-    await call("input.result", { requestId: m.requestId, ...(said.note ? { note: said.note } : {}) });
+    await call("input.result", { requestId: m.requestId, ...(said.note ? { note: said.note } : {}), ...(said.data ? { data: said.data } : {}) });
   } catch (err) {
     log(`input: ${m.kind}: ${err.message}`);
     call("input.result", { requestId: m.requestId, error: err.message }).catch(() => {});

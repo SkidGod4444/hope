@@ -388,6 +388,8 @@ impl App {
         let tx = self.inputs.lock().unwrap().remove(id).ok_or_else(|| anyhow!("no such input request"))?;
         let r = match p.get("error").and_then(Value::as_str) {
             Some(e) => Err(e.chars().take(300).collect()),
+            // What the app looked up (the browsers, a tab): whole, as JSON. An address can be long.
+            None if p.get("data").is_some_and(Value::is_object) => Ok(p["data"].to_string()),
             // What the click landed on, as the screen labels it: one line, short.
             None => Ok(p.get("note").and_then(Value::as_str).unwrap_or("").chars().filter(|c| !c.is_control()).take(160).collect::<String>().trim().to_string()),
         };

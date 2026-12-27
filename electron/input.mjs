@@ -419,7 +419,7 @@ export function createInput(h) {
   async function browsersHere() {
     const list = platform === "win32" && typeof h.webBrowsers === "function" ? await Promise.race([h.webBrowsers().catch(() => null), wait(3000).then(() => null)]) : null;
     if (!Array.isArray(list)) throw new Error("Hope can't tell which browsers are open right now. Ask the user to paste the address.");
-    return { log: "looked at which browsers are open", note: JSON.stringify({ apps: list }) };
+    return { log: "looked at which browsers are open", data: { apps: list } };
   }
 
   /** Windows: the address and title of the front tab of the browser whose program this is, never of a
@@ -428,7 +428,7 @@ export function createInput(h) {
     const f = h.addon()?.frontTab;
     const said = platform === "win32" && typeof f === "function" ? await Promise.race([f(String(program ?? ""), WAKING), wait(WAKING + 3000).then(() => "")]) : "";
     if (!said) throw new Error("Hope can't tell whether the browser's window is private right now, so it wasn't read. Ask the user to paste the address.");
-    return { log: "looked at the browser's front tab", note: said };
+    return { log: "looked at the browser's front tab", data: JSON.parse(said) };
   }
 
   return { nativePoint, clickAt, scrollAt, dragFrom, typeText, pressKeys, keyCodeOf, elementOf, frontApp, safariWindows, browsersHere, frontTab };

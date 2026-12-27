@@ -273,7 +273,7 @@ const ASK: Record<string, string> = {
   "notion-write": "create or change this in Notion",
   "calendar-write": "add or change this calendar event",
   "x-post": "post this on X",
-  "shortcuts-run": "run this shortcut",
+  "shortcuts-run": window.hope?.platform === "win32" ? "run this flow" : "run this shortcut",
   "clipboard-read": "read your clipboard",
   "clipboard-write": "copy this to your clipboard",
   "quick-reminders": "set reminders for you",

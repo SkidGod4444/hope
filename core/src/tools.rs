@@ -199,6 +199,7 @@ pub fn list() -> Value {
     tools.as_array_mut().expect("a list").extend(clipboard::list());
     tools.as_array_mut().expect("a list").extend(selection::list());
     tools.as_array_mut().expect("a list").extend(fill::list());
+    tools.as_array_mut().expect("a list").extend(flows::list());
     tools
 }
 
@@ -213,6 +214,7 @@ pub mod clipboard;
 mod selection;
 /// Signing in with the user's password manager: fill_login (tools/fill.rs).
 pub mod fill;
+pub mod flows;
 
 pub mod shell;
 
@@ -259,6 +261,7 @@ pub async fn call(app: &Arc<App>, thread: &Thread, name: &str, args: &Value) -> 
         _ if clipboard::owns(name) => clipboard::call(app, thread, name, args).await,
         _ if selection::owns(name) => selection::read(app, thread).await,
         fill::NAME => fill::call(app, thread).await,
+        flows::NAME => flows::call(app, thread, args).await,
         // The user's accounts (connectors/): each read only when the user asked for it in this chat.
         _ if crate::connectors::owns(name) => crate::connectors::call(app, thread, name, args).await,
         // Apple Notes (macapps/): read only when the user asked for their notes in this chat.

@@ -64,6 +64,9 @@ jobs:
           "$PY" -I scripts/core_microsoft_turn.py core/target/debug/hope-core "$(mktemp -d)"
           "$PY" -I scripts/core_selection_turn.py core/target/debug/hope-core "$(mktemp -d)"
           "$PY" -I scripts/core_fill_turn.py core/target/debug/hope-core "$(mktemp -d)"
+          "$PY" -I scripts/core_flows_turn.py core/target/debug/hope-core "$(mktemp -d)"
+          # Commands as Windows' own cmd runs them (Windows only; it says so elsewhere).
+          "$PY" -I scripts/core_windows_commands_turn.py core/target/debug/hope-core "$(mktemp -d)"
           "$PY" -I scripts/core_doccmd_turn.py core/target/debug/hope-core "$(mktemp -d)"
           # Claude and OpenAI with the user's own key: the bundled agent against stand-ins for both APIs.
           bun run agent-host
@@ -128,6 +131,8 @@ jobs:
           else node scripts/check_dictation_keys_live.mjs; fi
           # Send and Buy count down and Esc twice stops them, on a desktop window and a page in Edge, Chrome and Firefox.
           if [ "$RUNNER_OS" = Windows ]; then node scripts/check_countdown_live.mjs; fi
+          # Ctrl+Win held anywhere, with Start staying shut; and the front tab of Chrome and Edge, never of a private window.
+          if [ "$RUNNER_OS" = Windows ]; then node scripts/check_talk_keys_live.mjs && node scripts/check_tab_live.mjs; fi
       # The runner's own clipboard, through the core and the app's real code: made-up text another app
       # copied, read; a copy, read back by another app (and pbpaste / Get-Clipboard); a made-up password
       # with each of this system's hidden marks, refused. Linux: X11 (xvfb) here; GNOME Wayland in wayland-gnome.
@@ -384,7 +389,7 @@ jobs:
           python3 scripts/compare_snapshots.py shots/snapshots-macOS win32 shots/snapshots-Windows win32 6 bar,caption,caption-tags,caption-approval,setup,main,fixes,schedules,permissions
           python3 scripts/compare_snapshots.py shots/snapshots-macOS linux shots/snapshots-Linux linux 6 bar,caption,caption-tags,caption-approval,setup,main,fixes,schedules,permissions
       # 6 px: Windows/Linux scrollbars take room (macOS's float), which moves centred content 5 px.
-      # Not Permissions: the Mac's has a Keys section (the ⌥⌘ tap-and-hold is Mac-only). Each system's
+      # Not Permissions: the Mac's has a Keys section (the Mac's own apps' rows, and other keys). Each system's
       # own Permissions page is checked against the Mac's drawing of it in the step above.
       - name: The bar and history window are the same page on every system
         run: |

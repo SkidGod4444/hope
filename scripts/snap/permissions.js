@@ -57,7 +57,7 @@
     remindersRead: rows.includes("Read your Reminders"),
     remindersWrite: rows.includes("Add reminders"),
     shortcutsRead: rows.includes("See your Shortcuts"),
-    shortcutsRun: rows.includes("Run your Shortcuts"),
+    shortcutsRun: rows.includes(window.hope.platform === "win32" ? "Run your Power Automate flows" : "Run your Shortcuts"),
     browserRead: rows.includes("Read your browser's front tab"),
     clipboardRead: rows.includes("Read your clipboard"),
     clipboardWrite: rows.includes("Copy to your clipboard"),

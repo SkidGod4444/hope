@@ -105,7 +105,7 @@ createInterface({ input: core.stdout }).on("line", async (line) => {
   if (m.event !== "input.do") return;
   try {
     const r = await LOOKS[m.kind](m);
-    await call("input.result", { requestId: m.requestId, note: r.note });
+    await call("input.result", { requestId: m.requestId, data: r.data });
   } catch (e) {
     call("input.result", { requestId: m.requestId, error: e.message }).catch(() => {});
   }
