@@ -207,7 +207,9 @@ impl Graph<'_> {
         let a = a.map_err(|e| Fail::Other(http::redact(&e, &[self.token])))?;
         match a.status {
             200..=299 => Ok(if a.body.trim().is_empty() { json!({}) } else { a.json() }),
-            401 => Err(Fail::Unauthorized),
+            // OneNote lacking its own permission: signing in anew as before wouldn't add it, and Outlook
+            // still works.
+            401 => Err(onenote::said(&code_of(&a.json())).map(|w| Fail::Other(w.into())).unwrap_or(Fail::Unauthorized)),
             s => Err(Fail::Other(said(s, &a.json()))),
         }
     }
@@ -246,9 +248,13 @@ impl Graph<'_> {
     }
 }
 
+fn code_of(v: &Value) -> String {
+    v.pointer("/error/code").and_then(Value::as_str).unwrap_or("").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '.').take(60).collect()
+}
+
 /// What Graph's refusal says, in words (its code only: a message could carry anything).
 fn said(status: u16, v: &Value) -> String {
-    let code: String = v.pointer("/error/code").and_then(Value::as_str).unwrap_or("").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '.').take(60).collect();
+    let code = code_of(v);
     if let Some(words) = onenote::said(&code) {
         return words.into();
     }

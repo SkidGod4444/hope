@@ -188,7 +188,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if method == "GET" and parts[2:] == ["pages"]:
                     return self.reply(200, {"value": [PAGE] if "$filter" not in asked or "contains(tolower(title),'dal')" in asked else []})
                 if method == "GET" and parts[2:] == ["sections"]:
-                    return self.reply(200, {"value": [x for x in SECTIONS if (x["isDefault"] if "isDefault eq true" in asked else f"'{x['displayName'].lower()}'" in asked)]})
+                    found = [x for x in SECTIONS if (x["isDefault"] if "isDefault eq true" in asked else f"'{x['displayName'].lower()}'" in asked)]
+                    if "isShared" not in asked:  # OneNote gives a notebook's id and name unless asked for more
+                        found = [dict(x, parentNotebook={"displayName": x["parentNotebook"]["displayName"]}) for x in found]
+                    return self.reply(200, {"value": found})
                 if method == "GET" and parts[2:] == ["pages", PAGE["id"]]:
                     return self.reply(200, PAGE)
                 if method == "GET" and parts[2:] == ["pages", PAGE["id"], "content"]:

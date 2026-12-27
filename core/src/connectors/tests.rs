@@ -52,6 +52,10 @@ struct Mock {
     no_task_filter: bool,
     /// OneNote won't list every page of an account with this many sections (its error 20266).
     too_many_sections: bool,
+    /// OneNote refuses `$filter=isDefault` on sections (only shown for notebooks in its pages).
+    no_default_filter: bool,
+    /// OneNote says the sign-in lacks its permission (its error 40004), with this HTTP status.
+    no_notes_scope: Option<u16>,
     /// What the token address answers instead of tokens (Microsoft refusing an organization's sign-in).
     token_error: Option<Value>,
 }
@@ -396,6 +400,13 @@ async fn graph(State(m): State<Shared>, method: Method, uri: Uri, h: HeaderMap, 
             s.graph_writes.push((format!("POST {path}"), v));
             (StatusCode::CREATED, Json(json!({ "id": "new-task", "title": "as saved" }))).into_response()
         }
+        (_, ["me", "onenote", ..]) if s.no_notes_scope.is_some() => {
+            let status = StatusCode::from_u16(s.no_notes_scope.unwrap()).unwrap();
+            (status, Json(json!({ "error": { "code": "40004", "message": "secret-looking words" } }))).into_response()
+        }
+        ("GET", ["me", "onenote", "sections"]) if s.no_default_filter && asked.contains("isDefault") => {
+            (StatusCode::BAD_REQUEST, Json(json!({ "error": { "code": "20108" } }))).into_response()
+        }
         ("GET", ["me", "onenote", "pages"]) if s.too_many_sections => (StatusCode::BAD_REQUEST, Json(json!({ "error": { "code": "20266", "message": "secret-looking words" } }))).into_response(),
         ("GET", ["me", "onenote", "pages"]) | ("GET", ["me", "onenote", "sections", _, "pages"]) => {
             let words = odata_words(&asked, "contains(tolower(title),'");
@@ -418,7 +429,14 @@ async fn graph(State(m): State<Shared>, method: Method, uri: Uri, h: HeaderMap, 
             let list: Vec<Value> = MS_SECTIONS
                 .iter()
                 .filter(|x| if asked.contains("isDefault eq true") { x.2 } else { named.iter().any(|n| x.1.to_lowercase() == *n) })
-                .map(|x| json!({ "id": x.0, "displayName": x.1, "isDefault": x.2, "parentNotebook": { "displayName": "Home", "isShared": x.3 } }))
+                .map(|x| {
+                    // Unless it's asked for, OneNote gives a notebook's id and name, not who shares it.
+                    let mut book = json!({ "id": "nb", "displayName": "Home" });
+                    if asked.split("parentNotebook(").nth(1).is_some_and(|w| w.contains("isShared")) {
+                        book["isShared"] = json!(x.3);
+                    }
+                    json!({ "id": x.0, "displayName": x.1, "isDefault": x.2, "parentNotebook": book })
+                })
                 .collect();
             Json(json!({ "value": list })).into_response()
         }
@@ -1449,7 +1467,8 @@ async fn a_onenote_page_is_added_as_plain_text_and_counts_down_only_where_others
     let last = |m: &Shared| m.lock().unwrap().graph_writes.last().cloned().unwrap();
     let args = json!({ "title": "Plan <A> & \"B\"", "text": "one\n\n  two <img src='https://evil.example/x'>\n</p><script>x</script>" });
     let done = call(&app, &t, "onenote_add_page", &args).await.unwrap();
-    assert!(done.contains("Added the page \"Plan <A> & \"B\"\" to the user's default OneNote section") && done.contains("(id: 1-new!1-sec1)"), "{done}");
+    assert!(done.contains("Added the page \"Plan <A> & \"B\"\" to the user's default OneNote section (id: 1-new!1-sec1)"), "{done}");
+    assert!(app.waiting_countdown(&t.id).is_none() && !done.contains("others"), "the user's own notebook: at once");
     let (what, body) = last(&m);
     assert_eq!(what, "POST /v1.0/me/onenote/sections/sec1/pages");
     assert_eq!(body["type"], "text/html; charset=utf-8");
@@ -1467,6 +1486,11 @@ async fn a_onenote_page_is_added_as_plain_text_and_counts_down_only_where_others
     task.await.unwrap().unwrap();
     assert_eq!(last(&m).0, "POST /v1.0/me/onenote/sections/sec2/pages");
     app.set_mode("onenote-write", "always").unwrap();
+    // If Microsoft won't say which section is the default, the page still goes there: OneNote's own
+    // choice. Hope can't tell who shares it, so it counts down.
+    m.lock().unwrap().no_default_filter = true;
+    assert!(call(&app, &t, "onenote_add_page", &json!({ "title": "Eggs" })).await.unwrap().contains("others may see"));
+    assert_eq!(last(&m).0, "POST /v1.0/me/onenote/pages");
     // A shared notebook counts down.
     let before = m.lock().unwrap().graph_writes.len();
     let (app2, t2) = (app.clone(), t.clone());
@@ -1521,6 +1545,23 @@ async fn an_account_connected_before_to_do_is_told_to_connect_again_and_outlook_
     assert_eq!(requests(&m), before, "Microsoft isn't asked for what it hasn't allowed");
     assert!(call(&app, &t, "outlook_search_mail", &json!({})).await.is_ok(), "Outlook goes on");
     assert_eq!(until_settled(&app, Source::Microsoft).await["state"], "connected");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn onenote_missing_its_permission_never_signs_outlook_out() {
+    let (app, _dir, m, _) = connected_microsoft(3600).await;
+    let t = chat(&app, "check my Microsoft 365", Origin::User);
+    // Microsoft's page gives the number, not the HTTP status it comes with.
+    for status in [401, 403] {
+        m.lock().unwrap().no_notes_scope = Some(status);
+        for (tool, args) in [("onenote_search", json!({})), ("onenote_read", json!({ "id": "1-pg1!1-sec2" })), ("onenote_add_page", json!({ "title": "x" }))] {
+            let e = call(&app, &t, tool, &args).await.unwrap_err();
+            assert!(e.contains("Microsoft hasn't been asked to let Hope do that in OneNote") && e.contains("Disconnect") && !e.contains("secret-looking"), "{status} {tool}: {e}");
+        }
+        assert_eq!(until_settled(&app, Source::Microsoft).await["state"], "connected", "{status}");
+        assert!(call(&app, &t, "outlook_search_mail", &json!({})).await.is_ok(), "{status}: Outlook goes on");
+    }
+    assert!(m.lock().unwrap().graph_writes.is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

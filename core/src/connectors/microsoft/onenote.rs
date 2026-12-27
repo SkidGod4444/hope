@@ -60,10 +60,13 @@ fn quoted(t: &str) -> String {
     format!("'{}'", t.to_lowercase().replace('\'', "''"))
 }
 
+/// A section's notebook, with whether others share it: OneNote leaves that out unless it's asked for.
+const NOTEBOOK: (&str, &str) = ("$expand", "parentNotebook($select=id,displayName,isShared)");
+
 /// The user's sections with this name (any case).
 fn sections(g: &Graph, name: &str) -> Result<Vec<Value>, Fail> {
     let filter = format!("tolower(displayName) eq {}", quoted(name));
-    Ok(list(&g.get(&query("/me/onenote/sections", &[("$filter", &filter), ("$expand", "parentNotebook")]), None)?))
+    Ok(list(&g.get(&query("/me/onenote/sections", &[("$filter", &filter), NOTEBOOK]), None)?))
 }
 
 fn list(v: &Value) -> Vec<Value> {
@@ -173,7 +176,11 @@ pub fn plan_add(g: &Graph, args: &Value) -> Result<Plan, Fail> {
     // The section is looked up, never named to Microsoft in the call that adds the page: that way
     // of asking makes a new section when there's none of the name.
     let found = if name.is_empty() {
-        list(&g.get(&query("/me/onenote/sections", &[("$filter", "isDefault eq true"), ("$expand", "parentNotebook")]), None)?)
+        // Refused (OneNote's page shows this filter for notebooks only): Microsoft picks, below.
+        match g.get(&query("/me/onenote/sections", &[("$filter", "isDefault eq true"), NOTEBOOK]), None) {
+            Err(Fail::Other(_)) => vec![],
+            r => list(&r?),
+        }
     } else {
         sections(g, &name)?
     };
