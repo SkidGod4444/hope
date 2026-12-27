@@ -66,15 +66,22 @@ from. Any other app in front, or one Hope can't name (Windows, Linux), doesn't c
 
 ### Buy and Send count down
 
-A click on a button whose accessible name is exactly Buy, Buy now, Pay, Place order, Purchase,
-Checkout, Check out, Confirm payment ("Paying"), Send ("Sending") or Submit ("Submitting"), any
-case, counts down first (`policy::click_kind`). The app reads the name under the point from macOS
+A click on a button whose accessible name is exactly one of these, any case, counts down first
+(`policy::click_kind`):
+
+- "Paying": Buy, Buy now, Pay, Pay now, Place order, Place your order, Order now, Purchase, Complete
+  purchase, Complete order, Checkout, Check out, Confirm payment, Confirm and pay; and Pay or Buy with
+  a price after it (Pay $12.99, Buy for $5, Pay 499 INR)
+- "Subscribing": Subscribe. "Sending": Send. "Submitting": Submit.
+
+The app reads the name under the point from macOS
 accessibility just before the click (`elementAt` in the native addon). Return or ⌘Return with
 Messages in front, and Return, ⌘Return or ⇧⌘D with Mail in front, count down too, as does typing a
 new line into Messages (`policy::keys_kind`, `typing_kind`).
 
-Not covered, said plainly: a button that names itself some other way ("Pay $12.99", "Complete
-purchase", "Order now"), one drawn on a canvas or with no accessible name, and every click on
+Not covered, said plainly: a button that names itself some other way ("Get it now", "Start
+trial", "Pay in 4 payments of $5") or in another language, one drawn on a canvas or with no
+accessible name, and every click on
 Windows and Linux (the name isn't read there) are clicks, done at once. A new line typed into Mail
 is a line in the message, done at once. Run under **Always** rather than Auto, a risky command
 counts down but isn't checked for off-limits places. Tools an engine brings itself (not Hope's) are
