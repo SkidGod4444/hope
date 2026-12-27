@@ -6,7 +6,8 @@
 //! own folder, and any shell feature this can't follow. The programs that only look keep their
 //! closer check (flags, home-wide walks, recursive reads). Pattern matching can't see every disguise,
 //! so what runs unasked gets a clean environment (tools.rs).
-//! Windows `cmd` quoting differs from `sh`, so there every command asks for now.
+//! Windows' `cmd` reads a line differently from `sh`: there a short list of plain commands runs, and
+//! everything else counts as risky (lookonly/cmd.rs).
 
 use std::{
     io::Read,
@@ -15,6 +16,9 @@ use std::{
 };
 
 use crate::{policy, tools::documents as docs};
+
+#[cfg_attr(not(windows), allow(dead_code))]
+mod cmd;
 
 /// Why a command asks: a short category for the log (never the command) and a sentence for the card.
 #[derive(Debug)]
@@ -29,10 +33,10 @@ fn ask(category: &'static str, reason: impl Into<String>) -> Check {
     Err(Asked { category, reason: reason.into() })
 }
 
-/// Ok when `cmd`, run with `sh -c` in `cwd`, only looks.
+/// Ok when `cmd`, run with `sh -c` (Windows: `cmd /c`) in `cwd`, only looks.
 pub fn check(cmd: &str, cwd: &Path, data_dir: &Path) -> Check {
     if cfg!(windows) {
-        return ask("windows", "on Windows every command asks for now");
+        return self::cmd::check(cmd, cwd, data_dir);
     }
     if names_hope_folder(cmd, data_dir) {
         return ask("hope-folder", "it names Hope's own folder");
@@ -2178,7 +2182,7 @@ mod tests {
         check(cmd, &cwd, &data)
     }
 
-    // On Windows every command asks for now (`check`); these two describe the macOS and Linux rule.
+    // Windows' rule is lookonly/cmd.rs's; these two describe the macOS and Linux one.
     #[test]
     #[cfg(not(windows))]
     fn look_only_commands_run() {
@@ -2238,14 +2242,6 @@ mod tests {
             "diskutil list",
         ] {
             assert!(run(c).is_ok(), "{c}: {:?}", run(c).err());
-        }
-    }
-
-    #[test]
-    #[cfg(windows)]
-    fn on_windows_every_command_asks() {
-        for c in ["ls -la ~/Downloads", "df -h", "rm -rf ~/x"] {
-            assert_eq!(run(c).err().map(|a| a.category), Some("windows"), "{c}");
         }
     }
 
