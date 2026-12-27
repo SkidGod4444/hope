@@ -43,5 +43,9 @@ voice = ["dep:cpal"]
 # scripts) by default, so rustc then can't load its own proc macros ("can't find crate for
 # tokio_macros"). Unstripped, they load; the core itself is stripped as before.
 # https://github.com/rust-lang/rust/issues/157750
+[dev-dependencies]
+# Tests with a paused clock (how long something waits, whatever the machine's speed).
+tokio = { version = "1.54.1", features = ["test-util"] }
+
 [profile.release.build-override]
 strip = false

@@ -9,7 +9,7 @@ waits on real time. Through the test agent:
  - each shows once at its time, titled "Reminder you set"; a cancelled one never;
  - one due while the core was closed shows when it starts again, marked missed; none shows twice;
  - notifications off: still set, and the answer says where to turn them on; no answer from the app
-   doesn't hold it up;
+   doesn't stop it;
  - a schedule's chat and another bot's chat are refused, nothing saved; "Never" refuses;
  - the activity log has set, cancelled and shown with their times; the core's log has no text.
 Any system. Usage: python3 -I core_reminders_turn.py <core> <data-dir>"""
@@ -101,6 +101,22 @@ class Core:
     def close(self):
         self.p.stdin.close(); self.p.wait(timeout=15)
 
+class Pauses:
+    """The machine's own longest pause while something ran: a small file saved to disk over and over."""
+    def __enter__(self):
+        self.longest = 0.0; self.on = True
+        def save():
+            with open(os.path.join(data, "pauses.tmp"), "w") as f:
+                while self.on:
+                    t = time.time()
+                    f.seek(0); f.write("x"); f.flush(); os.fsync(f.fileno())
+                    self.longest = max(self.longest, time.time() - t)
+                    time.sleep(0.1)
+        self.t = threading.Thread(target=save, daemon=True); self.t.start()
+        return self
+    def __exit__(self, *_):
+        self.on = False; self.t.join(timeout=20)
+
 def check(name, cond, extra=""):
     results.append(bool(cond)); print(f"{'PASS' if cond else 'FAIL'} {name} {extra}", flush=True)
 
@@ -160,10 +176,15 @@ tool, status, out = c.send(chat, nudge(text="Water the plants", in_minutes=45))
 where = {"darwin": "System Settings → Notifications → Hope", "win32": "Settings → System → Notifications"}.get(sys.platform, "under Notifications")
 check("notifications off: still set, and says where to turn them on", status == "done" and out.startswith("Set for 5:25 pm today")
       and "turned off on this computer" in out and where in out and id_of("Water the plants"), f"{out!r}")
+# How long it waits is checked on a paused clock (remind.rs, an_app_that_never_answers_…): timed here,
+# a pause of the machine's own failed it (11.5 s, and the next step was as slow; main, 2026-12-27).
+# Here it must finish by itself: `send` gives up after 60 s. A slow one says what the machine did.
 c.notifications = None
-started = time.time()
-tool, status, out = c.send(chat, nudge(text="Quiet app", at="2026-12-21T10:00"))
-check("the app doesn't answer: set within a few seconds, nothing said", status == "done" and time.time() - started < 8 and "turned off" not in out, f"{time.time() - started:.1f}s {out[:120]!r}")
+asked, started = c.checks, time.time()
+with Pauses() as pauses:
+    tool, status, out = c.send(chat, nudge(text="Quiet app", at="2026-12-21T10:00"))
+check("the app doesn't answer: set all the same, nothing said", tool == "set_quick_reminder" and status == "done" and c.checks == asked + 1 and "turned off" not in out,
+      f"{time.time() - started:.1f}s (this machine's own longest pause: {pauses.longest:.1f}s) {out[:120]!r}")
 c.notifications = "granted"
 c.send(chat, "unnudge " + json.dumps({"id": id_of("Quiet app")}))
 
