@@ -38,8 +38,9 @@ export function createInput(h) {
     return { x, y };
   }
 
-  /** Windows: how long a browser may take to name a page's parts the first time something asks (Firefox
-   * took over 1.5 s on CI). The core gives the look before a click 5 s in all (tools.rs, `click`). */
+  /** Windows: how long a browser may take to name a page's parts, counted from the first time Hope
+   * asks its window anything (Firefox took over 1.5 s on CI). The core gives the look before a click
+   * 5 s in all (tools.rs, `click`). */
   const WAKING = 3000;
 
   /** What's at the point, as the system's accessibility labels it (macOS and Windows; "" elsewhere, or
