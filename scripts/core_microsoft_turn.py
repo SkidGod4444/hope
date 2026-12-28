@@ -17,8 +17,8 @@ the test agent:
    message's words; declined, nothing is saved; nothing is ever sent;
  - an event is added with nobody invited after its card; one with people invited isn't changed;
  - OneDrive's download goes without the token; "Never" refuses before Graph is asked;
- - To Do and OneNote: naming one opens it and nothing else in the account ("my reminders" does on
-   Windows only); tasks and pages come fenced, a page's HTML as text; a task and a page are added at
+ - To Do and OneNote: naming one opens it and nothing else in the account, and "my reminders", "my
+   notes" and "my todo list" open neither on any system; tasks and pages come fenced, a page's HTML as text; a task and a page are added at
    once, and count down where others share the list or notebook; what's written in a page is words,
    never HTML; an account connected before Hope asked for them is told to connect again;
  - a schedule's chat and another bot's turn never read it; a new bot can't change it;
@@ -396,15 +396,12 @@ building = c.chat()
 before = len(MS.requests)
 c.send(building, "Build me a todo app with a notes page, then fix my notes app and add a reminder feature")
 c.send(building, "Fix my reminders list component")
-c.send(building, "my notes sidebar overlaps the header, and there's a bug in my to do list")
+c.send(building, "Add drag and drop to my todo list. In my to do list, component state isn't updating")
+c.send(building, "my notes are not saving to the database, and what's on my reminders?")
 tool, status, out = c.send(building, ms("list"))
 tool2, status2, out2 = c.send(building, ms("sheets"))
 check("building a todo or notes app doesn't open them; Graph not asked", (status, status2) == ("failed", "failed") and "hasn't asked for their Microsoft To Do" in out
       and "hasn't asked for their OneNote" in out2 and len(MS.requests) == before, f"{out[:120]!r} {out2[:120]!r}")
-mine = c.chat()
-c.send(mine, "what's on my reminders?")
-tool, status, out = c.send(mine, ms("list"))
-check("\"my reminders\" is To Do on Windows, Apple's app elsewhere", status == ("done" if sys.platform == "win32" else "failed"), f"{status} {out[:120]!r}")
 
 c.send(chat, "what's on my Microsoft To Do?")
 tool, status, out = c.send(chat, ms("list"))
