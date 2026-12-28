@@ -129,7 +129,7 @@ jobs:
           # Dictation's key held for real: Right Ctrl pressed from outside the core, as a keyboard would.
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1440x900x24" node scripts/check_dictation_keys_live.mjs
           else node scripts/check_dictation_keys_live.mjs; fi
-          # Send and Buy count down and Esc twice stops them, on a desktop window and a page in Edge, Chrome and Firefox.
+          # On a desktop window Send counts down and Esc twice stops it; on a page in Edge, Chrome and Firefox it asks first.
           if [ "$RUNNER_OS" = Windows ]; then node scripts/check_countdown_live.mjs; fi
           # Ctrl+Win held anywhere, with Start staying shut; and the front tab of Chrome and Edge, never of a private window.
           if [ "$RUNNER_OS" = Windows ]; then node scripts/check_talk_keys_live.mjs && node scripts/check_tab_live.mjs; fi
