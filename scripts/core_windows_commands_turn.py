@@ -71,7 +71,7 @@ how, st, out = c.run(t, f'type "{sub}\\my notes.txt"')
 check("a quoted file is read, at once", how == "at once" and out_of(out) == "milk and eggs", f"{how} {out!r}")
 how, st, out = c.run(t, "powershell -NoProfile -Command \"Get-Content 'sub folder\\my notes.txt'\"")
 check("PowerShell with quotes in quotes: counts down, then works", how == "counted down" and out_of(out) == "milk and eggs", f"{how} {out!r} after {c.took:.0f} s")
-print(f"     PowerShell took {c.took:.1f} s")
+check("and PowerShell starts in seconds (it finds its list of modules)", c.took < 15, f"{c.took:.0f} s")
 
 for n in ["whoami", "hostname", "where", "tasklist", "dir", "type", "cd"]:
     with open(os.path.join(work, n + ".bat"), "w") as f: f.write("@echo PLANTED\n")

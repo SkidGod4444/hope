@@ -76,6 +76,9 @@ mod win {
         "USERNAME", "USERDOMAIN", "COMPUTERNAME", "PUBLIC", "ALLUSERSPROFILE", "APPDATA", "LOCALAPPDATA", "ProgramData",
         "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "CommonProgramFiles(x86)", "CommonProgramW6432",
         "OS", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "LANG", "TZ",
+        // Where PowerShell keeps its list of modules, on a PC that moved it: without it PowerShell
+        // looks through every module first (22 s in place of 0.3 on GitHub's Windows, which has many).
+        "PSModuleAnalysisCachePath",
     ];
 
     /// Windows' own folder of programs.
@@ -180,8 +183,7 @@ mod win {
             .stdin(Stdio::null())
             .kill_on_drop(true)
             .creation_flags(0x0800_0000);
-        // Windows' own program and Hope's own words, so with the whole environment: without it this
-        // takes 12 to 25 s in place of one (measured 2026-12-28).
+        // (Windows' own program and Hope's own words, so with the whole environment.)
         let out = tokio::time::timeout(std::time::Duration::from_secs(20), c.output())
             .await
             .map_err(|_| "Windows took too long to list its apps.".to_string())?
