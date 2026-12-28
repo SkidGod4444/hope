@@ -246,40 +246,37 @@ impl Part {
     /// Windows has no Apple Reminders or Notes, so there "my reminders" and "my notes" mean these.
     /// Stricter than the words for Apple's own (`MacApp::named_in`), since these open an account: only
     /// as the user's own ("my todo list", "what reminders do I have", "मेरे नोट्स"), never something
-    /// they're building ("a todo app", "my notes page").
-    fn mine_in(self, words: &[&str]) -> bool {
-        const MINE: &[&str] = &["my", "mere", "mera", "meri", "मेरे", "मेरा", "मेरी"];
-        const BUILT: &[&str] = &[
-            "app", "apps", "application", "project", "repo", "code", "codebase", "component", "components", "feature", "features", "page", "pages", "screen", "view", "form", "button", "widget", "ui",
-            "site", "website", "api", "apis", "endpoint", "route", "service", "server", "backend", "frontend", "database", "db", "table", "schema", "model", "class", "function", "module", "package",
-            "library", "plugin", "extension", "bot", "script", "test", "tests", "reducer", "store", "hook", "file", "files", "folder", "demo", "clone", "template", "tutorial", "ऐप", "प्रोजेक्ट",
-        ];
+    /// they're building ("a todo app", "my notes sidebar", "fix the sorting of my reminders").
+    fn mine_in(self, clauses: &[Vec<&str>]) -> bool {
         let (many, one): (&[&str], &[&str]) = match self {
             Part::ToDo => (&["reminders", "to-dos", "todos", "रिमाइंडर", "रिमाइंडर्स"], &["to-do", "todo"]),
             Part::OneNote => (&["notes", "नोट्स"], &[]),
         };
-        let at = |i: usize| words.get(i).copied().unwrap_or("");
-        words.iter().enumerate().any(|(i, w)| {
-            let mine = i > 0 && MINE.contains(&words[i - 1]);
-            // "My todo" is half a name: what it's a todo of comes next ("list", "items").
-            let last = match () {
-                _ if many.contains(w) => i,
-                _ if one.contains(w) && matches!(at(i + 1), "list" | "lists" | "item" | "items") => i + 1,
-                // Hindi in Latin letters says one word for one or many: "mere reminder".
-                _ if self == Part::ToDo && *w == "reminder" && mine && words[i - 1] != "my" => i,
-                _ => return false,
-            };
-            (mine && !BUILT.contains(&at(last + 1))) || (at(last + 1) == "do" && at(last + 2) == "i" && at(last + 3) == "have")
+        clauses.iter().enumerate().any(|(n, words)| {
+            let at = |i: usize| words.get(i).copied().unwrap_or("");
+            let named = words.iter().enumerate().any(|(i, w)| {
+                let mine = i > 0 && MINE.contains(&words[i - 1]);
+                // "My todo" is half a name: what it's a todo of comes next ("list", "items").
+                let last = match () {
+                    _ if many.contains(w) => i,
+                    _ if one.contains(w) && OF_ITEMS.contains(&at(i + 1)) => i + 1,
+                    // Hindi in Latin letters says one word for one or many: "mere reminder".
+                    _ if self == Part::ToDo && *w == "reminder" && mine && words[i - 1] != "my" => i,
+                    _ => return false,
+                };
+                (mine && name_ends(words, last)) || (at(last + 1) == "do" && at(last + 2) == "i" && at(last + 3) == "have" && name_ends(words, last + 3))
+            });
+            named && !about_building(&clauses[..=n])
         })
     }
 
     /// Whether a message names it. "To do" and "one note" are everyday words, so in small letters they
     /// count only as Microsoft's ("Microsoft To Do", "my Microsoft tasks") or the user's own ("my to do
-    /// list"; "my to do app" is what someone building one says). Written as the app writes itself,
-    /// a word that points at a place is enough: "in To Do", "open One Note".
-    fn named_in(self, text: &str, words: &[&str]) -> bool {
+    /// list"; "my to do app" and "my to do list component" are what someone building one says).
+    /// Written as the app writes itself, a word that points at a place is enough: "in To Do", "open
+    /// One Note".
+    fn named_in(self, text: &str, words: &[&str], clauses: &[Vec<&str>]) -> bool {
         const MICROSOFT: &[&str] = &["microsoft", "ms", "माइक्रोसॉफ्ट"];
-        const MINE: &[&str] = &["my", "mere", "mera", "meri", "मेरे", "मेरा", "मेरी"];
         const PLACE: &[&str] = &["in", "on", "from", "to", "into", "check", "open", "search", "my", "the"];
         // One word nothing else has, its two words, and what Microsoft's own are called.
         let (alone, two, things): (&[&str], [[&str; 2]; 2], &[&str]) = match self {
@@ -292,25 +289,86 @@ impl Part {
         };
         words.iter().any(|w| alone.contains(w))
             || words.windows(2).any(|p| MICROSOFT.contains(&p[0]) && things.contains(&p[1]))
-            || words.windows(3).enumerate().any(|(i, p)| {
-                two.contains(&[p[1], p[2]]) && (MICROSOFT.contains(&p[0]) || (MINE.contains(&p[0]) && words.get(i + 3) != Some(&"app")))
+            || words.windows(3).any(|p| two.contains(&[p[1], p[2]]) && MICROSOFT.contains(&p[0]))
+            || clauses.iter().enumerate().any(|(n, words)| {
+                let named = words.windows(3).enumerate().any(|(i, p)| {
+                    let last = if words.get(i + 3).is_some_and(|w| OF_ITEMS.contains(w)) { i + 3 } else { i + 2 };
+                    two.contains(&[p[1], p[2]]) && MINE.contains(&p[0]) && name_ends(words, last)
+                });
+                named && !about_building(&clauses[..=n])
             })
             || words_of(text).windows(3).any(|p| [p[1], p[2]] == spelled && PLACE.contains(&p[0].to_lowercase().as_str()))
     }
 }
 
+/// The user's own.
+const MINE: &[&str] = &["my", "mere", "mera", "meri", "मेरे", "मेरा", "मेरी"];
+
+/// What a to-do is one of.
+const OF_ITEMS: &[&str] = &["list", "lists", "item", "items"];
+
+/// Whether a name that got to `words[last]` ends there: the message does, or it goes on to something
+/// else. Any other word may still be part of the name of something they're building ("my reminders
+/// sync job"), so only these end it. "In" doesn't: "my todos in this file" are a programmer's.
+fn name_ends(words: &[&str], last: usize) -> bool {
+    const AFTER: &[&str] = &[
+        "for", "about", "on", "from", "of", "and", "or", "but", "that", "which", "are", "is", "have", "has", "say", "says", "mention", "mentions", "before", "after", "until", "by",
+        "due", "left", "now", "today", "tomorrow", "tonight", "yesterday", "this", "again", "too", "please", "mein", "me", "में", "se", "से", "par", "पर", "ko", "को", "aur", "और",
+        "dikhao", "दिखाओ", "dekho", "देखो", "padho", "पढ़ो", "batao", "बताओ", "kya", "क्या", "aaj", "आज", "kal", "कल",
+    ];
+    words.get(last + 1).is_none_or(|w| AFTER.contains(w))
+}
+
+/// Whether a message up to here is about software someone is building, so "my reminders" in it is most
+/// likely theirs to build, not to read. Wrong sometimes ("fix the date in my notes"): Hope then asks
+/// for the app by name.
+fn about_building(clauses: &[Vec<&str>]) -> bool {
+    // Said of software and little else. ("Page", "file" and "project" are everyday words.)
+    const SOFTWARE: &[&str] = &[
+        "codebase", "repo", "repository", "component", "components", "endpoint", "endpoints", "api", "apis", "backend", "frontend", "schema", "reducer", "ui", "css", "bug", "bugs", "button", "buttons",
+        "widget", "widgets", "sidebar", "navbar", "dropdown", "modal", "refactor", "refactoring", "debug", "localhost",
+    ];
+    const BUILDS: &[&str] = &["fix", "build", "implement", "refactor", "debug", "design", "redesign", "style", "code", "deploy", "render", "rename"];
+    // Everything is made: only with one of these does it count.
+    const MAKES: &[&str] = &["make", "create", "write"];
+    const MADE: &[&str] = &["app", "application", "page", "pages", "screen", "view", "form", "site", "website", "webpage", "server", "service", "function", "script", "plugin", "extension", "bot", "test", "tests", "ऐप"];
+    const POLITE: &[&str] = &["please", "can", "could", "would", "will", "you", "hey", "hi", "ok", "okay", "hope", "now", "also", "then", "and", "just", "help", "me", "let", "s", "i", "want", "need", "to"];
+    clauses.iter().any(|words| {
+        let does = words.iter().find(|w| !POLITE.contains(w)).copied().unwrap_or("");
+        BUILDS.contains(&does) || words.iter().any(|w| SOFTWARE.contains(w)) || (MAKES.contains(&does) && words.iter().any(|w| MADE.contains(w)))
+    })
+}
+
+/// A lowercase message's words, sentence by sentence and comma by comma: a name never goes on past
+/// one. (A dot inside a word is part of it: "notes.txt".)
+fn clauses_of(lower: &str) -> Vec<Vec<&str>> {
+    let ends = |i: usize, c: char| match c {
+        '.' => lower[i + 1..].chars().next().is_none_or(char::is_whitespace),
+        c => matches!(c, '!' | '?' | ',' | ';' | '\n' | '।'),
+    };
+    let mut from = 0;
+    let mut clauses = Vec::new();
+    for (i, c) in lower.char_indices().filter(|&(i, c)| ends(i, c)) {
+        clauses.push(words_of(&lower[from..i]));
+        from = i + c.len_utf8();
+    }
+    clauses.push(words_of(&lower[from..]));
+    clauses.retain(|c| !c.is_empty());
+    clauses
+}
+
 /// The parts of Microsoft 365 the user's own message names.
 pub fn named_parts(text: &str) -> Vec<Part> {
     let lower = text.to_lowercase();
-    let words = words_of(&lower);
-    Part::ALL.into_iter().filter(|p| p.named_in(text, &words)).collect()
+    let (words, clauses) = (words_of(&lower), clauses_of(&lower));
+    Part::ALL.into_iter().filter(|p| p.named_in(text, &words, &clauses)).collect()
 }
 
 /// The parts the user's own message means on Windows by "my reminders" and "my notes".
 fn mine_parts(text: &str) -> Vec<Part> {
     let lower = text.to_lowercase();
-    let words = words_of(&lower);
-    Part::ALL.into_iter().filter(|p| p.mine_in(&words)).collect()
+    let clauses = clauses_of(&lower);
+    Part::ALL.into_iter().filter(|p| p.mine_in(&clauses)).collect()
 }
 
 /// Words that name the user's selection, wherever they wrote or said them.
@@ -1052,10 +1110,12 @@ mod tests {
         for said in [
             "what's on my reminders?", "check my reminders for tomorrow", "show my to-dos", "what's left on my todo list?", "add milk to my to-do list", "read my todo items", "what are my todos",
             "what reminders do I have today?", "mere reminders dikhao", "mere reminder dikhao", "मेरे रिमाइंडर दिखाओ",
+            "check my reminders and my calendar", "add fix the sink to my to-do list", "add book the driving test to my todo list", "Check my reminders. Then fix the login page.", "show my reminders, please",
+            "what's on my to do list today?",
         ] {
             assert_eq!(opens(said), (true, false), "{said}");
         }
-        for said in ["check my notes for the wifi password", "find the recipe in my notes", "what notes do I have on Goa?", "mere notes mein dekho", "मेरे नोट्स में ढूंढो"] {
+        for said in ["check my notes for the wifi password", "find the recipe in my notes", "what notes do I have on Goa?", "mere notes mein dekho", "मेरे नोट्स में ढूंढो", "what's in my notes about the project?", "make a summary of my notes"] {
             assert_eq!(opens(said), (false, true), "{said}");
         }
         for said in [
@@ -1063,6 +1123,12 @@ mod tests {
             "fix the bug in my todo app", "my todo list app crashes", "my reminders app won't build", "test my todos API", "why does my reminder service fail?", "deploy my to-do project", "rename my todos table",
             "build a notes app", "make a Notes app like Apple Notes", "fix my notes app", "my notes page is blank", "read notes.txt", "the search notes endpoint fails", "write the show notes", "in notes, use bold", "open notes repo",
             "check the release notes", "remind me to call Asha at 5",
+            // The name goes on past the next word, or with a word no list has.
+            "Fix my reminders list component", "my notes sidebar overlaps the header", "why does my reminders sync job stop?", "my todo list sorting is wrong", "center my notes grid", "my \"notes\" panel is empty",
+            "fix my to do list component", "my to do board won't scroll", "my to do list drag handle",
+            // The name ends there, but the message is about building something.
+            "fix the sorting of my reminders", "there's a bug in my reminders", "add a button that shows my reminders", "make a page that shows my notes", "can you refactor my todos and add tests",
+            "Fix the header. It should show my reminders.", "what todos do I have in this file?", "list my todos in this folder",
         ] {
             assert_eq!(opens(said), (false, false), "{said}");
         }

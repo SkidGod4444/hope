@@ -335,8 +335,10 @@ or pasted in Settings; until then it says it isn't set up.
 `core/src/connectors/microsoft/`): what Hope does with Apple Reminders and Notes on a Mac. Read only
 when you name the app in the chat ("in To Do", "my Microsoft tasks", "my OneNote"), and naming one
 opens only that one, not your mail; naming Outlook, OneDrive or Microsoft 365 opens the whole
-account. On Windows, "my reminders" and "my notes" mean these, since there are no Apple ones there; words
-about something you're building ("a todo app", "my notes page") don't. A schedule never reads them.
+account. On Windows, "my reminders" and "my notes" mean these, since there are no Apple ones there.
+Only when the name ends there ("my reminders for today") and the message isn't about building
+something: "a todo app", "my reminders list component" and "fix the sorting of my notes" open
+nothing. When Hope guesses wrong it asks you to name the app. A schedule never reads them.
 
 To Do: the lists, and the tasks not done yet or done in the last 30 days. The emails you flagged in
 Outlook are a list of their own there, read only when you name that list. OneNote: pages found by

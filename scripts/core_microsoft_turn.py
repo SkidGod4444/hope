@@ -395,6 +395,8 @@ check("everyday words don't open them; Graph not asked", (tool, status, tool2, s
 building = c.chat()
 before = len(MS.requests)
 c.send(building, "Build me a todo app with a notes page, then fix my notes app and add a reminder feature")
+c.send(building, "Fix my reminders list component")
+c.send(building, "my notes sidebar overlaps the header, and there's a bug in my to do list")
 tool, status, out = c.send(building, ms("list"))
 tool2, status2, out2 = c.send(building, ms("sheets"))
 check("building a todo or notes app doesn't open them; Graph not asked", (status, status2) == ("failed", "failed") and "hasn't asked for their Microsoft To Do" in out
