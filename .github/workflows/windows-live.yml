@@ -1,0 +1,290 @@
+# Temporary, for this branch only: Windows' steps of ci.yml, all of them whatever fails (removed before this is ready).
+name: windows-live
+on:
+  push:
+    branches:
+    - windows-same
+permissions:
+  contents: read
+jobs:
+  powershell:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@v4
+    - name: What PowerShell waits for
+      shell: python
+      run: |
+        # Names of variables only, never what's in them.
+        import os, re, subprocess, time, pathlib
+        src = pathlib.Path("core/src/tools/shell.rs").read_text(encoding="utf-8")
+        KEPT = {k.upper() for k in re.findall(r'"([^"]+)"', src.split("const KEPT: &[&str] = &[", 1)[1].split("];", 1)[0])}
+        full = {k.upper(): v for k, v in os.environ.items()}
+        kept = {k: v for k, v in full.items() if k in KEPT}
+        rest = sorted(k for k in full if k not in KEPT)
+        ps = os.path.join(full["SYSTEMROOT"], r"System32\WindowsPowerShell\v1.0\powershell.exe")
+        pathlib.Path("x.txt").write_text("milk")
+        def took(env, what="Get-Content x.txt", exe=ps):
+            t = time.time()
+            try: r = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", what], env=env, capture_output=True, text=True, timeout=150, stdin=subprocess.DEVNULL)
+            except subprocess.TimeoutExpired: return 150.0
+            if r.returncode: print("   exit", r.returncode, r.stderr[:200])
+            return time.time() - t
+        def show(name, env, **k):
+            s = took(env, **k); print(f"{s:6.1f} s  {name}", flush=True); return s
+        print("not kept:", ", ".join(rest))
+        show("everything (first start)", full); show("everything", full)
+        show("kept only, no command", kept, what="1")
+        show("kept only", kept); show("kept only, again", kept)
+        show("everything, again", full)
+        has = lambda *n: {**kept, **{k: full[k] for k in n if k in full}}
+        for n in (["PSMODULEPATH"], ["PSMODULEANALYSISCACHEPATH"], ["PSMODULEPATH", "PSMODULEANALYSISCACHEPATH"]):
+            print("   set here:", [k in full for k in n]); show("kept + " + " + ".join(n), has(*n))
+        # Which one it is, without guessing: halves of the rest, for as long as one half alone is fast.
+        left = rest
+        while len(left) > 1:
+            a, b = left[: len(left) // 2], left[len(left) // 2:]
+            if show(f"kept + {len(a)} from {a[0]}", has(*a)) < 8: left = a
+            elif show(f"kept + {len(b)} from {b[0]}", has(*b)) < 8: left = b
+            else: print("   neither half alone is enough"); break
+        print("LEFT:", ", ".join(left))
+        show("kept only, last", kept)
+        # PowerShell's own folders, set by Windows for every user, against the runner's own.
+        own = {**kept, "PSMODULEPATH": os.path.join(full["SYSTEMROOT"], r"System32\WindowsPowerShell\v1.0\Modules")}
+        show("kept + PSModulePath = Windows' own folder only", own)
+        show("pwsh 7, everything", full, exe="pwsh"); show("pwsh 7, kept only", kept, exe="pwsh")
+  steps:
+    runs-on: windows-latest
+    timeout-minutes: 80
+    defaults:
+      run:
+        shell: bash
+    steps:
+    - uses: actions/checkout@v4
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: 1.4.4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Runner image, for the build cache
+      shell: bash
+      run: echo "RUNNER_IMAGE=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_ENV"
+      if: ${{ !cancelled() }}
+      timeout-minutes: 25
+    - uses: Swatinem/rust-cache@v2
+      with:
+        key: ${{ env.RUNNER_IMAGE }}
+        workspaces: |
+          core
+          native
+          wayland
+        save-if: false
+    - name: Windows, where bindgen finds clang (speech-to-text)
+      if: ${{ !cancelled() }}
+      run: echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
+      timeout-minutes: 25
+    - run: bun install --frozen-lockfile
+    - name: Core end to end
+      run: |
+        cargo build --manifest-path core/Cargo.toml
+        bun run agent-host
+        PY=$(command -v python3 || command -v python)
+        r=0
+        "$PY" -I scripts/core_microsoft_turn.py core/target/debug/hope-core "$(mktemp -d)" || r=1
+        "$PY" -I scripts/core_windows_commands_turn.py core/target/debug/hope-core "$(mktemp -d)" || r=1
+        "$PY" -I scripts/core_doccmd_turn.py core/target/debug/hope-core "$(mktemp -d)" || r=1
+        "$PY" -I scripts/core_api_agent_turn.py core/target/debug/hope-core dist/agent-host/host.mjs "$(mktemp -d)" || r=1
+        exit $r
+      if: ${{ !cancelled() }}
+      timeout-minutes: 25
+    - name: Pages
+      run: bunx tsc --noEmit -p . && bun run account && bunx vite build
+      if: ${{ !cancelled() }}
+      timeout-minutes: 25
+    - name: Sign-in, kept apart from Hope's pages
+      run: |
+        if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a node scripts/check_account.mjs
+        else node scripts/check_account.mjs; fi
+      if: ${{ !cancelled() }}
+      timeout-minutes: 25
+    - name: New versions, the Dock icon and the agents' window on the screen's edge (stand-ins; no request, no windows)
+      run: |
+        set +e; trap 'r=1' ERR
+        node scripts/check_updates.mjs
+        node scripts/check_hope_server.mjs
+        node scripts/check_old_app.mjs
+        node scripts/check_dock.mjs
+        node scripts/check_pill_window.mjs
+        node scripts/check_bar_window.mjs
+        node scripts/check_setup_needed.mjs
+        node scripts/check_sign_in_gate.mjs
+        node scripts/check_core_process.mjs
+        node scripts/check_glass_look.mjs
+        node scripts/check_tray_menu.mjs
+        node scripts/check_talk_keys.mjs
+        exit ${r:-0}
+      if: ${{ !cancelled() }}
+      timeout-minutes: 25
+    - name: The answer card follows the pointer (never on it, always on the screen, no flapping at an edge)
+      run: node scripts/check_follow.mjs
+      if: ${{ !cancelled() }}
+      timeout-minutes: 25
+    - name: Mouse and keyboard steps for each system (a stand-in addon)
+      run: node scripts/check_input.mjs
+      if: ${{ !cancelled() }}
+      timeout-minutes: 25
+    - name: The clipboard's app side (a fake clipboard; made-up text, each system's hidden marks, images, files)
+      run: node scripts/check_clipboard.mjs
+      if: ${{ !cancelled() }}
+      timeout-minutes: 25
+    - name: The selected text's app side (a fake addon, and a fake clipboard shaped like Electron 45's)
+      run: node scripts/check_selection.mjs
+      if: ${{ !cancelled() }}
+      timeout-minutes: 25
+    - name: The teaching highlight (fake windows)
+      run: node scripts/check_pointer.mjs
+      if: ${{ !cancelled() }}
+      timeout-minutes: 25
+    - name: Dictation end to end (stand-ins)
+      run: |
+        node scripts/check_dictation.mjs
+        node scripts/check_dictation_press.mjs
+      if: ${{ !cancelled() }}
+      timeout-minutes: 25
+    - name: The mic starts before the voice keys are unlocked (a slow keychain loses nothing said)
+      run: node scripts/check_voice_start.mjs
+      if: ${{ !cancelled() }}
+      timeout-minutes: 25
+    - name: The voice keys come back from the system's keychain (the async unlock)
+      if: ${{ !cancelled() }}
+      run: |
+        if [ "$RUNNER_OS" = Linux ]; then
+          dbus-run-session -- sh -c 'printf ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null && XDG_CURRENT_DESKTOP=GNOME xvfb-run -a node scripts/check_keychain.mjs'
+        else node scripts/check_keychain.mjs; fi
+      timeout-minutes: 25
+    - name: The mouse and keyboard for real (clicks, typing, shortcuts, scrolling, a drag; dictation's key held; Windows' countdowns and Esc)
+      if: ${{ !cancelled() }}
+      run: |
+        set +e; trap 'r=1' ERR
+        node scripts/native.mjs
+        if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1440x900x24" node scripts/check_input_live.mjs
+        else node scripts/check_input_live.mjs; fi
+        # Dictation's key held for real: Right Ctrl pressed from outside the core, as a keyboard would.
+        if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1440x900x24" node scripts/check_dictation_keys_live.mjs
+        else node scripts/check_dictation_keys_live.mjs; fi
+        # Send and Buy count down and Esc twice stops them, on a desktop window and a page in Edge, Chrome and Firefox.
+        if [ "$RUNNER_OS" = Windows ]; then node scripts/check_countdown_live.mjs; fi
+        # Ctrl+Win held anywhere, with Start staying shut; and the front tab of Chrome and Edge, never of a private window.
+        if [ "$RUNNER_OS" = Windows ]; then node scripts/check_talk_keys_live.mjs
+        node scripts/check_tab_live.mjs; fi
+        exit ${r:-0}
+      timeout-minutes: 25
+    - name: The clipboard for real (read, copy, and a password manager's hidden marks)
+      run: |
+        if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1440x900x24" node scripts/check_clipboard_live.mjs
+        else node scripts/check_clipboard_live.mjs; fi
+      if: ${{ !cancelled() }}
+      timeout-minutes: 25
+    - name: A quick reminder shown for real (a made-up one, through the app's notification)
+      if: ${{ !cancelled() }}
+      run: |
+        if [ "$RUNNER_OS" = Linux ]; then
+          sudo apt-get install -y dunst libnotify4
+          xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session -- sh -c 'dunst >/dev/null 2>&1 & d=$!; node scripts/check_reminders_live.mjs; s=$?; kill $d 2>/dev/null; exit $s'
+        else node scripts/check_reminders_live.mjs; fi
+      timeout-minutes: 25
+    - name: Where the computer is (the system's own answer, in time)
+      run: |
+        set +e; trap 'r=1' ERR
+        if [ "$RUNNER_OS" = macOS ]; then node scripts/native.mjs
+        node scripts/check_location.mjs --status nokey
+        else node scripts/check_location.mjs; fi
+        exit ${r:-0}
+      if: ${{ !cancelled() }}
+      timeout-minutes: 25
+    - name: The selected text for real (made-up words, a password field refused)
+      run: |
+        if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1440x900x24" node scripts/check_selection_live.mjs
+        else node scripts/check_selection_live.mjs; fi
+        cargo test --manifest-path native/Cargo.toml --lib -- selection element
+      if: ${{ !cancelled() }}
+      timeout-minutes: 25
+    - name: Replies render safely (every partial state, the reply tags, attacks in the real windows) and are spoken as plain words; the main agent and the agents on the screen's edge
+      run: |
+        set +e; trap 'r=1' ERR
+        bun scripts/check_reply.tsx
+        bun scripts/check_speech.ts
+        bun scripts/check_approval_voice.ts
+        bun scripts/check_cloud.ts
+        bun scripts/check_composer.ts
+        bun scripts/check_top_up.ts
+        bun scripts/check_speech_account.ts
+        bun scripts/check_steps.ts
+        bun scripts/check_store_events.ts
+        bun scripts/check_bar_chat.ts
+        bun scripts/check_pill.ts
+        bun scripts/check_mascot.ts
+        bun scripts/check_ai.ts
+        bun scripts/check_activity.ts
+        bun scripts/check_cloud_quiet.ts
+        bun scripts/check_notes.ts
+        bun scripts/check_wash.ts
+        node scripts/check_cover.mjs
+        node scripts/check_serial.mjs
+        node scripts/check_window_calls.mjs
+        if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1440x900x24" bun scripts/check_reply_live.ts
+        else bun scripts/check_reply_live.ts; fi
+        exit ${r:-0}
+      if: ${{ !cancelled() }}
+      timeout-minutes: 25
+    - name: Windows drawn hidden
+      run: |
+        set +e; trap 'r=1' ERR
+        # What main tells a page the moment it loads reaches it, though React listens a moment later.
+        if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1440x900x24" node scripts/check_early_messages.mjs
+        else node scripts/check_early_messages.mjs; fi
+        # The audit (HOPE_SNAPSHOT_AUDIT) measures every clickable on every page while it's drawn:
+        # hand cursor, a name, reachable by keyboard, a visible focus, text contrast (WCAG AA 4.5:1),
+        # nothing cut off or off the window. The gate below keeps each at zero.
+        export HOPE_SNAPSHOT_AUDIT=1
+        if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1440x900x24" node scripts/snapshots.mjs snapshots
+        else node scripts/snapshots.mjs snapshots; fi
+        # The Mac also draws the Windows and Linux versions of the pages, the reference for those systems.
+        # On lines of their own: joined by "&&", a problem in the first skips the second and still passes.
+        if [ "$RUNNER_OS" = macOS ]; then
+          node scripts/snapshots.mjs snapshots win32
+          node scripts/snapshots.mjs snapshots linux
+        fi
+        node scripts/audit.mjs snapshots --max cursor=0,name=0,keyboard=0,focus=0,contrast=0,clipped=0,offWindow=0
+        exit ${r:-0}
+      if: ${{ !cancelled() }}
+      timeout-minutes: 25
+    - name: Packaged app (unpacked folder) checks itself and draws the same pages
+      shell: bash
+      run: |
+        set +e; trap 'r=1' ERR
+        bun run package
+        APP=$(node -e 'const p={darwin:"out/Hope-darwin-%s/Hope.app/Contents/MacOS/Hope",win32:"out/Hope-win32-%s/Hope.exe",linux:"out/Hope-linux-%s/hope"}[process.platform]; console.log(require("path").resolve(p.replace("%s",process.arch)))')
+        # Sign-in: given a (made-up) publishable key, Clerk's bundle loads inside the packaged app.
+        # A self-check registers nothing with the system.
+        CLERK_PK="pk_test_$(printf 'made-up-slug-12.clerk.accounts.dev$' | base64 | tr -d '\r\n')"
+        if [ "$RUNNER_OS" = Linux ]; then
+          HOPE_SELFCHECK=1 xvfb-run -a "$APP" --no-sandbox
+          HOPE_SELFCHECK=1 HOPE_CLERK_PUBLISHABLE_KEY="$CLERK_PK" xvfb-run -a "$APP" --no-sandbox
+          HOPE_SNAPSHOT_APP="$APP" xvfb-run -a -s "-screen 0 1440x900x24" node scripts/snapshots.mjs packaged
+        else
+          HOPE_SELFCHECK=1 "$APP"
+          HOPE_SELFCHECK=1 HOPE_CLERK_PUBLISHABLE_KEY="$CLERK_PK" "$APP"
+          HOPE_SNAPSHOT_APP="$APP" node scripts/snapshots.mjs packaged
+        fi
+        python3 scripts/compare_snapshots.py snapshots "$(node -p process.platform)" packaged "$(node -p process.platform)" 6
+        exit ${r:-0}
+      if: ${{ !cancelled() }}
+      timeout-minutes: 25
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: snapshots-${{ runner.os }}
+        path: snapshots/
