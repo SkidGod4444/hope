@@ -46,9 +46,11 @@ class Core:
     def chat(self, cwd): return self.call("threads.create", agent="echo", cwd=cwd)["id"]
     def run(self, tid, command, verb="run"):
         """One command; (how it went: "at once", "counted down" or "asked"; status; what it said)."""
-        self.cards = self.counts = 0
+        self.cards = self.counts = 0; began = time.time()
         self.call("threads.send", id=tid, text=f"{verb} {command}")
-        self.wait(lambda m: m.get("event") == "turn.ended" and m.get("threadId") == tid, 60)
+        # Longer than run_command's own limit (120 s): a slow command ends by itself and says so.
+        self.wait(lambda m: m.get("event") == "turn.ended" and m.get("threadId") == tid, 150)
+        self.took = time.time() - began
         card = [m for m in self.call("threads.get", id=tid)["messages"] if m["role"] == "tool"][-1]["meta"]
         return "asked" if self.cards else "counted down" if self.counts else "at once", card.get("status"), card.get("output") or ""
 
@@ -68,7 +70,8 @@ check("a quoted folder is listed, at once", how == "at once" and out_of(out) == 
 how, st, out = c.run(t, f'type "{sub}\\my notes.txt"')
 check("a quoted file is read, at once", how == "at once" and out_of(out) == "milk and eggs", f"{how} {out!r}")
 how, st, out = c.run(t, "powershell -NoProfile -Command \"Get-Content 'sub folder\\my notes.txt'\"")
-check("PowerShell with quotes in quotes: counts down, then works", how == "counted down" and out_of(out) == "milk and eggs", f"{how} {out!r}")
+check("PowerShell with quotes in quotes: counts down, then works", how == "counted down" and out_of(out) == "milk and eggs", f"{how} {out!r} after {c.took:.0f} s")
+print(f"     PowerShell took {c.took:.1f} s")
 
 for n in ["whoami", "hostname", "where", "tasklist", "dir", "type", "cd"]:
     with open(os.path.join(work, n + ".bat"), "w") as f: f.write("@echo PLANTED\n")
