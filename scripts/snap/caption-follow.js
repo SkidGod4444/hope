@@ -7,7 +7,7 @@
   const t = await window.hope.call("threads.create", { agent: "echo", cwd: "~" });
   window.hope.caption.testShow(t.id);
   await sleep(200);
-  // On Windows every command asks under Auto, and a card waiting for an OK holds the card still:
+  // `sleep` counts down on Windows (it isn't on its list), and that would hold the card still:
   // this step is about following, so commands run without asking for it (on Ask after, for the card).
   await window.hope.call("settings.set", { action: "run-command", mode: "always" });
   await dm.send(t.id, "run sleep 2", true);

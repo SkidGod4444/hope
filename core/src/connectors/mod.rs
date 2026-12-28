@@ -638,7 +638,7 @@ fn lead(system: &str, s: Source, tool: &str, read: bool) -> String {
     let part = asked::Part::of_tool(tool).filter(|_| s == Source::Microsoft);
     let label = part.map(asked::Part::label).unwrap_or(vendor::label(s));
     // On Windows the user's everyday words reach these too (asked.rs).
-    let mine = match part.filter(|p| p.stands_in_for(system).is_some()) {
+    let mine = match part.filter(|_| system == "windows") {
         Some(asked::Part::ToDo) => " (or their reminders: on Windows this is where they are)",
         Some(asked::Part::OneNote) => " (or their notes: on Windows this is where they are)",
         None => "",
