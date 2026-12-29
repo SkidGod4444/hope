@@ -1,0 +1,84 @@
+# Temporary: an unsigned Windows build for the team to try on real PCs. Not a release.
+# It carries no sign-in key and no server address; testers add both in the start file.
+name: windows-test-build
+on:
+  push:
+    branches: [windows-test-build]
+permissions:
+  contents: read
+concurrency:
+  group: windows-test-build
+  cancel-in-progress: true
+env:
+  CODEMAX_VERSION: v0.1.26
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - run: echo "RUNNER_IMAGE=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ env.RUNNER_IMAGE }}
+          workspaces: |
+            core
+            native
+      - run: echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
+      - run: bun install --frozen-lockfile
+      - name: codemax, checked against its published checksum
+        run: |
+          mkdir -p "$RUNNER_TEMP/codemax" && cd "$RUNNER_TEMP/codemax"
+          f=codemax-windows-x64.exe
+          gh release download "$CODEMAX_VERSION" -R SkidGod4444/codemax-cli -p "$f" -p "$f.sha256"
+          [ "$(cut -d' ' -f1 "$f.sha256")" = "$(sha256sum "$f" | cut -d' ' -f1)" ] || { echo "codemax checksum differs"; exit 1; }
+          echo "HOPE_CODEMAX_BIN=$RUNNER_TEMP/codemax/$f" >> "$GITHUB_ENV"
+      - name: Package it
+        run: |
+          [ -z "${HOPE_CLERK_PUBLISHABLE_KEY:-}${HOPE_SERVER_URL:-}" ] || { echo "a key or address is set here"; exit 1; }
+          bun run package
+      - name: No sign-in key or server address inside; codemax is
+        run: |
+          cd out/Hope-win32-x64
+          bunx @electron/asar list resources/app.asar > "$RUNNER_TEMP/files.txt"
+          grep -c . "$RUNNER_TEMP/files.txt"
+          grep -q 'preload.cjs' "$RUNNER_TEMP/files.txt" || { echo "the list looks wrong"; exit 1; }
+          if grep -q 'config\.json' "$RUNNER_TEMP/files.txt"; then echo "config.json is inside"; exit 1; fi
+          if grep -aoE 'pk_(test|live)_[A-Za-z0-9+/=]{20,}' resources/app.asar | head -3 | grep .; then echo "a key is inside"; exit 1; fi
+          ls -la resources/codemax/codemax.exe resources/core/hope-core.exe Hope.exe
+      - name: It checks itself, without and with a (made-up) key
+        run: |
+          APP=out/Hope-win32-x64/Hope.exe
+          HOPE_SELFCHECK=1 "$APP"
+          HOPE_SELFCHECK=1 HOPE_CLERK_PUBLISHABLE_KEY="pk_test_$(printf 'made-up-slug-12.clerk.accounts.dev$' | base64 | tr -d '\r\n')" "$APP"
+      - name: The start file and the notes, with Windows' line ends
+        run: |
+          sed 's/$/\r/' testbuild/start.cmd > "out/Hope-win32-x64/Start Hope (test).cmd"
+          sed 's/$/\r/' testbuild/read-me-first.txt > "out/Hope-win32-x64/READ ME FIRST.txt"
+      - name: Opened the way a tester opens it
+        shell: pwsh
+        run: ./testbuild/check.ps1 -App "$PWD/out/Hope-win32-x64"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check-pictures
+          path: pictures/
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hope-windows-test-unsigned
+          path: out/Hope-win32-x64/
+          retention-days: 14
+          if-no-files-found: error

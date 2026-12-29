@@ -1,0 +1,23 @@
+Hope for Windows: test build (unsigned, not a release)
+
+START IT
+1. Unzip the whole folder. Don't run Hope from inside the zip.
+2. Right-click "Start Hope (test).cmd", choose Edit, and paste the two test values.
+   Whoever sent you this build has them. Don't post them anywhere.
+3. Double-click "Start Hope (test).cmd". Windows warns about an unknown app because this build
+   isn't signed: choose More info, then Run anyway.
+4. Sign in. Always start Hope with that file: Hope.exe by itself has no sign-in.
+
+It talks to a test server. Never pay with a real card.
+
+TRY THESE FIRST, and write down anything that differs, with the time
+1. Sign in with an email code, then sign out and sign in with Google.
+2. Settings > Display > Scale at 125% or 150%: ask Hope to press Send on an email to yourself.
+   A countdown or an OK card must come first.
+3. While Hope is working in another app, press Esc twice. It must stop.
+4. Hold Ctrl+Win and talk.
+5. Ask Hope to open a page. It must use your default browser.
+6. With 1Password, Bitwarden or KeePassXC open, ask Hope to fill a login on a test account.
+
+IF SOMETHING GOES WRONG
+Send the time it happened and the file %APPDATA%\Hope\logs\main.log. Read it before you send it.
