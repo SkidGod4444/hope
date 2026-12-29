@@ -385,6 +385,11 @@ impl Kind {
         Kind::Final(words.to_string())
     }
 
+    /// This, or `other` when this is an ordinary step.
+    pub fn or(self, other: Kind) -> Kind {
+        if self == Kind::Undoable { other } else { self }
+    }
+
     /// Paying or entering payment details. Nothing in Hope produces this yet (there is no payment
     /// tool, and a purchase made by clicking in a browser can't be told apart): the row is here so
     /// any tool that can tell says so, and it is refused.
@@ -596,6 +601,25 @@ pub fn click_kind(label: &str) -> Kind {
         "send" => Kind::last("Sending"),
         "submit" => Kind::last("Submitting"),
         l if pays_a_price(l) => Kind::last("Paying"),
+        _ => Kind::Undoable,
+    }
+}
+
+/// The same by what the agent says of its own step, a second clue for when the label is unclear or
+/// can't be read: `pays` is its answer to "does this spend money?", `what` its words for the part
+/// ("the Pay now button"), which count only when they name a button that pays or subscribes. It only
+/// ever adds a pause ([`Kind::or`]): an agent that says nothing, or is fooled, changes no label's kind.
+pub fn said_kind(what: &str, pays: bool) -> Kind {
+    let what = what.to_lowercase();
+    let name: Vec<&str> = what
+        .split_whitespace()
+        .map(|w| w.trim_matches(['"', '\'', '“', '”', '‘', '’', '.', ',', ':', ';', '!', '(', ')']))
+        .filter(|w| !matches!(*w, "" | "the" | "a" | "click" | "press"))
+        .take_while(|w| !matches!(*w, "button" | "link"))
+        .collect();
+    match click_kind(&name.join(" ")) {
+        Kind::Final(says) if says == "Paying" || says == "Subscribing" => Kind::Final(says),
+        _ if pays => Kind::last("Paying"),
         _ => Kind::Undoable,
     }
 }
@@ -1461,6 +1485,25 @@ mod tests {
             let r = unsafe { libc::setxattr(c.as_ptr(), c"com.apple.quarantine".as_ptr(), v.as_ptr().cast(), v.len(), 0, 0) };
             assert_eq!(r, 0);
             assert!(from_outside(&marked), "marked as downloaded");
+        }
+    }
+
+    #[test]
+    fn what_the_agent_says_a_step_is_can_make_it_paying() {
+        // Its own words for the part, when they name a button that pays.
+        for w in ["the Pay now button", "the Place order button", "place the order", "Pay $12.99", "the Buy now button on the checkout page", "the \"Pay ₹499\" button",
+                  "the “Complete purchase” button", "Confirm and pay", "the checkout button", "click Pay now", "the Pay now button.", "Place order.", "the Buy now button, to finish", "(Pay now)"] {
+            assert_eq!(said_kind(w, false), Kind::last("Paying"), "{w}");
+        }
+        assert_eq!(said_kind("the Subscribe button", false), Kind::last("Subscribing"));
+        // Words about paying that don't pay, and other buttons (their labels are click_kind's).
+        for w in ["the pay later option", "the Buy tickets link", "the payment methods link", "the checkout page link", "Pay in 4 payments of $5", "the Get it now button",
+                  "the Send button", "the Submit button", "a point", "a test", ""] {
+            assert_eq!(said_kind(w, false), Kind::Undoable, "{w}");
+        }
+        // Said outright, the words don't matter: another language, an unclear name, a key.
+        for w in ["the Get it now button", "the Jetzt kaufen button", "Start trial", "submit the card form", "a point", ""] {
+            assert_eq!(said_kind(w, true), Kind::last("Paying"), "{w}");
         }
     }
 
