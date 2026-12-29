@@ -1,7 +1,8 @@
 import { composerButton } from "./composer";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, ChevronDown, FolderOpen, FolderPlus, RotateCcw, Square, Star, Trash2, Undo2 } from "lucide-react";
-import { agentName, call, errorText, isOwnAgent, loadAgents, openThread, send, set, startChat, startFresh, toast, useStore, type Message, type Thread } from "./store";
+import { keysLabel } from "./keys";
+import { agentName, call, errorText, get, isOwnAgent, loadAgents, openThread, send, set, startChat, startFresh, toast, useStore, type Message, type Thread } from "./store";
 import { when } from "./format";
 import { ApprovalCard, MascotAvatar, AssistantBubble, Confirm, Mascot, TeachFix, ThinkingBubble, UserBubble, failureOf } from "./parts";
 import { useStickToBottom } from "./stick";
@@ -96,7 +97,7 @@ function DeleteChat({ id, title, main }: { id: string; title: string; main?: boo
       {asking && (
         <Confirm title="Delete this agent?" confirm="Delete" onConfirm={remove} onClose={() => setAsking(false)}>
           Removes “{title}” and its conversation{filed ? ` and ${filed === 1 ? "1 bot chat" : `${filed} bot chats`}` : ""}. Files it changed are kept.
-          {main && " ⌥⌘ will start a new main agent."}
+          {main && ` ${keysLabel(get().prefs) || "The bar"} will start a new main agent.`}
         </Confirm>
       )}
     </div>
@@ -174,9 +175,10 @@ function FreshButton({ id, busy }: { id: string; busy: boolean }) {
 
 /** Makes this the agent ⌥⌘ talks to. */
 function MakeMain({ id }: { id: string }) {
+  const keys = useStore((s) => keysLabel(s.prefs));
   return (
     <button
-      title="Make this the main agent (⌥⌘). Its approvals then apply one step at a time."
+      title={`Make this the main agent${keys ? ` (${keys})` : ""}. Its approvals then apply one step at a time.`}
       aria-label="Make this the main agent"
       onClick={() => call("threads.main", { id }).catch((e) => toast(errorText(e)))}
       className="grid size-8 place-items-center rounded-lg text-muted hover:bg-black/5 hover:text-ink"

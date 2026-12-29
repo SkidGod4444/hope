@@ -167,7 +167,7 @@ pub mod win {
     }
 
     /// What one question to another app may take.
-    fn answer_within(uia: &IUIAutomation2, limit: Duration) -> windows::core::Result<()> {
+    pub fn answer_within(uia: &IUIAutomation2, limit: Duration) -> windows::core::Result<()> {
         unsafe {
             uia.SetConnectionTimeout(limit.as_millis() as u32)?;
             uia.SetTransactionTimeout(limit.as_millis() as u32)

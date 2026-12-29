@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { ChevronDown, Search, ShieldCheck } from "lucide-react";
-import { setMode, useStore, type ModeRow } from "./store";
+import { onThisSystem, setMode, useStore, type ModeRow } from "./store";
 import { Segmented, PageShell, SectionTitle, Tabs } from "./ui";
 import { Connectors, isConnectorAction } from "./Connectors";
 import { BETA_NOTE, BetaPill } from "./Beta";
@@ -70,13 +70,18 @@ const ABOUT: Record<string, About> = {
   "reminders-write": { more: () => "New reminders only (on Ask, shown first). Never changes, completes or deletes a reminder." },
   "shortcuts-read": { more: () => "The names and folders of your shortcuts, in your own chats only. Never for a schedule or another bot." },
   "shortcuts-run": {
-    warn: () => "Waits 3 seconds in the pill every time (on Ask, a card every time), because Hope can't see what a shortcut does.",
-    more: () => `One shortcut at a time, when your message says "shortcut" or its full name. Schedules can't run one. Clicks and commands can still open Shortcuts.`,
+    warn: () => `Waits 3 seconds in the pill every time (on Ask, a card every time), because Hope can't see what a ${mac() ? "shortcut" : "flow"} does.`,
+    more: () =>
+      mac()
+        ? `One shortcut at a time, when your message says "shortcut" or its full name. Schedules can't run one. Clicks and commands can still open Shortcuts.`
+        : "One flow at a time, when your message says its full name. Power Automate asks you too, unless you turned that off there. Never for a schedule or another bot. Clicks and commands can still open Power Automate.",
   },
   "browser-read": {
     warn: () => "The front tab's address and title only. Never the page itself, and never a private or incognito window.",
     more: () =>
-      "Safari, Chrome and every browser built on Chromium (Arc, Brave, Edge, Vivaldi…), only when you refer to the tab in a chat. Your default browser unless you name another or it's in front. Safari also needs Accessibility, to tell its private windows from the rest. Never for a schedule or another bot.",
+      mac()
+        ? "Safari, Chrome and every browser built on Chromium (Arc, Brave, Edge, Vivaldi…), only when you refer to the tab in a chat. Your default browser unless you name another or it's in front. Safari also needs Accessibility, to tell its private windows from the rest. Never for a schedule or another bot."
+        : "Edge, Chrome and other browsers built on Chromium, only when you refer to the tab in a chat. Not Firefox: it doesn't tell Hope which windows are private. Your default browser unless you name another or it's in front. Never for a schedule or another bot.",
   },
   "password-fill": {
     warn: () => "Asks every time. Hope presses your password manager's own shortcut, so it never sees a password. Clicks and commands can still reach your manager's own windows while it's unlocked.",
@@ -110,13 +115,13 @@ const GROUPS: [Part, string, string[]][] = [
   ["computer", "Screen and keyboard", ["look-screen", "point", "click", "type", "selection-read", "clipboard-read", "clipboard-write"]],
   ["apps", "Notes, Mail and Messages", ["notes-read", "notes-write", "mail-read", "mail-draft", "messages-read"]],
   ["apps", "Calendar and Reminders", ["apple-calendar-read", "apple-calendar-write", "reminders-read", "reminders-write"]],
-  ["apps", "Shortcuts, browser and passwords", ["shortcuts-read", "shortcuts-run", "browser-read", "password-fill"]],
+  ["apps", mac() ? "Shortcuts, browser and passwords" : window.hope.platform === "win32" ? "Flows, browser and passwords" : "Browser and passwords", ["shortcuts-read", "shortcuts-run", "browser-read", "password-fill"]],
   ["computer", "Other", []],
 ];
 const GROUPED = new Set(GROUPS.flatMap(([, , list]) => list));
 /** The rows whose words point to the off-limits list under them. */
 const POINTS_BELOW = ["run-command", "write-file", "documents-read"];
-/** Whether a row sits on the Apps part (the Mac's own apps; no such rows elsewhere). */
+/** Whether a row sits on the Apps part (the Mac's own apps, and what isn't on every system). */
 const isApp = (action: string) => GROUPS.some(([part, , list]) => part === "apps" && list.includes(action));
 
 function PermissionRow({ r }: { r: ModeRow }) {
@@ -200,7 +205,9 @@ function Actions({ part }: { part: "computer" | "apps" }) {
   const modes = useStore((s) => s.modes);
   const [find, setFind] = useState("");
   const q = find.trim().toLowerCase();
-  const rows = modes.filter((r) => !isConnectorAction(r.action) && (!r.mac || mac()) && (!q || r.label.toLowerCase().includes(q)));
+  // (A Mac's core drawing Windows' page says Shortcuts; Windows' own says this already.)
+  const flows = (r: ModeRow) => (r.action === "shortcuts-run" && window.hope.platform === "win32" ? { ...r, label: "Run your Power Automate flows" } : r);
+  const rows = modes.map(flows).filter((r) => !isConnectorAction(r.action) && onThisSystem(r) && (!q || r.label.toLowerCase().includes(q)));
   const groups = GROUPS.filter(([p]) => q || p === part)
     .map(([, title, list]) => [title, list.length ? list.flatMap((a) => rows.filter((r) => r.action === a)) : rows.filter((r) => !GROUPED.has(r.action))] as const)
     .filter(([, list]) => list.length);
@@ -264,8 +271,8 @@ let lastPart: Part = "computer";
 
 export function Permissions() {
   const [part, setPart] = useState<Part>(lastPart);
-  // The Apps part is the Mac's own apps: only where a row of theirs is drawn.
-  const hasApps = useStore((s) => s.modes.some((r) => isApp(r.action) && (!r.mac || mac())));
+  // The Apps part: the Mac's own apps, and passwords on Windows. Only where a row of it is drawn.
+  const hasApps = useStore((s) => s.modes.some((r) => isApp(r.action) && onThisSystem(r)));
   const parts = PARTS.filter(([p]) => p !== "apps" || hasApps);
   const shown = parts.some(([p]) => p === part) ? part : "computer";
   const show = (p: Part) => {

@@ -6,7 +6,8 @@
 //! own folder, and any shell feature this can't follow. The programs that only look keep their
 //! closer check (flags, home-wide walks, recursive reads). Pattern matching can't see every disguise,
 //! so what runs unasked gets a clean environment (tools.rs).
-//! Windows `cmd` quoting differs from `sh`, so there every command asks for now.
+//! Windows' `cmd` reads a line differently from `sh`: there a short list of plain commands runs, and
+//! everything else counts as risky (lookonly/cmd.rs).
 
 use std::{
     io::Read,
@@ -15,6 +16,9 @@ use std::{
 };
 
 use crate::{policy, tools::documents as docs};
+
+#[cfg_attr(not(windows), allow(dead_code))]
+mod cmd;
 
 /// Why a command asks: a short category for the log (never the command) and a sentence for the card.
 #[derive(Debug)]
@@ -29,10 +33,10 @@ fn ask(category: &'static str, reason: impl Into<String>) -> Check {
     Err(Asked { category, reason: reason.into() })
 }
 
-/// Ok when `cmd`, run with `sh -c` in `cwd`, only looks.
+/// Ok when `cmd`, run with `sh -c` (Windows: `cmd /c`) in `cwd`, only looks.
 pub fn check(cmd: &str, cwd: &Path, data_dir: &Path) -> Check {
     if cfg!(windows) {
-        return ask("windows", "on Windows every command asks for now");
+        return self::cmd::check(cmd, cwd, data_dir);
     }
     if names_hope_folder(cmd, data_dir) {
         return ask("hope-folder", "it names Hope's own folder");
@@ -79,14 +83,20 @@ pub fn reach(cmd: &str, cwd: &Path, data_dir: &Path) -> Option<String> {
     // typed (so a path inside a script, `python3 -c "open('…/.ssh/…')"`, or a line sh can't be
     // followed in still counts).
     let mut words: Vec<String> = Vec::new();
-    if let Ok(segs) = Parser::new(cmd).parse() {
+    let line = if cfg!(windows) { cmd::filled_in(cmd, |k| std::env::var(k).ok()) } else { cmd.to_string() };
+    if cfg!(windows) {
+        if let Some(why) = policy::names_protected(&line) {
+            return Some(why);
+        }
+        words = loose_words(&line);
+    } else if let Ok(segs) = Parser::new(cmd).parse() {
         for s in &segs {
             words.extend(s.words.iter().chain(&s.inputs).chain(&s.outputs).map(|w| w.text.clone()));
         }
     }
     let home = policy::home().map(|h| h.display().to_string()).unwrap_or_default();
     words.extend(
-        cmd.split(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | '`' | ';' | '|' | '&' | '(' | ')' | '<' | '>' | ',' | '='))
+        line.split(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | '`' | ';' | '|' | '&' | '(' | ')' | '<' | '>' | ',' | '='))
             .filter(|t| !t.is_empty())
             .map(|t| t.replace("${HOME}", &home).replace("$HOME", &home)),
     );
@@ -137,6 +147,13 @@ pub fn reads_online(cmd: &str) -> bool {
 /// macOS as from the internet), so what it prints is outside text. Every word that could be a path
 /// counts, relative ones from `cwd`: listing Downloads counts too (file names come from outside).
 pub fn reads_downloaded(cmd: &str, cwd: &Path) -> bool {
+    if cfg!(windows) {
+        let line = cmd::filled_in(cmd, |k| std::env::var(k).ok());
+        return loose_words(&line).iter().any(|w| {
+            let w = w.rsplit_once('=').map_or(w.as_str(), |(_, v)| v);
+            !w.is_empty() && !w.starts_with(['-', '/']) && !w.contains("://") && policy::from_outside(&policy::resolve(w, cwd))
+        });
+    }
     let home = policy::home();
     loose_words(cmd).iter().any(|w| {
         // `--file=x` names x too.
@@ -155,11 +172,19 @@ pub fn reads_downloaded(cmd: &str, cwd: &Path) -> bool {
 
 /// Whether `cmd` names Hope's own folder, today's or one from before the rename, by its path.
 fn names_hope_folder(cmd: &str, data_dir: &Path) -> bool {
+    // Its folders by name too, the ones from before the rename (Dunebot) included.
+    let own = [
+        "hope.db", "dunebot.db", "application support/hope", "application support/dunebot", ".local/share/hope", ".local/share/dunebot", ".config/hope", ".config/dunebot",
+        "appdata/roaming/hope", "appdata/roaming/dunebot",
+    ];
+    if cfg!(windows) {
+        let flat = |s: &str| s.to_lowercase().replace('\\', "/").replace("//", "/").replace(['"', '\''], "");
+        let line = flat(&cmd::filled_in(cmd, |k| std::env::var(k).ok()));
+        return line.contains(&flat(&crate::tools::shell::plain(data_dir).display().to_string())) || own.iter().any(|o| line.contains(o));
+    }
     let lower = cmd.to_lowercase();
     let data = std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
     let named = [data_dir, data.as_path()].iter().any(|d| lower.contains(&d.display().to_string().to_lowercase()));
-    // Its folders by name too, the ones from before the rename (Dunebot) included.
-    let own = ["hope.db", "dunebot.db", "application support/hope", "application support/dunebot", ".local/share/hope", ".local/share/dunebot", ".config/hope", ".config/dunebot"];
     named || own.iter().any(|o| lower.contains(o))
 }
 
@@ -2172,13 +2197,14 @@ mod tests {
         }
     }
 
+    #[cfg(not(windows))]
     fn run(cmd: &str) -> Check {
         let cwd = policy::home().unwrap();
         let data = cwd.join("Library/Application Support/Hope");
         check(cmd, &cwd, &data)
     }
 
-    // On Windows every command asks for now (`check`); these two describe the macOS and Linux rule.
+    // Windows' rule is lookonly/cmd.rs's; these two describe the macOS and Linux one.
     #[test]
     #[cfg(not(windows))]
     fn look_only_commands_run() {
@@ -2238,14 +2264,6 @@ mod tests {
             "diskutil list",
         ] {
             assert!(run(c).is_ok(), "{c}: {:?}", run(c).err());
-        }
-    }
-
-    #[test]
-    #[cfg(windows)]
-    fn on_windows_every_command_asks() {
-        for c in ["ls -la ~/Downloads", "df -h", "rm -rf ~/x"] {
-            assert_eq!(run(c).err().map(|a| a.category), Some("windows"), "{c}");
         }
     }
 

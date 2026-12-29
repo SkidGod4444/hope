@@ -4,20 +4,19 @@ import { keysShown } from "./steps";
 import { Segmented } from "./ui";
 
 const PREF = "fill.keys";
-/** The managers' own fill shortcuts, as they come (core/src/tools/fill.rs USUAL). */
-const MANAGERS = [
-  ["cmd+\\", "1Password"],
-  ["cmd+shift+l", "Bitwarden, Dashlane"],
-  ["ctrl+shift+u", "KeePassXC"],
-] as const;
+const mac = window.hope?.platform === "darwin";
+/** The managers' own fill shortcuts, as they come (core/src/tools/fill.rs usual_on). */
+const MANAGERS: [string, string][] = mac
+  ? [["cmd+\\", "1Password"], ["cmd+shift+l", "Bitwarden, Dashlane"], ["ctrl+shift+u", "KeePassXC"]]
+  : [["ctrl+\\", "1Password"], ["ctrl+shift+l", "Bitwarden, Dashlane"], ["option+shift+u", "KeePassXC"]];
 const SIGNS: Record<string, string> = {
   Backslash: "\\", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/", Backquote: "`",
 };
 
 /** A pressed shortcut as the core writes one ("cmd+shift+l"); null for one it wouldn't take: no ⌘, ⌃
- * or ⌥ in it, or a key that isn't a letter, a number, a sign or F1 to F12. */
+ * or ⌥ (Ctrl, Alt or the Windows key) in it, or a key that isn't a letter, a number, a sign or F1 to F12. */
 function pressed(e: KeyboardEvent): string | null {
-  const mods = [e.ctrlKey && "ctrl", e.altKey && "option", e.shiftKey && "shift", e.metaKey && "cmd"].filter(Boolean);
+  const mods = [e.ctrlKey && "ctrl", e.altKey && "option", e.shiftKey && "shift", e.metaKey && (mac ? "cmd" : "win")].filter(Boolean);
   if (!e.ctrlKey && !e.altKey && !e.metaKey) return null;
   // The letter as this keyboard has it; with ⌥ held it types a sign of its own ("∆"), so then its place.
   const typed = /^[a-z0-9]$/i.test(e.key) ? e.key.toLowerCase() : "";
@@ -55,10 +54,10 @@ export function FillKeys() {
       <Segmented small label="Your password manager" value={recording || !usual ? "other" : saved} options={[...MANAGERS, ["other", "Other"]]} onChange={pick} />
       {recording ? (
         <button ref={button} type="button" data-fill-record onKeyDown={press} onBlur={() => setRecording(false)} className="h-7 rounded-full border border-line px-3 text-[12.5px] font-medium">
-          {refused ? "Use ⌘, ⌃ or ⌥ with a letter, number or sign" : "Press its fill shortcut now"}
+          {refused ? `Use ${mac ? "⌘, ⌃ or ⌥" : "Ctrl or Alt"} with a letter, number or sign` : "Press its fill shortcut now"}
         </button>
       ) : (
-        <span data-fill-keys className="text-[13px] font-medium">{keysShown(saved, "darwin")}</span>
+        <span data-fill-keys className="text-[13px] font-medium">{keysShown(saved, window.hope.platform)}</span>
       )}
     </div>
   );

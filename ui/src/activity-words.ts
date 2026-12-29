@@ -19,6 +19,8 @@ const WHAT: Record<string, string> = {
   "x-post": "Post on X",
   "outlook-mail-write": "Outlook mail",
   "outlook-calendar-write": "Outlook calendar",
+  "todo-write": "To Do task",
+  "onenote-write": "OneNote page",
   "notes-read": "Read notes",
   "notes-write": "New note",
   "mail-read": "Read Mail",
@@ -29,7 +31,8 @@ const WHAT: Record<string, string> = {
   "reminders-read": "Read Reminders",
   "reminders-write": "New reminder",
   "shortcuts-read": "List Shortcuts",
-  "shortcuts-run": "Run a Shortcut",
+  // (On Windows, Power Automate's flows. This file is read without a window too: check_activity.ts.)
+  "shortcuts-run": globalThis.window?.hope?.platform === "win32" ? "Run a flow" : "Run a Shortcut",
   "browser-read": "Browser tab",
   "clipboard-read": "Read clipboard",
   "clipboard-write": "Copy",

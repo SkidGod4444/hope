@@ -104,28 +104,21 @@ ok(modes["run-command"]["mode"] == "auto" and modes["run-command"]["choices"][0]
 ok("error" in send("settings.set", action="write-file", mode="auto"), "Auto is refused for anything but commands")
 ta0 = send("threads.create", agent="echo")["result"]["id"]
 i = len(seen)
-send("threads.send", id=ta0, text="run ls -la")
-if ready["platform"] == "windows":
-    # On Windows every command counts down for now (core/src/lookonly.rs), even one that only looks.
-    cd = wait(lambda m: m.get("event") == "countdown.started")
-    ok(cd.get("label") == "Running a command", "Auto on Windows: every command counts down first")
-    send("countdowns.stop", id=cd["id"])
-    wait(lambda m: m.get("event") == "turn.ended" and m["threadId"] == ta0)
-else:
-    wait(lambda m: m.get("event") == "turn.ended" and m["threadId"] == ta0)
-    ran0 = [m["message"] for m in seen[i:] if m.get("event") == "message.updated" and m["message"]["role"] == "tool"]
-    ok(not any(m.get("event") == "approval.request" for m in seen[i:]) and ran0 and ran0[-1]["meta"]["status"] == "done",
-       "Auto: a command with nothing risky in it runs without a card")
-    # A risky command counts down in the pill (2026-12-17), no card; stopped, it isn't run.
-    i = len(seen)
-    send("threads.send", id=ta0, text="run rm -f hope-smoke-nothing")
-    cd = wait(lambda m: m.get("event") == "countdown.started")
-    ok(cd.get("label") == "Deleting files" and not any(m.get("event") == "approval.request" for m in seen[i:]), "Auto: a risky command counts down, no card, generic words")
-    send("countdowns.stop", id=cd["id"])
-    wait(lambda m: m.get("event") == "turn.ended" and m["threadId"] == ta0)
-    ok(any(m.get("event") == "countdown.ended" and m.get("id") == cd["id"] and m.get("status") == "stopped" for m in seen[i:])
-       and any(r["decision"] == "stopped by the user during the countdown" for r in send("ledger.list")["result"]), "Auto: a countdown stopped isn't run, and the activity log says so")
-    ok(any(r["decision"] == "allowed (auto: nothing risky)" for r in send("ledger.list")["result"]), "Auto: what ran unasked is in the activity log")
+send("threads.send", id=ta0, text="run dir" if WIN else "run ls -la")
+wait(lambda m: m.get("event") == "turn.ended" and m["threadId"] == ta0)
+ran0 = [m["message"] for m in seen[i:] if m.get("event") == "message.updated" and m["message"]["role"] == "tool"]
+ok(not any(m.get("event") == "approval.request" for m in seen[i:]) and ran0 and ran0[-1]["meta"]["status"] == "done",
+   "Auto: a command with nothing risky in it runs without a card")
+# A risky command counts down in the pill (2026-12-17), no card; stopped, it isn't run.
+i = len(seen)
+send("threads.send", id=ta0, text="run del hope-smoke-nothing" if WIN else "run rm -f hope-smoke-nothing")
+cd = wait(lambda m: m.get("event") == "countdown.started")
+ok(cd.get("label") == "Deleting files" and not any(m.get("event") == "approval.request" for m in seen[i:]), "Auto: a risky command counts down, no card, generic words")
+send("countdowns.stop", id=cd["id"])
+wait(lambda m: m.get("event") == "turn.ended" and m["threadId"] == ta0)
+ok(any(m.get("event") == "countdown.ended" and m.get("id") == cd["id"] and m.get("status") == "stopped" for m in seen[i:])
+   and any(r["decision"] == "stopped by the user during the countdown" for r in send("ledger.list")["result"]), "Auto: a countdown stopped isn't run, and the activity log says so")
+ok(any(r["decision"] == "allowed (auto: nothing risky)" for r in send("ledger.list")["result"]), "Auto: what ran unasked is in the activity log")
 # Creating or changing a file is done at once by default (2026-12-17): the old copy is kept for undo.
 ok(next(r["mode"] for r in send("settings.get")["result"]["modes"] if r["action"] == "write-file") == "always", "files default to Always (no card)")
 at_once = os.path.join(tempfile.mkdtemp(prefix="hope-smoke-"), "at-once.txt")
@@ -558,11 +551,9 @@ cards, counted, did = look_then("click 100 50 the Send button", "Mail|com.apple.
 ok(len(cards) == 1 and cards[0].get("why") == "Hope just looked at an email" and not did, f"Send after a look at Mail: a card, not a countdown ({cards})")
 cards, counted, did = look_then(f"run rm {gone}", "Messages|com.apple.MobileSMS")
 ok(len(cards) == 1 and cards[0].get("why") == "Hope just looked at messages", f"after a look at Messages: a card ({cards})")
-# On Windows every command counts down as "Running a command" (lookonly::check reads no cmd quoting).
-rm_words = "Running a command" if ready["platform"] == "windows" else "Deleting files"
 for front in ["Finder|com.apple.finder", "Notes|com.apple.Notes", ""]:
     cards, counted, did = look_then(f"run rm {gone}", front)
-    ok(not cards and [c["label"] for c in counted] == [rm_words], f"after a look at {front.split('|')[0] or 'an unknown app'}: it counts down as before ({cards})")
+    ok(not cards and [c["label"] for c in counted] == ["Deleting files"], f"after a look at {front.split('|')[0] or 'an unknown app'}: it counts down as before ({cards})")
 send("settings.set", action="run-command", mode=modes["run-command"])
 
 send("settings.set", action="type", mode="ask")

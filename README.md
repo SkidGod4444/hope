@@ -35,8 +35,8 @@ step that can't be undone (sending, posting, deleting) waits 3 seconds in the pi
 
 ## What it does
 
-- **Ask or talk, from anywhere.** Tap ⌥⌘ for the bar, hold ⌥⌘ to talk (macOS); Ctrl+Alt+Space on
-  Windows and Linux. The answer is typed out in a cloud beside your pointer; its speaker button
+- **Ask or talk, from anywhere.** Tap ⌥⌘ for the bar, hold ⌥⌘ to talk (macOS); on Windows the same
+  with Ctrl+Win; Ctrl+Alt+Space on Linux. The answer is typed out in a cloud beside your pointer; its speaker button
   reads answers aloud as well.
 - **Dictate into any app.** Hold Right ⌥ (macOS) or Right Ctrl, talk, let go: the words are typed
   where your text cursor is.
@@ -51,8 +51,10 @@ step that can't be undone (sending, posting, deleting) waits 3 seconds in the pi
   Never; Ask brings the card back ([Safety](docs/safety.md)).
 - **Knows your Mac.** Apple Notes, Mail, Calendar, Reminders, Shortcuts, your browser's front tab
   and, if you turn it on, Messages. Each is read only when your own words name it.
-- **Connects your accounts.** Slack, Notion, Gmail, Google Calendar, X, and Outlook and OneDrive
-  (Beta), each in Permissions › Connectors. Hope talks to each service directly.
+- **And your PC.** Your browser's front tab, Power Automate flows you name, and Outlook, To Do and
+  OneNote through your Microsoft account (Beta; off until Hope is registered with Microsoft).
+- **Connects your accounts.** Slack, Notion, Gmail, Google Calendar, X, and Outlook, OneDrive,
+  To Do and OneNote (Beta), each in Permissions › Connectors. Hope talks to each service directly.
 - **And more:** bots with their own role and limits, scheduled chats, quick reminders, the
   clipboard and the selected text.
 
@@ -112,8 +114,8 @@ watching what you type.
 
 | | macOS | Windows and Linux |
 |---|---|---|
-| **Ask** | Tap ⌥⌘ (both, then let go) | Ctrl+Alt+Space |
-| **Talk** | Hold ⌥⌘, or the bar's mic button | Hold the bar's mic button |
+| **Ask** | Tap ⌥⌘ (both, then let go) | Windows: tap Ctrl+Win. Both: Ctrl+Alt+Space |
+| **Talk** | Hold ⌥⌘, or the bar's mic button | Windows: hold Ctrl+Win. Both: hold the bar's mic button |
 | **Dictate** | Hold Right ⌥ alone, or ⌃ twice (tap, then hold) | Hold Right Ctrl alone, or Ctrl twice (Linux: X11; GNOME on Wayland has its own shortcut) |
 | **Last answer** | ↑ in the empty bar | The same |
 | **Settings** | ⌘, or menu bar › Settings… | Ctrl+, or tray › Settings… |
@@ -214,7 +216,7 @@ macOS, the permissions you gave can be removed in System Settings › Privacy & 
 
 | Problem | What to do |
 |---|---|
-| ⌥⌘ already does something in another app | Pick ⌃⌥, ⌃⌘ or Right ⌘ alone in Settings › Shortcuts. |
+| ⌥⌘ (Ctrl+Win) already does something in another app | Pick ⌃⌥, ⌃⌘ or Right ⌘ alone (on Windows: Alt+Win or Shift+Win) in Settings › Shortcuts. |
 | No Right ⌥ or Right Ctrl on your keyboard | Settings › Shortcuts › **Ctrl twice**: tap Ctrl, then press it again within 0.4 s and hold. |
 | Apple's Dictation also starts on Control twice | Change its shortcut in System Settings › Keyboard › Dictation. Settings says when they clash. |
 | The agent can't see the screen after you allowed it | Quit and reopen Hope: macOS applies Screen Recording only after a restart. |

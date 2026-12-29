@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { CalendarClock, History, Search, Settings, ShieldCheck, Square, SquarePen, Wrench } from "lucide-react";
+import { keysLabel } from "./keys";
 import { agentName, call, errorText, get, isOwnAgent, markSeen, openThread, set, shownState, STATE_TEXT, toast, useStore, type AgentState, type Thread } from "./store";
 import { RefusalCard } from "./HopeAccount";
 import { DOT_LOOK, MascotAvatar, type Dot } from "./parts";
@@ -122,7 +123,7 @@ function Sidebar() {
     const Card = wide ? MainCard : AgentCard;
     return (
       <div key={t.id} className="min-w-0">
-        <Card t={t} now={now} mac={mac} active={isOpen(t)} state={stateOf(t, overall)} />
+        <Card t={t} now={now} active={isOpen(t)} state={stateOf(t, overall)} />
         {kids.length > 0 && (
           <div role="group" aria-label={`Asked by ${t.title}`} className={wide ? "ml-[29px] border-l border-line pl-2" : "mt-0.5"}>
             {kids.map((c) => (
@@ -230,7 +231,7 @@ const DOT: Partial<Record<AgentState, Dot>> = { "needs-you": "waiting", working:
 const PICKED = "bg-white text-ink not-focus-visible:outline-1 not-focus-visible:-outline-offset-1 not-focus-visible:outline-ink/50";
 const cardLook = (active: boolean) => `w-full rounded-xl p-2.5 text-left ${active ? PICKED : "bg-black/[.045] hover:bg-black/[.07]"}`;
 const open = (t: Thread) => openThread(t.id).catch((e) => toast(errorText(e)));
-type CardProps = { t: Thread; now: number; mac: boolean; active: boolean; state: AgentState };
+type CardProps = { t: Thread; now: number; active: boolean; state: AgentState };
 
 /** What it's doing, or what it last said. Done: its last words, in bold (the dot says done). */
 function Said({ t, state, className }: { t: Thread; state: AgentState; className: string }) {
@@ -251,16 +252,17 @@ function Ago({ ms, now, className = "" }: { ms: number; now: number; className?:
   );
 }
 
-/** The main agent's wide card. On a Mac, with the keys that ask it. */
-function MainCard({ t, now, mac, active, state }: CardProps) {
+/** The main agent's wide card, with the keys that ask it (⌥⌘; Ctrl+Win on Windows). */
+function MainCard({ t, now, active, state }: CardProps) {
+  const keys = useStore((s) => keysLabel(s.prefs));
   return (
     <button onClick={() => open(t)} aria-current={active ? "page" : undefined} className={`flex items-center gap-2.5 ${cardLook(active)}`}>
       <MascotAvatar id={t.id} fur={furOf(t)} state={state} main size={40} dot={DOT[state]} />
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-1.5">
           <span className="truncate text-[14.5px] font-semibold">{t.title}</span>
-          <span title={mac ? "Main agent: ⌥⌘ asks this one" : undefined} className="shrink-0 text-[12px] leading-none tracking-wider text-muted">
-            {mac && <span aria-hidden>⌥⌘</span>}
+          <span title={keys ? `Main agent: ${keys} asks this one` : undefined} className="shrink-0 text-[12px] leading-none tracking-wider text-muted">
+            {keys && <span aria-hidden>{keys}</span>}
             <span className="sr-only">, main agent</span>
           </span>
           <Ago ms={t.updatedAt} now={now} className="ml-auto" />

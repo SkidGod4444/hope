@@ -273,13 +273,15 @@ const ASK: Record<string, string> = {
   "notion-write": "create or change this in Notion",
   "calendar-write": "add or change this calendar event",
   "x-post": "post this on X",
-  "shortcuts-run": "run this shortcut",
+  "shortcuts-run": window.hope?.platform === "win32" ? "run this flow" : "run this shortcut",
   "clipboard-read": "read your clipboard",
   "clipboard-write": "copy this to your clipboard",
   "quick-reminders": "set reminders for you",
   "documents-read": "read this document",
   "outlook-mail-write": "save this draft in Outlook (not sent)",
   "outlook-calendar-write": "add or change this Outlook event",
+  "todo-write": "add this task to To Do",
+  "onenote-write": "add this page to OneNote",
   "selection-read": "read the text you've selected",
   "password-fill": "fill in your login here",
 };
@@ -306,6 +308,8 @@ const ALL_IN_CHAT: Record<string, string> = {
   "documents-read": "Allow document reads in this chat",
   "outlook-mail-write": "Allow Outlook drafts in this chat",
   "outlook-calendar-write": "Allow Outlook calendar changes in this chat",
+  "todo-write": "Allow new To Do tasks in this chat",
+  "onenote-write": "Allow new OneNote pages in this chat",
   "selection-read": "Allow reading your selection in this chat",
 };
 

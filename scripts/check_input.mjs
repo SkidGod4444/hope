@@ -348,6 +348,69 @@ function waylandRig({ missing = "", caps = false, glide = async () => 0, cancell
   ok(what?.note === "" && front?.note === "", `elsewhere: nothing known, never an error (${JSON.stringify([what, front])})`);
 }
 {
+  // Windows: the program in front, by its file, and whether it's a browser (Windows' own list, or the default).
+  const rigged = (said, extra = {}) => createInput({
+    addon: () => ({ frontProgram: async () => said }), screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }), dipToScreenPoint: (p) => p }, platform: "win32",
+    refuseOwn: () => {}, refuseKeyboard: () => {}, needAccess: () => {}, cancelled: () => false, stub: () => false, hopePid: 55,
+    browserName: async (file) => (/chrome\.exe$/i.test(file) ? "Google Chrome" : ""), ...extra,
+  });
+  const at = (pid, path) => JSON.stringify({ pid, path });
+  const front = async (r) => (await r.frontApp({})).note;
+  const said = {
+    chrome: await front(rigged(at(9, "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"))),
+    outlook: await front(rigged(at(9, "C:\\Program Files\\WindowsApps\\Microsoft.OutlookForWindows_1.2_x64__8wekyb3d8bbwe\\olk.exe"))),
+    spaced: await front(rigged(at(9, "D:\\Apps\\Signal Beta.exe"))),
+    hope: await front(rigged(at(55, "C:\\Users\\me\\AppData\\Local\\Hope\\Hope.exe"))),
+    nothing: await front(rigged("")),
+    odd: await front(rigged(at(9, "C:\\x\\a|web.exe"))),
+    noList: await front(rigged(at(9, "C:\\x\\chrome.exe"), { browserName: async () => { throw new Error("made up"); } })),
+  };
+  const want = { chrome: "Google Chrome|chrome.exe|web", outlook: "olk|olk.exe", spaced: "Signal Beta|Signal Beta.exe", hope: "", nothing: "", odd: "", noList: "chrome|chrome.exe" };
+  ok(JSON.stringify(said) === JSON.stringify(want), `windows: the program in front, and whether it's a browser (${JSON.stringify(said)})`);
+}
+{
+  // Windows: which programs are browsers. Its own list of them (the registry), and the user's default.
+  const { browserProgram } = await import("../electron/browsers.mjs").catch(() => ({}));
+  const listed = [
+    { name: "Google Chrome", command: '"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"' },
+    { name: "Brave", command: '"C:\\Program Files\\BraveSoftware\\brave.exe" --single-argument %1' },
+    { name: "Internet Explorer", command: "C:\\Program Files\\Internet Explorer\\iexplore.exe" },
+  ];
+  const usual = async () => ({ path: "C:\\Program Files\\WindowsApps\\Arc_1\\Arc.exe", name: "Arc" });
+  const is = async (file) => (await browserProgram?.(file, usual, () => listed)) ?? "missing";
+  const said = [];
+  for (const f of ["c:\\program files\\google\\chrome\\application\\CHROME.EXE", "C:\\Program Files\\BraveSoftware\\brave.exe", "C:\\Program Files\\Internet Explorer\\iexplore.exe",
+    "C:\\Program Files\\WindowsApps\\Arc_1\\Arc.exe", "C:\\Users\\me\\AppData\\Local\\slack\\slack.exe", "C:\\evil\\chrome.exe", ""]) said.push(await is(f));
+  ok(JSON.stringify(said) === JSON.stringify(["Google Chrome", "Brave", "Internet Explorer", "Arc", "", "", ""]), `windows: its list, the default one, and nothing that's only named like one (${JSON.stringify(said)})`);
+  const alone = (await browserProgram?.("C:\\a\\b.exe", async () => { throw new Error("made up"); }, () => { throw new Error("made up"); })) ?? "missing";
+  ok(alone === "", "windows: when neither can be read, none is a browser");
+}
+{
+  // Windows: the browsers there are, for the core to pick one to read a tab from, and that tab.
+  const { browsersNow } = await import("../electron/browsers.mjs").catch(() => ({}));
+  const chrome = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+  const addon = {
+    browserPrograms: () => JSON.stringify([{ name: "Google Chrome", command: `"${chrome}"` }, { name: "Firefox", command: '"C:\\Firefox\\firefox.exe" -osint' }, { name: "Microsoft Edge", command: '"C:\\Edge\\msedge.exe"' }]),
+    openBrowsers: () => JSON.stringify([{ path: "C:\\Slack\\slack.exe", chromium: true }, { path: chrome, chromium: true }, { path: "C:\\Firefox\\firefox.exe", chromium: false }, { path: chrome, chromium: true }]),
+    frontProgram: () => JSON.stringify({ pid: 9, path: "C:\\Firefox\\Firefox.exe" }),
+    frontTab: async (program, patience) => (program === chrome.toLowerCase() && patience > 0 ? '{"title":"Made-up","url":"https://example.com/?code=SECRET-9"}' : ""),
+  };
+  const now = (usual) => browsersNow?.(addon, usual);
+  const list = await now(async () => ({ path: "C:\\Edge\\msedge.exe", name: "Microsoft Edge" }));
+  const short = (l) => l?.map((b) => `${b.name}:${["open", "chromium", "front", "default"].filter((k) => b[k]).join("+")}`).join(" ");
+  ok(short(list) === "Google Chrome:open+chromium Firefox:open+front Microsoft Edge:default", `windows: each browser, open or not, in front, the default (${short(list)}); Slack isn't one`);
+  const arc = await now(async () => ({ path: "C:\\Arc\\Arc.exe", name: "" }));
+  ok(short(arc)?.endsWith(" Arc:default"), `windows: a default browser that isn't on Windows' list counts (${short(arc)})`);
+  const on = (platform, more = {}) => createInput({ addon: () => addon, screen: {}, platform, refuseOwn: () => {}, refuseKeyboard: () => {}, needAccess: () => {}, cancelled: () => false, stub: () => false, webBrowsers: async () => list, ...more });
+  const tried = async (f) => { try { return await f(); } catch (e) { return { error: e.message }; } };
+  const seen = await tried(() => on("win32").browsersHere());
+  ok(seen.data?.apps?.length === 3 && !/chrome/i.test(seen.log), "windows: the core gets the list");
+  const tab = await tried(() => on("win32").frontTab({ program: list?.[0].id }));
+  ok(tab.data?.url === "https://example.com/?code=SECRET-9" && !/SECRET|Made-up/.test(tab.log), `windows: the core gets the tab, and the log neither its address nor its title (${tab.log ?? tab.error})`);
+  for (const [what, r] of [["one that doesn't answer", await tried(() => on("win32").frontTab({ program: "c:\\x.exe" }))], ["another system", await tried(() => on("linux").frontTab({ program: list?.[0].id }))], ["no list", await tried(() => on("win32", { webBrowsers: async () => { throw new Error("made up"); } }).browsersHere())]])
+    ok(/Ask the user to paste the address/.test(r.error ?? ""), `windows: a tab that can't be read says so: ${what} (${r.error ?? JSON.stringify(r)})`);
+}
+{
   // The bundle id too (a look at a browser, Mail or Messages makes risky steps ask: policy::screen_taint);
   // Hope itself in front (its bar has the keyboard): the app the user came from.
   let frontPid = 77;

@@ -3,9 +3,10 @@
 // kinds of window of other programs, with made-up words: a desktop one (WinForms), and a page in Edge,
 // Chrome and Firefox (GitHub's machine has all three). The real core runs the click, the built addon reads the button's name
 // and clicks, and electron/input.mjs and electron/esc-stop.mjs are the app's own, wired as in main.mjs.
-//   - a click on Send counts down, says "Sending", and clicks only once the 3 seconds are over;
-//   - in a browser that holds for the first look ever at its window (a browser names its parts only once
-//     something asks);
+//   - in a desktop window a click on Send counts down, says "Sending", and clicks only once the 3 seconds are over;
+//   - in a browser it asks first, since Hope just looked at a web page (as on a Mac), and clicks only
+//     after a yes; that holds for the first look ever at its window (a browser names its parts only
+//     once something asks);
 //   - Esc once doesn't stop it, twice does, and nothing is clicked; the window in front gets every Esc;
 //   - Esc held is one press; Esc isn't looked at when there's nothing to stop;
 //   - Cancel is clicked at once; a password's or a message's words never come back as a name.
@@ -261,19 +262,26 @@ const esc = async (ms = 60) => {
 const pressesSince = (from) => events.slice(from).filter((m) => m.event === "key.esc").length;
 
 const BARE = { blank: "an empty part of the page", bar: "the browser's own bar", frame: "a frame", dialog: "a dialog", panel: "a panel" };
-/** Send counts down, then is clicked; Cancel is clicked at once; no field's words come back. */
+const ASKS = "Hope just looked at a web page";
+/** Send counts down (on a web page: asks), then is clicked; Cancel is clicked at once; no field's words come back. */
 async function names(w) {
+  const web = w.name in BROWSERS;
   const send = await agentClicks(w, "send");
-  const started = await since(send.from, "countdown.started", 10_000);
+  const started = await until(() => events.slice(send.from).find((m) => m.event === "countdown.started" || m.event === "approval.request"), 10_000);
   // A browser that used up the whole wait may only be on a machine that paused (CI's has, for 8 s):
   // that's tried once more, in a new window. Any other miss is a failure at once.
   if (!started && w.retry && looked.ms >= 2900) {
     console.log(`     ${w.name}: the first look took all of its time (${looks.at(-1)}); once more, in a new window`);
     return "again";
   }
-  ok(started?.label === "Sending" && started?.ms === 3000, `${w.name}: a click on Send counts down 3 s, as "Sending" (${started ? `${started.label}, ${started.ms} ms` : "no countdown"}; the look at it: ${looks.at(-1) ?? "none"})`);
+  const look = `the look at it: ${looks.at(-1) ?? "none"}`;
+  if (web) {
+    const card = started?.event === "approval.request" && (await call("threads.get", { id: send.id })).messages.filter((m) => m.role === "approval").at(-1)?.meta;
+    ok(card?.why === ASKS, `${w.name}: a click on Send asks first and says why (${card ? `"${card.why}"` : started ? "it counted down instead" : "no card"}; ${look})`);
+  } else ok(started?.label === "Sending" && started?.ms === 3000, `${w.name}: a click on Send counts down 3 s, as "Sending" (${started ? `${started.label}, ${started.ms} ms` : "no countdown"}; ${look})`);
   await sleep(1500);
-  ok(clicks(w, "send").length === 0, `${w.name}: nothing is clicked while it counts (${clicks(w, "send").length})`);
+  ok(clicks(w, "send").length === 0, `${w.name}: nothing is clicked while it ${web ? "asks" : "counts"} (${clicks(w, "send").length})`);
+  if (started?.approvalId) await call("approvals.respond", { id: started.approvalId, decision: "once" });
   await since(send.from, "turn.ended", 15_000);
   await until(() => clicks(w, "send").length, 3000);
   ok(clicks(w, "send").length === 1, `${w.name}: then it is, once (${clicks(w, "send").length})`);
@@ -281,7 +289,7 @@ async function names(w) {
   const cancel = await agentClicks(w, "cancel");
   await since(cancel.from, "turn.ended", 15_000);
   await until(() => clicks(w, "cancel").length, 3000);
-  ok(clicks(w, "cancel").length === 1 && !(await since(cancel.from, "countdown.started")), `${w.name}: Cancel is clicked at once (${clicks(w, "cancel").length} click; the look at it: ${looks.at(-1)})`);
+  ok(clicks(w, "cancel").length === 1 && !(await since(cancel.from, "countdown.started")) && !(await since(cancel.from, "approval.request")), `${w.name}: Cancel is clicked at once (${clicks(w, "cancel").length} click; the look at it: ${looks.at(-1)})`);
 
   for (const part of Object.keys(w.at)) {
     const began = Date.now();

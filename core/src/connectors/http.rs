@@ -73,6 +73,15 @@ pub fn post_json(url: &str, body: &Value, headers: &[(&str, &str)], limit: u64, 
     read(req.send(&bytes[..]).map_err(failed)?, limit)
 }
 
+/// A page of HTML (OneNote's new pages): the same rules as `post_json`.
+pub fn post_html(url: &str, page: &str, headers: &[(&str, &str)], limit: u64, secs: u64) -> Result<Answer, String> {
+    let mut req = agent(secs).post(url).header("content-type", "text/html; charset=utf-8");
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    read(req.send(page.as_bytes()).map_err(failed)?, limit)
+}
+
 /// A JSON PATCH (Graph's changes): the same rules as `post_json`.
 pub fn patch_json(url: &str, body: &Value, headers: &[(&str, &str)], limit: u64, secs: u64) -> Result<Answer, String> {
     let mut req = agent(secs).patch(url).header("content-type", "application/json");

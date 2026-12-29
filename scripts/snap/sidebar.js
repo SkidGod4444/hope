@@ -77,7 +77,7 @@
     strokes: logo()?.querySelector("path")?.getAttribute("d") ?? null,
     spelled: [...side.querySelectorAll("span")].some((s) => s.textContent.trim().toLowerCase() === "hope"),
     mainSaid: (seen(row("Main")).match(/main/gi) ?? []).length,
-    mainKeys: seen(row("Main")).includes("⌥⌘"),
+    mainKeys: seen(row("Main")).match(/⌥⌘|Ctrl\+Win/)?.[0] ?? "",
     lefts: { search: box(search).left, main: box(row("Main")).left, card: box(cards[0]).left },
     // A scroll bar that takes room (Windows, Linux, a Mac with a mouse) moves the cards' right edge in.
     scrollBar: nav().offsetWidth - nav().clientWidth,

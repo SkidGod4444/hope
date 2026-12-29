@@ -131,6 +131,7 @@ fn doing(a: Action) -> &'static str {
         Action::RemindersRead => "read Reminders",
         Action::RemindersWrite => "add reminders",
         Action::ShortcutsRead => "see Shortcuts",
+        Action::ShortcutsRun if cfg!(windows) => "run Power Automate flows",
         Action::ShortcutsRun => "run Shortcuts",
         Action::BrowserRead => "read the browser's front tab",
         Action::ClipboardRead => "read the clipboard",
@@ -139,6 +140,8 @@ fn doing(a: Action) -> &'static str {
         Action::DocumentsRead => "read PDF and Word files",
         Action::OutlookMailWrite => "draft or change email in Outlook",
         Action::OutlookCalendarWrite => "add or change Outlook calendar events",
+        Action::TodoWrite => "add tasks to Microsoft To Do",
+        Action::OnenoteWrite => "add pages to OneNote",
         Action::SelectionRead => "read the text the user selected",
         Action::PasswordFill => "fill logins from the password manager",
     }
@@ -171,7 +174,7 @@ fn action_of(tool: &str) -> Option<Action> {
         "list_reminders" => Action::RemindersRead,
         "create_reminder" => Action::RemindersWrite,
         "list_shortcuts" => Action::ShortcutsRead,
-        "run_shortcut" => Action::ShortcutsRun,
+        "run_shortcut" | crate::tools::flows::NAME => Action::ShortcutsRun,
         "read_browser_tab" => Action::BrowserRead,
         "read_clipboard" => Action::ClipboardRead,
         "write_clipboard" => Action::ClipboardWrite,
@@ -1220,7 +1223,7 @@ mod tests {
         ended(&r.app, &chat.id).await;
         assert!(t0.elapsed() < Duration::from_secs(5), "stopped in {:?}", t0.elapsed());
         assert_eq!(r.last_said(&o).1, "cancelled");
-        // On Windows every command counts down first (lookonly::check), even on "always", so Stop
+        // On Windows this one (ping) counts down first (lookonly/cmd.rs), even on "always", so Stop
         // lands in the 3 s countdown and the command never starts; elsewhere it stops a running one.
         let words = if cfg!(windows) {
             "The user stopped this, so it was not done. Don't try it again unless they ask; say what you'd do instead."
@@ -1396,9 +1399,12 @@ mod tests {
         assert!(theirs.contains("doesn't let you create or change files; look inside folders;") && theirs.contains("; find where the computer is;"), "{theirs}");
         // Notes only where its tools exist (macOS).
         if crate::macapps::available() {
-            assert!(theirs.contains("; post on X; read notes; create notes; read Mail; draft emails in Mail; read Messages; read Apple Calendar; add events to Apple Calendar; read Reminders; add reminders; see Shortcuts; run Shortcuts; read the browser's front tab; read the clipboard; copy to the clipboard; set quick reminders; read PDF and Word files; draft or change email in Outlook; add or change Outlook calendar events; read the text the user selected; or fill logins from the password manager:"), "{theirs}");
+            assert!(theirs.contains("; post on X; read notes; create notes; read Mail; draft emails in Mail; read Messages; read Apple Calendar; add events to Apple Calendar; read Reminders; add reminders; see Shortcuts; run Shortcuts; read the browser's front tab; read the clipboard; copy to the clipboard; set quick reminders; read PDF and Word files; draft or change email in Outlook; add or change Outlook calendar events; add tasks to Microsoft To Do; add pages to OneNote; read the text the user selected; or fill logins from the password manager:"), "{theirs}");
+        } else if cfg!(windows) {
+            // Windows has the browser's front tab and the password manager's fill as well.
+            assert!(theirs.contains("; post on X; run Power Automate flows; read the browser's front tab; read the clipboard; copy to the clipboard; set quick reminders; read PDF and Word files; draft or change email in Outlook; add or change Outlook calendar events; add tasks to Microsoft To Do; add pages to OneNote; read the text the user selected; or fill logins from the password manager:") && !theirs.contains("notes:"), "{theirs}");
         } else {
-            assert!(theirs.contains("; post on X; read the clipboard; copy to the clipboard; set quick reminders; read PDF and Word files; draft or change email in Outlook; add or change Outlook calendar events; or read the text the user selected:") && !theirs.contains("notes:"), "{theirs}");
+            assert!(theirs.contains("; post on X; read the clipboard; copy to the clipboard; set quick reminders; read PDF and Word files; draft or change email in Outlook; add or change Outlook calendar events; add tasks to Microsoft To Do; add pages to OneNote; or read the text the user selected:") && !theirs.contains("notes:"), "{theirs}");
         }
         let plain = instructions(&r.app, &r.chat("claude"));
         assert!(plain.contains("The user has made bots") && plain.contains("- Researcher:") && !plain.contains("You are"), "{plain}");

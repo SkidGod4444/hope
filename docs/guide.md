@@ -5,16 +5,20 @@ The full guide. The [README](../README.md) has the short version.
 ## Ask
 
 macOS: tap **⌥⌘** (both together, then let go) to open the bar; type and press Enter.
+Windows: tap **Ctrl+Win** the same way.
 Windows and Linux: **Ctrl+Alt+Space** (the tray menu shows the fallback if it's taken:
 Alt+Shift+Space or Ctrl+Shift+Space).
 
 ## Talk
 
-macOS: **hold ⌥⌘**. "Listening…" appears beside the pointer, and what you said is sent
+macOS: **hold ⌥⌘**. Windows: **hold Ctrl+Win**. "Listening…" appears beside the pointer, and what you said is sent
 when you let go. Everywhere: hold the bar's mic button. On macOS the keys are read from the
 modifier-key state only, so Hope needs no Input Monitoring permission and never sees what you
 type; ⌥⌘ followed by another key or a click (⌥⌘Esc, ⌥⌘D, …) is ignored. If another app wants the
-same keys, pick ⌃⌥, ⌃⌘ or Right ⌘ alone instead (Settings › Shortcuts).
+same keys, pick ⌃⌥, ⌃⌘ or Right ⌘ alone instead (Settings › Shortcuts). On Windows the choices are
+Ctrl+Win, Alt+Win and Shift+Win; they're read from the keyboard's state too, the Start menu stays
+shut, and Ctrl+Win with another key (Ctrl+Win+D, …) is ignored. They can't be seen while an app run
+as administrator is in front.
 
 ## Dictate
 
@@ -162,7 +166,7 @@ typing and steps that can't be undone ask first, and the card says why.
 | Find where you are | **Always** (the system asks once: macOS Location Services, Windows' location setting, the Linux desktop's box) |
 | Click, scroll and drag on your screen | **Always** (macOS asks once for Accessibility; Linux: X11, or on Wayland through the desktop's box, asked once; tried on GNOME) |
 | Type and press keys | **Always** (the same Accessibility switch on macOS; Linux: X11, or Wayland as above) |
-| Fill logins from your password manager (Mac, Beta) | **Ask**, every time: it presses your manager's own shortcut on the sign-in page in front, and Hope never sees the password |
+| Fill logins from your password manager (Mac and Windows, Beta) | **Ask**, every time: it presses your manager's own shortcut on the sign-in page in front, and Hope never sees the password |
 
 On the web, agents use your default browser unless you name another.
 
@@ -204,12 +208,15 @@ on macOS, Windows and Linux. What each system forces:
 | | macOS | Windows | Linux |
 |---|---|---|---|
 | Bar and setup surface | Apple's Liquid Glass edge (macOS 26+) around a solid fill in your theme (dark by default) | the same, solid | the same, solid |
-| Open the bar | tap ⌥⌘ (opens at the chosen place) | Ctrl+Alt+Space (or the next free of Alt+Shift+Space, Ctrl+Shift+Space) | same as Windows; on Wayland through the desktop's shortcut portal (it asks once) |
-| Talk | hold ⌥⌘ or the mic button | hold the mic button | hold the mic button |
+| Open the bar | tap ⌥⌘ (opens at the chosen place) | tap Ctrl+Win, or Ctrl+Alt+Space (or the next free of Alt+Shift+Space, Ctrl+Shift+Space) | Ctrl+Alt+Space, as on Windows; on Wayland through the desktop's shortcut portal (it asks once) |
+| Talk | hold ⌥⌘ or the mic button | hold Ctrl+Win or the mic button | hold the mic button |
 | Dictate (typed where you are) | hold Right ⌥ alone, or ⌃ twice (tap, then hold) | hold Right Ctrl alone, or Ctrl twice | hold Right Ctrl alone, or Ctrl twice, on X11; GNOME on Wayland: press its shortcut, talk, press again (no held keys for apps); other Wayland desktops not yet |
 | Answer card | solid dark card that follows the pointer, read aloud | the same | the same on X11 (following not yet run on a real Linux display); on Wayland it stays where it opened (Wayland doesn't tell apps where the pointer is) |
 | Clicking the answer card | while the pointer is on it | while the pointer is on it | only while a card waits for your OK (the window can't tell where the pointer is) |
 | Setup asks for | mic, notifications, Desktop/Documents/Downloads, Screen Recording | nothing (shows the mic if Windows has it off) | nothing |
+| Your own apps | Notes, Mail, Calendar, Reminders, Messages, Shortcuts, on this Mac | Outlook, To Do and OneNote through your Microsoft account; Power Automate flows you name. No texts: Hope sees only what Phone Link shows on the screen | Outlook, To Do and OneNote through your Microsoft account |
+| Your browser's front tab | Safari and browsers built on Chromium | browsers built on Chromium; not Firefox | not yet |
+| Filling logins | your password manager's shortcut, asked every time | the same | not yet |
 | Finding where you are | Location Services, with the area's name | Windows' location service, coordinates only | the desktop's Location portal (GeoClue), coordinates only |
 | History window buttons | traffic lights, top left | system buttons over the top right | same as Windows |
 

@@ -68,7 +68,7 @@ async fn main() -> anyhow::Result<()> {
         let app = app.clone();
         tokio::task::spawn_blocking(move || history::backfill(&app));
     }
-    // The chord (macOS; ⌥⌘ unless Settings picks other keys): only when the desktop app asks for it,
+    // The chord (⌥⌘ on macOS, Ctrl+Win on Windows, unless Settings picks other keys): only when the desktop app asks for it,
     // never in tests.
     if std::env::var("HOPE_CHORD").as_deref() == Ok("1") {
         let chosen = app.db(|d| d.get_setting("pref.keys.chord")).ok().flatten();

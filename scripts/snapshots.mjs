@@ -161,16 +161,16 @@ const SHOTS = [
     HOPE_SHORTCUTS_LOG: path.join(os.tmpdir(), "hope-snap-shortcuts.jsonl"),
     HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "approval-shortcut.js"),
   }]]),
-  // The card before a password manager's fill, in the chat and beside the pointer (macOS's tool, so
-  // only in the Mac's own pages, not the other systems' pages a Mac draws).
-  ...(tag === "darwin" ? ["main", "caption"].map((view) => [view === "main" ? "approval-fill" : "caption-approval-fill", view, {
-    HOPE_INPUT_STUB: "front:Google Chrome|com.google.Chrome|web",
+  // The card before a password manager's fill, in the chat and beside the pointer (macOS's and
+  // Windows' tool; the shortcut in it is the core's, so not drawn for the other system).
+  ...(tag === process.platform && tag !== "linux" ? ["main", "caption"].map((view) => [view === "main" ? "approval-fill" : "caption-approval-fill", view, {
+    HOPE_INPUT_STUB: tag === "win32" ? "front:Google Chrome|chrome.exe|web" : "front:Google Chrome|com.google.Chrome|web",
     HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "approval-fill.js"),
   }]) : []),
   // Settings (bottom of the sidebar, or ⌘,): the look, keys, voice and updates; Permissions keeps every safety control.
   ["settings", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "settings.js") }],
-  // The password manager's row, on a Mac's page only (core/src/tools/fill.rs).
-  ...(tag === "darwin" ? [["permissions-fill", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "permissions-fill.js") }]] : []),
+  // The password manager's row, where Hope can fill (core/src/tools/fill.rs).
+  ...(tag !== "linux" ? [["permissions-fill", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "permissions-fill.js") }]] : []),
   ["permissions-voice", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "permissions-voice.js") }],
   // Settings › Look: the other theme picked; the window's colours follow (drawn in the one picked).
   ["permissions-theme", "main", { HOPE_SNAPSHOT_SCRIPT: path.join(root, "scripts", "snap", "permissions-theme.js") }],
@@ -212,12 +212,12 @@ const SHOTS = [
 ];
 const problems = [];
 // The New bot editor's chips, a Mac's page (the Mac's own apps: reading in the first group, changes
-// with the accounts); other systems' pages have 15 and 7.
-const BOT_PILLS_MAC = "23,11";
+// with the accounts); Windows' has the browser's tab and flows, other systems' neither.
+const BOT_PILLS = { darwin: "23,13", win32: "17,9", linux: "15,9" };
 const MAC_ONLY = ["notes-read", "notes-write", "mail-read", "mail-draft", "messages-read", "apple-calendar-read", "apple-calendar-write", "reminders-read", "reminders-write", "shortcuts-read", "shortcuts-run", "browser-read", "password-fill"];
 // The core's default for a new bot, as the page sees it: a Mac drawing another system's page has a
 // core that offers the Mac's apps, which that page doesn't show.
-const botCore = (res) => (res.coreDefault ?? []).filter((k) => res.platform === "darwin" || !MAC_ONLY.includes(k));
+const botCore = (res) => (res.coreDefault ?? []).filter((k) => res.platform === "darwin" || !MAC_ONLY.includes(k) || (res.platform === "win32" && k === "browser-read"));
 // HOPE_SNAPSHOT_ONLY=caption,caption-stream: just those views.
 const only = process.env.HOPE_SNAPSHOT_ONLY?.split(",").map((s) => s.trim()).filter(Boolean);
 
@@ -464,15 +464,15 @@ for (const theme of ["light", "dark"])
       try {
         res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
       } catch {}
-      const accounts = ["slack-write", "gmail-write", "notion-write", "calendar-write", "x-post", "outlook-mail-write", "outlook-calendar-write"];
+      const accounts = ["slack-write", "gmail-write", "notion-write", "calendar-write", "x-post", "outlook-mail-write", "outlook-calendar-write", "todo-write", "onenote-write"];
       const good =
         name === "bots-new"
           ? res?.groups?.join() === "On this computer,Changes in your accounts (sending, posting, editing)" &&
-            res.pills?.join() === (res.platform === "darwin" ? BOT_PILLS_MAC : "15,7") &&
+            res.pills?.join() === BOT_PILLS[res.platform] &&
             res.on?.[0]?.length === botCore(res).length &&
             res.on?.[1]?.length === 0 &&
             !res.coreDefault.some((k) => accounts.includes(k)) &&
-            res.summary?.some((s) => /No account changes(, Messages or running Shortcuts)?; the rest Permissions allows$/.test(s)) &&
+            res.summary?.some((s) => /No account changes(, Messages or running Shortcuts| or running flows)?; the rest Permissions allows$/.test(s)) &&
             res.summary?.some((s) => /^Runs on Claude \(your API key\) · Haiku 5\.5 · /.test(s)) &&
             res.model?.value === "claude-haiku-5-5" &&
             res.model?.options?.join() === "On Sonnet 5.5,On Haiku 5.5" &&
@@ -480,7 +480,7 @@ for (const theme of ["light", "dark"])
             // The chips are behind one line until it's opened: closed first, no chip showing, the line saying where they stand.
             res.closed?.is === true &&
             res.closed.chips === 0 &&
-            /No account changes(, Messages or running Shortcuts)?; the rest Permissions allows$/.test(res.closed.line ?? "") &&
+            /No account changes(, Messages or running Shortcuts| or running flows)?; the rest Permissions allows$/.test(res.closed.line ?? "") &&
             res.opened === true
           : name === "schedules-delete"
             ? res?.dialog === "Delete this schedule?" && /won't run again/.test(res.text ?? "") && res.focused === "Cancel" && res.faded === 0 && res.rows === 5 && res.left === 5 && res.inView === true
@@ -593,15 +593,17 @@ for (const theme of ["light", "dark"])
       else note += ` "${res.why}", no countdown, ${res.buttons.join(" · ")}`;
     }
     if (name === "permissions") {
-      // The Mac's own apps' rows on a Mac only (a Mac drawing Windows' page has none).
+      // The Mac's own apps' rows on a Mac only; Windows has two of them: the browser's tab, and its
+      // shortcuts, which are Power Automate's flows.
       let res = null;
       try {
         res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
       } catch {}
       const mac = res?.platform === "darwin";
       const rows = ["notesRead", "notesWrite", "mailRead", "mailDraft", "messagesRead", "messagesExplained", "calendarRead", "calendarWrite", "remindersRead", "remindersWrite", "shortcutsRead", "shortcutsRun", "browserRead"];
-      if (!res || rows.some((k) => res[k] !== mac)) problems.push(`${name} ${theme}: the Mac apps' rows (Notes, Mail, Messages, Calendar, Reminders, Shortcuts, browser) should be ${mac ? "shown" : "hidden"} (${JSON.stringify(res)})`);
-      else note += mac ? " Notes, Mail, Messages, Calendar, Reminders, Shortcuts and browser rows shown" : " no Mac app rows";
+      const here = (k) => mac || (res?.platform === "win32" && ["shortcutsRun", "browserRead"].includes(k));
+      if (!res || rows.some((k) => res[k] !== here(k))) problems.push(`${name} ${theme}: the Mac apps' rows (Notes, Mail, Messages, Calendar, Reminders, Shortcuts, browser) should be ${mac ? "shown" : "hidden"} (${JSON.stringify(res)})`);
+      else note += mac ? " Notes, Mail, Messages, Calendar, Reminders, Shortcuts and browser rows shown" : res.platform === "win32" ? " of the Mac apps' rows, flows and the browser only" : " no Mac app rows";
       if (res?.selectionRead !== true) problems.push(`${name} ${theme}: the "Read what you've selected" row should show on every system`);
       else note += "; selected text row shown";
       const b = res?.beta;
@@ -623,11 +625,12 @@ for (const theme of ["light", "dark"])
         res = JSON.parse(fs.readFileSync(file.replace(/\.png$/, "") + ".script.json", "utf8"));
       } catch {}
       const is = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      const mac = tag === "darwin";
       const ok = res?.found && is(res.choices, ["Ask", "Never"]) && is(res.managers, ["1Password", "Bitwarden, Dashlane", "KeePassXC", "Other"])
-        && is(res.first, ["1Password", "⌘\\"]) && is(res.second, ["Bitwarden, Dashlane", "⇧⌘L", "cmd+shift+l"]) && res.focused
-        && res.plain?.[0] === "cmd+shift+l" && /⌘, ⌃ or ⌥/.test(res.plain?.[1] ?? "") && is(res.other, ["Other", "⌥⌘J", "option+cmd+j"]) && res.never;
+        && is(res.first, ["1Password", mac ? "⌘\\" : "Ctrl+\\"]) && is(res.second, ["Bitwarden, Dashlane", ...(mac ? ["⇧⌘L", "cmd+shift+l"] : ["Ctrl+Shift+L", "ctrl+shift+l"])]) && res.focused
+        && res.plain?.[0] === res.second[2] && (mac ? /⌘, ⌃ or ⌥/ : /Ctrl or Alt/).test(res.plain?.[1] ?? "") && is(res.other, ["Other", ...(mac ? ["⌥⌘J", "option+cmd+j"] : ["Ctrl+Alt+J", "ctrl+option+j"])]) && res.never;
       if (!ok) problems.push(`${name} ${theme}: the fill row should offer Ask and Never, and take the shortcut by the manager's name or as pressed (${JSON.stringify(res)})`);
-      else note += " Ask or Never; 1Password ⌘\\, Bitwarden ⇧⌘L, or the one pressed";
+      else note += ` Ask or Never; 1Password ${res.first[1]}, Bitwarden ${res.second[1]}, or the one pressed`;
     }
     if (name === "permissions-microsoft") {
       let res = null;
@@ -713,7 +716,7 @@ for (const theme of ["light", "dark"])
         want(ten.strokes && fs.readFileSync(path.join(root, "assets", "icon", "hope.svg"), "utf8").includes(`d="${ten.strokes}"`), "the logo isn't the icon's H");
         want(!ten.spelled, "the name is spelled out beside or instead of the logo");
         want(ten.mainSaid === 1 && one.words.match(/main/gi)?.length === 1, "the main agent says Main twice");
-        want(ten.mainKeys === mac, "the main agent's keys are a Mac's only");
+        want(ten.mainKeys === ({ darwin: "⌥⌘", win32: "Ctrl+Win" }[tag] ?? ""), `the main agent's keys on its card (${ten.mainKeys || "none"})`);
         const { search, ...cards } = ten.lefts; // on a Mac the search has the logo before it
         want(new Set(Object.values(mac ? cards : ten.lefts)).size === 1 && ten.rights.main === ten.rights.card && ten.rights.search - ten.scrollBar === ten.rights.card, "the edges don't line up");
         want(!mac || (search >= ten.logo?.right + 8 && search <= ten.logo?.right + 12), "the search isn't right after the logo");

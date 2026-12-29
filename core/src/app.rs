@@ -48,7 +48,7 @@ fn min_read_time() -> Duration {
 /// again only if it forgets one of those (electron/setup-needed.mjs).
 /// `bar.place`: where the bar opens when you ask for it ("bottom", "top", "pointer").
 /// `voice.speak`: "1" reads answers aloud (the text cloud's speaker button); unset or "0" is silent.
-/// `keys.chord`: the keys that tap/hold on macOS ("opt-cmd" ⌥⌘ by default, "ctrl-opt", "ctrl-cmd", "right-cmd").
+/// `keys.chord`: the keys that tap/hold (macOS "opt-cmd" ⌥⌘ by default, Windows "ctrl-cmd" Ctrl+Win; the choices are keys.rs CHORDS).
 /// `dictation`: "off" stops Right ⌥ held alone from typing what you say (macOS; unset is on).
 /// `look.theme`: Hope's colours: unset is dark; "light", or "system" to follow the computer.
 /// `dictation.key`: the key dictation listens for (dictation::CHOICES; unset is Right ⌥ / Right Ctrl).
@@ -388,6 +388,8 @@ impl App {
         let tx = self.inputs.lock().unwrap().remove(id).ok_or_else(|| anyhow!("no such input request"))?;
         let r = match p.get("error").and_then(Value::as_str) {
             Some(e) => Err(e.chars().take(300).collect()),
+            // What the app looked up (the browsers, a tab): whole, as JSON. An address can be long.
+            None if p.get("data").is_some_and(Value::is_object) => Ok(p["data"].to_string()),
             // What the click landed on, as the screen labels it: one line, short.
             None => Ok(p.get("note").and_then(Value::as_str).unwrap_or("").chars().filter(|c| !c.is_control()).take(160).collect::<String>().trim().to_string()),
         };
@@ -821,7 +823,7 @@ impl App {
         let modes: Vec<Value> = Action::ALL
             .iter()
             .map(|a| {
-                json!({ "action": a.key(), "label": a.label(), "mode": self.mode(*a).key(), "choices": a.choices(), "mac": a.mac_only(), "beta": a.beta() })
+                json!({ "action": a.key(), "label": a.label(), "mode": self.mode(*a).key(), "choices": a.choices(), "mac": a.mac_only(), "windows": a.windows_too(), "beta": a.beta() })
             })
             .collect();
         let mut prefs = serde_json::Map::new();

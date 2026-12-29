@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { KEYS, agentName, agreeToVoice, errorText, hopeServerBuild, keysLabel, loadAgents, noVoicePlan, pickAi, savePref, useStore, voiceAsks, type Agent } from "./store";
+import { KEYS, keysLabel } from "./keys";
+import { agentName, agreeToVoice, errorText, hopeServerBuild, loadAgents, noVoicePlan, pickAi, savePref, useStore, voiceAsks, type Agent } from "./store";
 import { AI_TOOLS, HOPE_AI, OWN_KEY_AIS, aiChoices, currentAi, offersOwnKeys } from "./ai";
 import { useBots } from "./bots";
 import { HopePlans } from "./HopeAccount";
@@ -131,7 +132,7 @@ export function SettingsPage() {
       </Card>
       <SectionTitle>Shortcuts</SectionTitle>
       <Card>
-        {window.hope.platform === "darwin" && <KeySettings />}
+        {KEYS.length > 0 && <KeySettings />}
         {!noVoice && <DictationSetting />}
         <SetupAgain />
       </Card>
@@ -176,7 +177,7 @@ function AccountSetting() {
   );
 }
 
-/** The keys that tap (open the bar) and hold (talk) on macOS. */
+/** The keys that tap (open the bar) and hold (talk). */
 function KeySettings() {
   const prefs = useStore((s) => s.prefs);
   const now = keysLabel(prefs);

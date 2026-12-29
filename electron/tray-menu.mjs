@@ -15,10 +15,12 @@ export function trayItems(s) {
   const items = [];
   if (s.coreDown) items.push({ id: "restart", label: "Hope stopped working. Restart Hope" }, sep);
   items.push({ id: "status", label: statusLine(s), enabled: false });
+  // The keys: under it on a Mac; in its words on Windows, whose menus have no second line.
+  const talk = s.plan === "own_agent" ? "" : ", hold to talk";
   items.push({
     id: "ask",
-    label: "Ask Hope",
-    ...(s.mac && s.keys ? { sublabel: `Tap ${s.keys} to ask${s.plan === "own_agent" ? "" : ", hold to talk"}` } : {}),
+    label: s.keys && !s.mac ? `Ask Hope (tap ${s.keys}${talk})` : "Ask Hope",
+    ...(s.keys && s.mac ? { sublabel: `Tap ${s.keys} to ask${talk}` } : {}),
   });
   if (s.need > 0) items.push({ id: "approvals", label: `${s.need} awaiting approval` });
   if (s.busy > 0) items.push({ id: "stop", label: s.busy > 1 ? `Stop all ${s.busy} agents` : "Stop agent" });

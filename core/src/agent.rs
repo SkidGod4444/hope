@@ -298,6 +298,10 @@ pub(crate) fn shared_instructions() -> String {
         web = if cfg!(target_os = "macos") {
             " On the web, always use the user's default browser. To open a page, run open <address> (nothing else in the \
              command): it opens there. Use another browser (open -a) only when the user names it."
+        } else if cfg!(windows) {
+            " On the web, always use the user's default browser. To open a page, run open <address> (nothing else in the \
+             command): it opens there. To open an app, run open -a <its name in the Start menu>. Use another browser \
+             (start chrome <address>) only when the user names it."
         } else {
             ""
         },
@@ -833,9 +837,9 @@ async fn echo_turn(app: &Arc<App>, thread: &Thread, text: &str, turn: &mut Turn)
             Some(("draft_mail", json!({ "to": to, "subject": p.next().unwrap_or(""), "body": p.next().unwrap_or("").replace("\\n", "\n") })))
         }
         // Calendar, Reminders and Shortcuts (macapps/), the arguments as JSON: `evts {…}`, `newevt {…}`,
-        // `rems {…}`, `newrem {…}`, `shs {…}`, `runsh {…}`, `ftab {…}` (none of these words names the app),
+        // `rems {…}`, `newrem {…}`, `shs {…}`, `runsh {…}`, `flw {…}`, `ftab {…}` (none of these words names the app),
         // and the clipboard (tools/clipboard.rs): `cbread`, `cbwrite {…}` (nor do these).
-        "evts" | "newevt" | "rems" | "newrem" | "shs" | "runsh" | "ftab" | "cbread" | "cbwrite" => {
+        "evts" | "newevt" | "rems" | "newrem" | "shs" | "runsh" | "flw" | "ftab" | "cbread" | "cbwrite" => {
             let args: Value = serde_json::from_str(if rest.is_empty() { "{}" } else { rest }).unwrap_or_else(|_| json!({}));
             let tool = match head.to_lowercase().as_str() {
                 "evts" => "apple_calendar_events",
@@ -843,6 +847,7 @@ async fn echo_turn(app: &Arc<App>, thread: &Thread, text: &str, turn: &mut Turn)
                 "rems" => "list_reminders",
                 "shs" => "list_shortcuts",
                 "runsh" => "run_shortcut",
+                "flw" => "run_flow",
                 "ftab" => "read_browser_tab",
                 "cbread" => "read_clipboard",
                 "cbwrite" => "write_clipboard",
@@ -862,7 +867,8 @@ async fn echo_turn(app: &Arc<App>, thread: &Thread, text: &str, turn: &mut Turn)
             Some((tool, args))
         }
         // Microsoft 365 (connectors/microsoft.rs): `ms <what> {…}`, the arguments as JSON; none of these
-        // words names the account (find, open, draft, redraft, cal, addcal, movecal, files, file).
+        // words names the account (find, open, draft, redraft, cal, addcal, movecal, files, file, list,
+        // addlist, sheets, sheet, addsheet: "ms tasks" would name To Do).
         "ms" => {
             let (what, json) = rest.split_once(char::is_whitespace).unwrap_or((rest, "{}"));
             let args: Value = serde_json::from_str(json.trim()).unwrap_or_else(|_| json!({}));
@@ -876,6 +882,11 @@ async fn echo_turn(app: &Arc<App>, thread: &Thread, text: &str, turn: &mut Turn)
                 "movecal" => Some("outlook_change_event"),
                 "files" => Some("onedrive_search"),
                 "file" => Some("onedrive_read"),
+                "list" => Some("todo_tasks"),
+                "addlist" => Some("todo_add_task"),
+                "sheets" => Some("onenote_search"),
+                "sheet" => Some("onenote_read"),
+                "addsheet" => Some("onenote_add_page"),
                 _ => None,
             };
             tool.map(|t| (t, args))
@@ -1029,7 +1040,7 @@ mod tests {
 
     /// The user's choice, 2026-12-25: "make hope always prefer the default browser".
     #[test]
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     fn agents_are_told_to_use_the_default_browser() {
         let said = super::shared_instructions();
         for words in ["always use the user's default browser", "run open <address>", "only when the user names it"] {

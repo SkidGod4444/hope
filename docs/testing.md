@@ -33,14 +33,18 @@ python3 -I scripts/core_shortcuts_turn.py core/target/debug/hope-core "$(mktemp 
 python3 -I scripts/core_browser_turn.py core/target/debug/hope-core "$(mktemp -d)"
                                       # the browser tab, the stand-in osascript playing the browsers
 python3 -I scripts/core_fill_turn.py core/target/debug/hope-core "$(mktemp -d)"
-                                      # filling a login, the script playing the app (macOS, Linux)
+                                      # filling a login, the script playing the app (any system)
+python3 -I scripts/core_flows_turn.py core/target/debug/hope-core "$(mktemp -d)"
+                                      # Power Automate flows, a stand-in given the link (any system)
+python3 -I scripts/core_windows_commands_turn.py core/target/debug/hope-core "$(mktemp -d)"
+                                      # commands as Windows' own cmd runs them (Windows)
 python3 -I scripts/core_quit_turn.py core/target/debug/hope-core "$(mktemp -d)"
                                       # quitting mid-command stops the command (macOS, Linux)
 cargo test --manifest-path native/Cargo.toml --lib
                                       # the addon: shortcut keys on the French, German and US layouts,
                                       # reminder dates in Gregorian, password fields (macOS)
 python3 -I scripts/core_microsoft_turn.py core/target/debug/hope-core "$(mktemp -d)"
-                                      # Outlook and OneDrive, the script playing Microsoft (any system)
+                                      # Outlook, OneDrive, To Do and OneNote, the script playing Microsoft (any system)
 python3 -I scripts/core_documents_turn.py core/target/debug/hope-core "$(mktemp -d)"
                                       # PDF and Word files, made-up ones (scripts/fixtures/documents/)
 bun run agent-host && python3 -I scripts/core_api_agent_turn.py core/target/debug/hope-core dist/agent-host/host.mjs "$(mktemp -d)"
@@ -81,7 +85,9 @@ python3 -I scripts/check_deepgram_live.py core/target/debug/hope-core <.env file
 node scripts/check_follow.mjs      # where the card goes as it follows the pointer (never on it, on screen, no flapping); moving toward it holds it
 node scripts/check_dictation.mjs   # dictation: words fed to the core (no mic) typed exactly through input.mjs (fake addon); refusals type nothing
 node scripts/check_dictation_keys_live.mjs   # Windows, Linux X11: Right Ctrl, then Ctrl twice, pressed for real (addon), the core starts/ends/cancels a dictation
-node scripts/check_countdown_live.mjs   # CI's Windows only: Send in a desktop window, Edge, Chrome and Firefox counts down for real, Esc twice stops it, Cancel is clicked at once, no field's words are read, bare parts and a hung app don't hold a click up
+node scripts/check_countdown_live.mjs   # CI's Windows only: Send in a desktop window counts down for real and Esc twice stops it, on a page in Edge, Chrome and Firefox it asks first, Cancel is clicked at once, no field's words are read, bare parts and a hung app don't hold a click up
+node scripts/check_talk_keys_live.mjs   # CI's Windows only: Ctrl+Win tapped and held for real, the Start menu stays shut, Right Ctrl still dictates
+node scripts/check_tab_live.mjs         # CI's Windows only: the front tab of Chrome and Edge read for real; private and guest windows, and Firefox, refused
 node scripts/check_dictation_press.mjs   # Wayland's pressed shortcut: start, end a moment later, double tap, stop key, the desktop asking first
 node scripts/check_location.mjs    # find_location asked of this system for real (addon): a known answer in time, never the place printed
 node scripts/check_updates.mjs     # the new-version check reads GitHub's answer right (stand-ins; --live asks GitHub once)

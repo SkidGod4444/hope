@@ -26,13 +26,13 @@ export const CONNECTOR_ACTIONS: Record<string, string[]> = {
   notion: ["notion-write"],
   calendar: ["calendar-write"],
   x: ["x-post"],
-  microsoft: ["outlook-mail-write", "outlook-calendar-write"],
+  microsoft: ["outlook-mail-write", "outlook-calendar-write", "todo-write", "onenote-write"],
 };
 const CHANGE_ACTIONS = new Set(Object.values(CONNECTOR_ACTIONS).flat());
 
 /** A line under a connected account's row, where it does less than its name suggests. */
 const PROMISE: Record<string, string> = {
-  microsoft: "Never sends. Drafts stay in Outlook, events have no invitees, and OneDrive is read-only.",
+  microsoft: "Never sends. Drafts stay in Outlook, events have no invitees, OneDrive is read-only, and Hope only adds to To Do and OneNote.",
 };
 export const isConnectorAction = (action: string) => CHANGE_ACTIONS.has(action);
 

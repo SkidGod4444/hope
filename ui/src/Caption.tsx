@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Maximize2, Volume2, VolumeX, X } from "lucide-react";
-import { agentName, get, keysLabel, openThread, savePref, set, useStore, type Message } from "./store";
+import { keysLabel } from "./keys";
+import { agentName, get, openThread, savePref, set, useStore, type Message } from "./store";
 import { ApprovalCard, Mascot, MascotAvatar } from "./parts";
 import { furOf } from "./jobs";
 import { Reply, Typing, TypingLine } from "./reply";
@@ -534,20 +535,21 @@ function useCloudLook(theme: ReturnType<typeof cloudStyle>["theme"]) {
 /** Under a waiting card: how to answer it without a click (core/src/yes_no.rs). The keys are drawn
  * as a key, so they stand out of the sentence; it reads the same. */
 function VoiceAnswerHint() {
-  if (window.hope.platform !== "darwin") return <>Or hold the mic button and say yes or no.</>;
+  const keys = keysLabel(get().prefs);
+  if (!keys) return <>Or hold the mic button and say yes or no.</>;
   return (
     <>
-      Or hold <kbd className="dm-key">{keysLabel(get().prefs)}</kbd> and say yes or no.
+      Or hold <kbd className="dm-key">{keys}</kbd> and say yes or no.
     </>
   );
 }
 
-/** What to say when a hold heard nothing. Off the Mac the bar talks only through its mic button
+/** What to say when a hold heard nothing. On Linux the bar talks only through its mic button
  * (there are no keys to hold), so the core's "Hold the keys…" is said as the button. */
 function heardNothing(note?: string) {
-  const mac = window.hope.platform === "darwin";
-  if (!mac && (!note || note === "Hold the keys while you talk.")) return note ? "Hold the mic button while you talk." : "Didn't catch that. Hold the mic button and try again.";
-  return note || `Didn't catch that. Hold ${keysLabel(get().prefs)} and try again.`;
+  const keys = keysLabel(get().prefs);
+  if (!keys && (!note || note === "Hold the keys while you talk.")) return note ? "Hold the mic button while you talk." : "Didn't catch that. Hold the mic button and try again.";
+  return note || `Didn't catch that. Hold ${keys} and try again.`;
 }
 
 /** The reply, typed out as it arrives (the same safe renderer as the chats window), or its error.

@@ -66,8 +66,9 @@ export function botLook(id: string) {
 /** What each action lets a bot do, in a few words: every action of the core's (core/src/policy.rs
  * Action::ALL, in its order), so a bot can be given any of them. The account changes are their own
  * group: their reads follow the chat as for any chat (only when you ask). */
-/** Apple Notes' and Mail's tools exist only on a Mac (core/src/macapps). */
+/** Apple Notes' and Mail's tools exist only on a Mac (core/src/macapps); the browser's tab on Windows too. */
 const MAC = window.hope?.platform === "darwin";
+const WINDOWS = window.hope?.platform === "win32";
 export const MAY: [string, string][] = [
   ["run-command", "Run commands"],
   ["write-file", "Change files"],
@@ -88,9 +89,11 @@ export const MAY: [string, string][] = [
         ["reminders-read", "Read Reminders"],
         ["shortcuts-read", "See Shortcuts"],
         ["shortcuts-run", "Run Shortcuts"],
-        ["browser-read", "Read browser tab"],
       ] as [string, string][])
     : []),
+  // Power Automate's flows are Windows' shortcuts (core/src/tools/flows.rs).
+  ...(WINDOWS ? ([["shortcuts-run", "Run flows"]] as [string, string][]) : []),
+  ...(MAC || WINDOWS ? ([["browser-read", "Read browser tab"]] as [string, string][]) : []),
   ["clipboard-read", "Read clipboard"],
   ["clipboard-write", "Copy to clipboard"],
   ["quick-reminders", "Set reminders"],
@@ -105,6 +108,8 @@ export const MAY_ACCOUNTS: [string, string][] = [
   ["x-post", "Post on X"],
   ["outlook-mail-write", "Outlook mail"],
   ["outlook-calendar-write", "Outlook calendar"],
+  ["todo-write", "Add To Do tasks"],
+  ["onenote-write", "Add OneNote pages"],
   ...(MAC
     ? ([
         ["notes-write", "Create notes"],
@@ -127,17 +132,18 @@ export const MAY_ALL: [string, string][] = [...MAY, ...MAY_ACCOUNTS];
 export function mayText(may: string[]) {
   const label = (k: string) => {
     const [key, l] = MAY_ALL.find(([x]) => x === k) ?? [k, k];
-    const plain = ["x-post", "notes-write", "mail-draft", "apple-calendar-write", "reminders-write"];
+    const plain = ["x-post", "notes-write", "mail-draft", "apple-calendar-write", "reminders-write", "todo-write", "onenote-write"];
     return MAY_ACCOUNTS.some(([x]) => x === key) && !plain.includes(key) ? `change ${l}` : l[0].toLowerCase() + l.slice(1);
   };
   const yes = MAY_ALL.filter(([k]) => may.includes(k)).map(([k]) => k);
   const no = MAY_ALL.filter(([k]) => !may.includes(k)).map(([k]) => k);
   if (!no.length) return "May do what Permissions allows";
   if (no.length === MAY_ACCOUNTS.length && MAY_ACCOUNTS.every(([k]) => no.includes(k))) return "No account changes; the rest Permissions allows";
-  // A new bot on a Mac: no account changes, and not your Messages or running Shortcuts either (team.rs, policy.rs).
+  // A new bot on a Mac: no account changes, and not your Messages or running Shortcuts either (on
+  // Windows: running flows; team.rs, policy.rs).
   const lacks = NEW_LACKS.filter((k) => MAY.some(([x]) => x === k));
   if (no.length === MAY_ACCOUNTS.length + lacks.length && lacks.every((k) => no.includes(k)) && MAY_ACCOUNTS.every(([k]) => no.includes(k)))
-    return "No account changes, Messages or running Shortcuts; the rest Permissions allows";
+    return `No account changes${WINDOWS ? " or running flows" : ", Messages or running Shortcuts"}; the rest Permissions allows`;
   if (!yes.length) return "Only answers and hands over";
   return no.length < yes.length ? `May do all but: ${no.map(label).join(", ")}` : `May: ${yes.map(label).join(", ")}`;
 }

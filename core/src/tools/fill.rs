@@ -1,13 +1,13 @@
 //! Signing in with the user's password manager: `fill_login` presses the manager's own fill shortcut
-//! (1Password's ⌘\, Bitwarden's ⌘⇧L…) on the sign-in page in front, and the manager matches the
+//! (1Password's ⌘\ or Ctrl+\, Bitwarden's ⌘⇧L or Ctrl+Shift+L…) on the sign-in page in front, and the manager matches the
 //! site and fills it. Hope never holds, sees or asks for a password, and never uses a manager's
-//! command line (`op`). macOS only.
+//! command line (`op`). macOS and Windows.
 //!
 //! A card before every fill (the user's choice, 2026-12-01; `Action::PasswordFill` has no "Always"
 //! and no "for this chat"): an unlocked manager may fill without asking for Touch ID. The card names
 //! the app in front as the app says it, never in the agent's words, and the shortcut is pressed only
 //! while that browser is still in front. Only in the user's own chats, never a schedule's or a bot's.
-//! press_keys refuses the shortcuts in `USUAL` and the user's own choice ([`refused`]).
+//! press_keys refuses the shortcuts in `usual_on` and the user's own choice ([`refused`]).
 //!
 //! That isn't every way to a manager: a click on its menu, its quick search or its pop-up in the
 //! browser (⌥⌘\, ⇧⌘X, Keeper's ⌘⇧K) and a command that presses keys are not caught here.
@@ -22,12 +22,19 @@ pub const NAME: &str = "fill_login";
 pub const PREF: &str = "fill.keys";
 /// 1Password's (support.1password.com/keyboard-shortcuts).
 const DEFAULT: &str = "cmd+\\";
-/// The managers' fill shortcuts as they come: 1Password; Bitwarden and Dashlane; KeePassXC's login
-/// and password (their own help pages and KeePassXC's manifest, read 2026-12-25).
-const USUAL: [&str; 4] = [DEFAULT, "cmd+shift+l", "ctrl+shift+u", "ctrl+shift+p"];
+/// The managers' fill shortcuts as they come, on macOS (`mac`) or elsewhere ("cmd" is Ctrl there):
+/// 1Password; Bitwarden and Dashlane; KeePassXC's login and password (their own help pages and
+/// KeePassXC's manifest, read 2026-12-25 and 28; its password one was I for a while).
+fn usual_on(mac: bool) -> &'static [&'static str] {
+    if mac {
+        &[DEFAULT, "cmd+shift+l", "ctrl+shift+u", "ctrl+shift+p"]
+    } else {
+        &[DEFAULT, "cmd+shift+l", "option+shift+u", "option+shift+p", "option+shift+i"]
+    }
+}
 
 pub fn list() -> Vec<Value> {
-    if !crate::macapps::available() {
+    if !Action::PasswordFill.offered() {
         return Vec::new();
     }
     vec![json!({
@@ -67,11 +74,11 @@ fn chosen(app: &App) -> Keys {
 /// Why press_keys won't press this: it fills from a password manager, which only `fill_login` does,
 /// after asking. The refusal goes in the activity log.
 pub fn refused(app: &App, thread: &Thread, mods: &[&'static str], key: &str) -> Option<String> {
-    if !crate::macapps::available() {
+    if !Action::PasswordFill.offered() {
         return None;
     }
     let same = |k: &Keys| k.0 == mods && k.1 == key;
-    if !same(&chosen(app)) && !USUAL.iter().filter_map(|u| fill_keys(u).ok()).any(|k| same(&k)) {
+    if !same(&chosen(app)) && !usual_on(cfg!(target_os = "macos")).iter().filter_map(|u| fill_keys(u).ok()).any(|k| same(&k)) {
         return None;
     }
     let shown = keys_shown(mods, key);
@@ -128,8 +135,19 @@ mod tests {
 
     #[test]
     fn every_usual_shortcut_is_one_the_user_could_choose() {
-        for u in USUAL {
+        for u in usual_on(true).iter().chain(usual_on(false)) {
             assert!(check_keys(u).is_ok(), "{u}");
+        }
+    }
+
+    #[test]
+    fn each_system_refuses_the_managers_own_shortcuts_there() {
+        // KeePassXC's differ: its manifest names Control for the Mac and Alt for the rest.
+        let has = |mac: bool, k: &str| usual_on(mac).contains(&k);
+        assert!(has(true, "ctrl+shift+u") && !has(true, "option+shift+u"));
+        assert!(has(false, "option+shift+u") && has(false, "option+shift+p") && !has(false, "ctrl+shift+u"));
+        for mac in [true, false] {
+            assert!(has(mac, DEFAULT) && has(mac, "cmd+shift+l"), "1Password's and Bitwarden's");
         }
     }
 }

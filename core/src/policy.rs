@@ -1,6 +1,6 @@
 //! What an agent may do, decided in code. Nothing here trusts the model or the renderer.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Action {
@@ -67,6 +67,10 @@ pub enum Action {
     OutlookMailWrite,
     /// Adding or changing an event in the user's Outlook calendar, with nobody invited.
     OutlookCalendarWrite,
+    /// Adding a task to the user's Microsoft To Do (connectors/microsoft.rs).
+    TodoWrite,
+    /// Adding a page to the user's OneNote.
+    OnenoteWrite,
     /// The text the user has selected in the app they're in (tools/selection.rs): every system.
     SelectionRead,
     /// Pressing the user's password manager's own fill shortcut (tools/fill.rs). A card before every
@@ -75,7 +79,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 35] = [
+    pub const ALL: [Action; 37] = [
         Action::RunCommand,
         Action::WriteFile,
         Action::ReadFile,
@@ -109,6 +113,8 @@ impl Action {
         Action::DocumentsRead,
         Action::OutlookMailWrite,
         Action::OutlookCalendarWrite,
+        Action::TodoWrite,
+        Action::OnenoteWrite,
         Action::SelectionRead,
         Action::PasswordFill,
     ];
@@ -148,6 +154,8 @@ impl Action {
             Action::DocumentsRead => "documents-read",
             Action::OutlookMailWrite => "outlook-mail-write",
             Action::OutlookCalendarWrite => "outlook-calendar-write",
+            Action::TodoWrite => "todo-write",
+            Action::OnenoteWrite => "onenote-write",
             Action::SelectionRead => "selection-read",
             Action::PasswordFill => "password-fill",
         }
@@ -180,6 +188,8 @@ impl Action {
             Action::RemindersRead => "Read your Reminders",
             Action::RemindersWrite => "Add reminders",
             Action::ShortcutsRead => "See your Shortcuts",
+            // On Windows these are Power Automate's flows (tools/flows.rs).
+            Action::ShortcutsRun if cfg!(windows) => "Run your Power Automate flows",
             Action::ShortcutsRun => "Run your Shortcuts",
             Action::BrowserRead => "Read your browser's front tab",
             Action::ClipboardRead => "Read your clipboard",
@@ -188,6 +198,8 @@ impl Action {
             Action::DocumentsRead => "Read PDFs and Word files",
             Action::OutlookMailWrite => "Draft or change email in Outlook",
             Action::OutlookCalendarWrite => "Add or change Outlook calendar events",
+            Action::TodoWrite => "Add tasks to Microsoft To Do",
+            Action::OnenoteWrite => "Add pages to OneNote",
             Action::SelectionRead => "Read what you've selected",
             Action::PasswordFill => "Fill logins from your password manager",
         }
@@ -238,6 +250,9 @@ impl Action {
             Action::DocumentsRead => Mode::Always,
             // Drafts and events with nobody invited: nothing is sent (microsoft.rs).
             Action::OutlookMailWrite | Action::OutlookCalendarWrite => Mode::Always,
+            // The user's own tasks and pages; in a list or notebook shared with others, the step
+            // counts down (microsoft.rs).
+            Action::TodoWrite | Action::OnenoteWrite => Mode::Always,
             Action::PasswordFill => Mode::Ask,
         }
     }
@@ -273,19 +288,22 @@ impl Action {
                 | Action::RemindersWrite
                 | Action::OutlookMailWrite
                 | Action::OutlookCalendarWrite
+                | Action::TodoWrite
+                | Action::OnenoteWrite
         )
     }
 
     /// Beta (the user's choice, 2026-12-02): new, and so far tried only on test machines (CI's),
     /// not on a real computer. Permissions marks these rows "Beta". Each new feature adds its
     /// actions here; one comes off when it has been tried for real.
-    pub const BETA: &'static [Action] = &[Action::ClipboardRead, Action::ClipboardWrite, Action::QuickReminders, Action::DocumentsRead, Action::OutlookMailWrite, Action::OutlookCalendarWrite, Action::SelectionRead, Action::PasswordFill];
+    pub const BETA: &'static [Action] = &[Action::ClipboardRead, Action::ClipboardWrite, Action::QuickReminders, Action::DocumentsRead, Action::OutlookMailWrite, Action::OutlookCalendarWrite, Action::TodoWrite, Action::OnenoteWrite, Action::SelectionRead, Action::PasswordFill];
 
     pub fn beta(self) -> bool {
         Self::BETA.contains(&self)
     }
 
-    /// Only on macOS (the Mac's own apps): the Permissions page hides it elsewhere.
+    /// Not on every system: the Mac's own apps, and what [`Action::windows_too`] names. The Permissions
+    /// page hides it where it isn't.
     pub fn mac_only(self) -> bool {
         matches!(
             self,
@@ -305,6 +323,11 @@ impl Action {
         )
     }
 
+    /// Of those, what Hope does on Windows as well.
+    pub fn windows_too(self) -> bool {
+        matches!(self, Action::PasswordFill | Action::BrowserRead | Action::ShortcutsRun)
+    }
+
     /// What a new bot starts without: changes in the user's accounts, their Messages, running
     /// their Shortcuts (which may do either), their PDFs and Word files, and fills (no bot's ever).
     pub fn new_bots_lack(self) -> bool {
@@ -319,7 +342,7 @@ impl Action {
 
     /// Whether this system has the tools that use it (a bot's instructions name only those).
     pub fn offered(self) -> bool {
-        !self.mac_only() || crate::macapps::available()
+        !self.mac_only() || (cfg!(windows) && self.windows_too()) || crate::macapps::available()
     }
 
     pub fn from_key(k: &str) -> Option<Self> {
@@ -408,12 +431,14 @@ pub enum Taint {
     Email,
     /// Messages, Slack.
     Message,
-    /// A PDF or Word file, a Notion page, a OneDrive file.
+    /// A PDF or Word file, a Notion or OneNote page, a OneDrive file.
     Document,
     /// A file downloaded from the internet (macOS marks those), or one in Downloads.
     Download,
     /// Calendar events: an invitation is written by whoever sent it.
     Event,
+    /// Tasks in Microsoft To Do: a shared list's are anyone's on it, a flagged email's its sender's.
+    Task,
     /// Posts on X.
     Post,
     /// What one of the user's Shortcuts gave back (it can fetch anything).
@@ -437,6 +462,7 @@ impl Taint {
             Taint::Document => "a document",
             Taint::Download => "a downloaded file",
             Taint::Event => "a calendar event",
+            Taint::Task => "a task in Microsoft To Do",
             Taint::Post => "a post on X",
             Taint::ShortcutOutput => "what a shortcut gave back",
             Taint::BotAnswer => "another bot's answer, from outside text",
@@ -488,7 +514,27 @@ pub fn from_outside(path: &Path) -> bool {
             return n > 0;
         }
     }
+    // What a browser or mail app saved from the internet carries this mark beside its contents.
+    #[cfg(windows)]
+    {
+        if elsewhere(path, Path::new("")) {
+            return true;
+        }
+        let mut mark = path.as_os_str().to_owned();
+        mark.push(":Zone.Identifier");
+        if let Ok(m) = std::fs::read(mark) {
+            return from_the_internet(&String::from_utf8_lossy(&m));
+        }
+    }
     false
+}
+
+/// Windows' mark on a file (its Zone.Identifier): 3 is the internet, 4 a place it doesn't trust; 0 to 2
+/// are this computer, the office network and sites the user trusts. One it can't read counts.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn from_the_internet(mark: &str) -> bool {
+    let zone = mark.lines().find_map(|l| l.trim().strip_prefix("ZoneId=")).and_then(|z| z.trim().parse::<u32>().ok());
+    zone.is_none_or(|z| z >= 3)
 }
 
 /// The text inside a label's first “…” (`button “Buy now”`: Buy now), or the whole label.
@@ -554,16 +600,56 @@ pub fn click_kind(label: &str) -> Kind {
     }
 }
 
+/// Mail apps on Windows, by their program's file (in lower case): the new Outlook, the old one,
+/// Windows' own Mail, and Thunderbird.
+const WINDOWS_MAIL: &[&str] = &["olk.exe", "outlook.exe", "hxoutlook.exe", "thunderbird.exe"];
+/// Apps on Windows where Enter sends what's written: Phone Link (texts from the user's phone) and
+/// the usual chat apps. My pick (2026-12-28); one that isn't here gets no countdown on Enter.
+const WINDOWS_CHAT: &[&str] = &[
+    "phoneexperiencehost.exe", "whatsapp.exe", "whatsapp.root.exe", "ms-teams.exe", "teams.exe", "slack.exe", "telegram.exe", "signal.exe", "discord.exe",
+];
+
+/// The usual browsers on Windows. The app says which programs are browsers there, from Windows' own
+/// list (`|web`); these count even when it couldn't.
+const WINDOWS_BROWSERS: &[&str] = &["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "vivaldi.exe", "opera.exe", "arc.exe"];
+
+/// Which of the Mac's two sending apps the one in front works like: "Mail", "Messages", or "" for
+/// neither. On a Mac that's its name; on Windows its program's file (`id`), whatever it calls itself.
+pub fn sends_like(name: &str, id: &str) -> &'static str {
+    let id = id.to_lowercase();
+    if id.ends_with(".exe") {
+        return if WINDOWS_MAIL.contains(&id.as_str()) {
+            "Mail"
+        } else if WINDOWS_CHAT.contains(&id.as_str()) {
+            "Messages"
+        } else {
+            ""
+        };
+    }
+    match name {
+        "Mail" => "Mail",
+        "Messages" => "Messages",
+        _ => "",
+    }
+}
+
 /// Return or ⌘Return pressed (press_keys) while Messages or Mail is in front sends what's written
-/// there (and ⌘⇧D in Mail), so it counts down. `front` is the app's name ("Messages").
+/// there (and ⌘⇧D in Mail), so it counts down. `front` is what the app works like ([`sends_like`]).
 pub fn keys_kind(front: &str, key: &str, mods: &[&str]) -> Kind {
+    keys_kind_on(front, key, mods, cfg!(target_os = "macos"))
+}
+
+/// `keys_kind` as it is on a Mac, or elsewhere: there Ctrl plays ⌘'s part, and Alt+S sends in Outlook.
+fn keys_kind_on(front: &str, key: &str, mods: &[&str], mac: bool) -> Kind {
     let key = key.to_lowercase();
     let enter = matches!(key.as_str(), "return" | "enter");
-    let plain_or_cmd = mods.is_empty() || mods == ["cmd"];
-    let cmd_shift = mods.len() == 2 && mods.contains(&"cmd") && mods.contains(&"shift");
+    let main = if mac { "cmd" } else { "ctrl" };
+    let plain_or_cmd = mods.is_empty() || mods == [main];
+    let cmd_shift = mac && mods.len() == 2 && mods.contains(&"cmd") && mods.contains(&"shift");
+    let alt_s = !mac && key == "s" && mods == ["option"];
     match front {
         "Messages" if enter && plain_or_cmd => Kind::last("Sending a message"),
-        "Mail" if (enter && plain_or_cmd) || (key == "d" && cmd_shift) => Kind::last("Sending email"),
+        "Mail" if (enter && plain_or_cmd) || (key == "d" && cmd_shift) || alt_s => Kind::last("Sending email"),
         _ => Kind::Undoable,
     }
 }
@@ -590,7 +676,7 @@ pub fn decide(action: Action, mode: Mode, kind: &Kind, scheduled: bool) -> Verdi
 }
 
 /// What a picture of the screen with `name` (bundle id `bundle`, "" when unknown) in front brings in:
-/// a browser's page, an email, messages; None for any other app.
+/// a browser's page, an email, messages; None for any other app. (`bundle` on Windows: its program's file.)
 pub fn screen_taint(name: &str, bundle: &str) -> Option<Taint> {
     const MAIL: &[&str] = &["com.apple.mail"];
     const MESSAGES: &[&str] = &["com.apple.MobileSMS"];
@@ -605,6 +691,14 @@ pub fn screen_taint(name: &str, bundle: &str) -> Option<Taint> {
         "Safari", "Safari Technology Preview", "Google Chrome", "Chrome", "Chromium", "Arc", "Dia", "Firefox", "Microsoft Edge", "Brave Browser",
         "Opera", "Vivaldi", "Orion", "Zen", "Zen Browser", "DuckDuckGo", "Comet", "Tor Browser", "Aside", "Waterfox", "SigmaOS",
     ];
+    if bundle.to_lowercase().ends_with(".exe") {
+        // Windows: by its program.
+        return match sends_like(name, bundle) {
+            "Mail" => Some(Taint::ScreenEmail),
+            "Messages" => Some(Taint::ScreenMessages),
+            _ => WINDOWS_BROWSERS.contains(&bundle.to_lowercase().as_str()).then_some(Taint::ScreenWeb),
+        };
+    }
     let starts = |list: &[&str]| !bundle.is_empty() && list.iter().any(|b| bundle == *b || (b.ends_with('.') && bundle.starts_with(b)) || bundle.starts_with(&format!("{b}.")));
     if starts(MAIL) || (bundle.is_empty() && name == "Mail") {
         Some(Taint::ScreenEmail)
@@ -632,8 +726,10 @@ pub fn asks_after_reading(action: Action, kind: &Kind, read: Taint) -> bool {
 
 /// Changes in an account (connectors/): after a look at a page or an email, these ask even when
 /// they can be undone (a draft, a page).
-const CONNECTOR_WRITES: [Action; 7] =
-    [Action::SlackWrite, Action::GmailWrite, Action::NotionWrite, Action::CalendarWrite, Action::XPost, Action::OutlookMailWrite, Action::OutlookCalendarWrite];
+const CONNECTOR_WRITES: [Action; 9] = [
+    Action::SlackWrite, Action::GmailWrite, Action::NotionWrite, Action::CalendarWrite, Action::XPost, Action::OutlookMailWrite, Action::OutlookCalendarWrite,
+    Action::TodoWrite, Action::OnenoteWrite,
+];
 
 /// [`decide`], in a turn that has `read` outside text ([`Taint`]): its commands, clicks and typing,
 /// and every step that can't be undone, show a card. Refusals still refuse.
@@ -675,7 +771,7 @@ pub fn command_kind(look: &Result<(), crate::lookonly::Asked>, reach: Option<Str
     let Err(a) = look else { return Kind::Undoable };
     let program = a.reason.split_whitespace().next().unwrap_or("");
     Kind::last(match a.category {
-        "changes-files" if matches!(program, "rm" | "rmdir" | "unlink" | "shred" | "srm" | "trash") => "Deleting files",
+        "changes-files" if matches!(program, "rm" | "rmdir" | "unlink" | "shred" | "srm" | "trash" | "del" | "erase" | "rd") => "Deleting files",
         "changes-files" => "Changing files",
         "writes" => "Saving a file",
         "runs-code" => "Running code",
@@ -737,10 +833,27 @@ pub fn resolve(raw: &str, cwd: &Path) -> PathBuf {
         PathBuf::from(raw)
     };
     let p = if p.is_absolute() { p } else { cwd.join(p) };
-    normalize(&p)
+    let lexical = lexical(&p);
+    // Even asking whether it's there would sign in to that computer.
+    if elsewhere(&p, cwd) { lexical } else { normalize(lexical) }
 }
 
-fn normalize(p: &Path) -> PathBuf {
+/// Whether `p` is a file on another computer or a device (Windows' `\\server\share\x`, `\\.\pipe\x`),
+/// other than the one `cwd` is on: looking at one signs in there with the user's Windows account, so a
+/// path the agent was talked into could give that away. A drive letter the user connected is fine.
+pub fn elsewhere(p: &Path, cwd: &Path) -> bool {
+    let server = |p: &Path| match p.components().next() {
+        Some(Component::Prefix(x)) => match x.kind() {
+            Prefix::Disk(_) | Prefix::VerbatimDisk(_) => None,
+            Prefix::UNC(s, _) | Prefix::VerbatimUNC(s, _) if s != "." && s != "?" => Some(s.to_string_lossy().to_lowercase()),
+            _ => Some(String::new()),
+        },
+        _ => None,
+    };
+    server(p).is_some_and(|s| s.is_empty() || server(cwd) != Some(s))
+}
+
+fn lexical(p: &Path) -> PathBuf {
     let mut lexical = PathBuf::new();
     for c in p.components() {
         match c {
@@ -751,7 +864,11 @@ fn normalize(p: &Path) -> PathBuf {
             other => lexical.push(other.as_os_str()),
         }
     }
-    let mut existing = lexical.clone();
+    lexical
+}
+
+fn normalize(lexical: PathBuf) -> PathBuf {
+    let mut existing = lexical;
     let mut tail = Vec::new();
     while !existing.exists() {
         match existing.file_name() {
@@ -810,12 +927,23 @@ const PROTECTED_UNDER_HOME: &[&str] = &[
     "appdata/roaming/microsoft/protect",
     "appdata/local/google/chrome/user data",
     "appdata/local/microsoft/edge/user data",
+    "appdata/local/chromium/user data",
+    "appdata/local/bravesoftware/brave-browser/user data",
+    "appdata/roaming/github cli",
+    "appdata/local/microsoft/vault",
+    "appdata/roaming/microsoft/vault",
+    // Phone Link's copy of the phone's messages, and OneNote's of the notes.
+    "appdata/local/packages/microsoft.yourphone_8wekyb3d8bbwe",
+    "appdata/local/microsoft/onenote",
     "appdata/roaming/mozilla",
     // Outlook's own copies of mail and calendars on this computer (macOS; Windows' classic and new
     // Outlook): read through the Microsoft 365 tools (connectors/microsoft.rs), under their rule.
     "library/group containers/ubf8t346g9.office/outlook",
     "appdata/local/microsoft/outlook",
     "appdata/local/microsoft/olk",
+    // To Do's and OneNote's (Windows), likewise.
+    "appdata/local/packages/microsoft.todos_8wekyb3d8bbwe",
+    "appdata/local/microsoft/onenote",
 ];
 
 /// With Full Disk Access (Messages search needs it: macapps/messages.rs), every app's private data
@@ -957,10 +1085,7 @@ pub fn denied(path: &Path, data_dir: &Path) -> Option<String> {
             }
         }
     }
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
+    let name = path.file_name().map(|n| as_read(&n.to_string_lossy())).unwrap_or_default();
     if name == ".env" || name.starts_with(".env.") {
         return Some("a secrets file (.env)".into());
     }
@@ -969,7 +1094,7 @@ pub fn denied(path: &Path, data_dir: &Path) -> Option<String> {
     }
     for c in path.components() {
         if let Component::Normal(s) = c {
-            let s = s.to_string_lossy().to_lowercase();
+            let s = as_read(&s.to_string_lossy());
             if PRIVATE_DIRS.contains(&s.as_str()) {
                 return Some(format!("a private folder ({s})"));
             }
@@ -977,7 +1102,7 @@ pub fn denied(path: &Path, data_dir: &Path) -> Option<String> {
     }
     if let Some(home) = home() {
         if let Ok(rel) = path.strip_prefix(&home) {
-            let rel = rel.to_string_lossy().replace('\\', "/").to_lowercase();
+            let rel = rel.to_string_lossy().replace('\\', "/").split('/').map(as_read).collect::<Vec<_>>().join("/");
             let wide: &[&str] = if rel.starts_with("library/") && full_disk() { WITH_FULL_DISK } else { &[] };
             for pre in PROTECTED_UNDER_HOME.iter().chain(wide) {
                 if rel == *pre || rel.starts_with(&format!("{pre}/")) {
@@ -987,6 +1112,32 @@ pub fn denied(path: &Path, data_dir: &Path) -> Option<String> {
         }
     }
     None
+}
+
+/// One name in a path, in small letters, as the system reads it: Windows drops dots and spaces after it,
+/// and `:` names a part inside the file (`.env::$DATA` is `.env`).
+fn as_read(name: &str) -> String {
+    let name = name.to_lowercase();
+    if !cfg!(windows) {
+        return name;
+    }
+    name.split(':').next().unwrap_or("").trim_end_matches(['.', ' ']).to_string()
+}
+
+/// A protected place (`denied`) that `line` names anywhere, for a Windows command line whose names can
+/// have spaces in them and be written in pieces (`cd %APPDATA% && type "Microsoft\Credentials\x"`).
+pub fn names_protected(line: &str) -> Option<String> {
+    let mut l: String = line.to_lowercase().replace('/', "\\").chars().filter(|c| !"\"'^`".contains(*c)).collect();
+    while l.contains("\\\\") || l.contains("\\.\\") {
+        l = l.replace("\\\\", "\\").replace("\\.\\", "\\");
+    }
+    PROTECTED_UNDER_HOME.iter().filter(|p| !p.starts_with("library/")).find_map(|place| {
+        let whole = place.replace('/', "\\");
+        let short = whole.strip_prefix("appdata\\local\\").or_else(|| whole.strip_prefix("appdata\\roaming\\")).filter(|s| s.contains('\\')).unwrap_or(&whole);
+        l.match_indices(short)
+            .any(|(i, _)| !l[i + short.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '-' || c == '_'))
+            .then(|| format!("a protected location (~/{place})"))
+    })
 }
 
 #[cfg(test)]
@@ -1017,7 +1168,19 @@ mod tests {
         // Outlook's own copies of mail: through the Microsoft 365 tools only.
         assert!(denied(&resolve("~/Library/Group Containers/UBF8T346G9.Office/Outlook/Outlook 15 Profiles/Main Profile/Data/x.olk15Message", &cwd), &data).is_some());
         assert!(denied(&resolve("~/AppData/Local/Microsoft/Outlook/me@outlook.com.ost", &cwd), &data).is_some());
+        // To Do's and OneNote's too.
+        assert!(denied(&resolve("~/AppData/Local/Packages/Microsoft.Todos_8wekyb3d8bbwe/LocalState/todo.db", &cwd), &data).is_some());
+        assert!(denied(&resolve("~/AppData/Local/Microsoft/OneNote/16.0/cache/x.bin", &cwd), &data).is_some());
         assert!(denied(&resolve("~/OneDrive/Q3 budget.xlsx", &cwd), &data).is_none(), "the user's own files stay theirs to share");
+    }
+
+    #[test]
+    fn to_do_and_onenote_have_a_permission_each_like_outlooks() {
+        for (a, key, label) in [(Action::TodoWrite, "todo-write", "Add tasks to Microsoft To Do"), (Action::OnenoteWrite, "onenote-write", "Add pages to OneNote")] {
+            assert_eq!((a.key(), a.label(), Action::from_key(key)), (key, label, Some(a)));
+            assert!(a.beta() && a.is_account_change() && a.new_bots_lack() && !a.mac_only() && !a.own_chats_only(), "{key}");
+            assert_eq!((a.default_mode(), a.choices()), (Action::OutlookMailWrite.default_mode(), Action::OutlookMailWrite.choices()), "{key}");
+        }
     }
 
     #[test]
@@ -1048,7 +1211,53 @@ mod tests {
         }
         assert!(denied(&resolve(r"~\.ssh\id_ed25519", &cwd), &data).is_some());
         assert!(denied(&resolve(r"notes.md", &cwd), &data).is_none());
+        for raw in [".env", ".ENV", ".env.", ".env ", ".env::$DATA", ".env:x", r".ssh.\id", ".npmrc::$DATA", r"~\AppData\Roaming\Microsoft\Credentials.\x"] {
+            assert!(denied(&resolve(raw, &cwd), &data).is_some(), "{raw} got through");
+        }
         let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn another_computer_is_never_reached_by_looking_at_its_name() {
+        let cwd = std::env::temp_dir();
+        // An address nobody has (TEST-NET-1): asking whether it's there takes Windows many seconds.
+        let t = std::time::Instant::now();
+        for raw in [r"\\192.0.2.1\share\x.txt", "//192.0.2.1/share/x.txt", r"\\?\UNC\192.0.2.1\share\x.txt", r"\\.\pipe\x"] {
+            let p = resolve(raw, &cwd);
+            assert!(elsewhere(&p, &cwd), "{raw}: {p:?}");
+            assert!(from_outside(&p), "{raw}");
+        }
+        assert!(t.elapsed() < std::time::Duration::from_secs(1), "{:?}", t.elapsed());
+        assert!(!elsewhere(Path::new(r"\\office\docs\a.txt"), Path::new(r"\\?\UNC\Office\docs\work")), "the chat's own folder is there");
+        assert!(elsewhere(Path::new(r"\\other\docs\a.txt"), Path::new(r"\\office\docs\work")));
+        for raw in [r"C:\x", r"\\?\C:\x", r"\x", "x"] {
+            assert!(!elsewhere(&resolve(raw, &cwd), &cwd), "{raw}");
+        }
+    }
+
+    #[test]
+    fn a_line_that_names_a_protected_place_is_seen() {
+        for l in [
+            r#"type "C:\Users\me\AppData\Local\Google\Chrome\User Data\Default\Login Data""#, "TYPE c:/users/me/appdata/local/google/chrome/USER DATA/x",
+            r"cd C:\Users\me\AppData\Roaming && type Microsoft\Credentials\x", r#"type C:\Users\me\AppData\Roaming\"GitHub CLI"\hosts.yml"#,
+            r"type C:\Users\me\AppData\\Roaming\.\Mozilla\x", r"type .config\gh\hosts.yml",
+        ] {
+            assert!(names_protected(l).is_some(), "{l}");
+        }
+        for l in [r"dir C:\Users\me\AppData\Local\Google\Chrome\User Database", r"dir C:\mozilla", "dir", r"type microsoft\credentials-notes.txt"] {
+            assert!(names_protected(l).is_none(), "{l}");
+        }
+    }
+
+    #[test]
+    fn windows_mark_on_a_file_from_the_internet() {
+        for m in ["[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.com/", "[ZoneTransfer]\nZoneId=4", "", "ZoneId=x"] {
+            assert!(from_the_internet(m), "{m:?}");
+        }
+        for m in ["[ZoneTransfer]\r\nZoneId=0\r\n", "[ZoneTransfer]\nZoneId=2"] {
+            assert!(!from_the_internet(m), "{m:?}");
+        }
     }
 
     #[test]
@@ -1132,7 +1341,7 @@ mod tests {
             assert_eq!(decide_after(Action::ShortcutsRun, Mode::Always, &Kind::of(Action::ShortcutsRun), false, s), Verdict::Ask, "{t:?}");
             assert_eq!(decide_after(Action::GmailWrite, Mode::Always, &Kind::last("Sending email"), false, s), Verdict::Ask, "{t:?}");
             // Connector changes, even ones that can be undone (an Outlook draft, a Notion page).
-            for a in [Action::OutlookMailWrite, Action::OutlookCalendarWrite, Action::NotionWrite, Action::SlackWrite, Action::CalendarWrite, Action::XPost] {
+            for a in [Action::OutlookMailWrite, Action::OutlookCalendarWrite, Action::TodoWrite, Action::OnenoteWrite, Action::NotionWrite, Action::SlackWrite, Action::CalendarWrite, Action::XPost] {
                 assert_eq!(decide_after(a, Mode::Always, &Kind::Undoable, false, s), Verdict::Ask, "{t:?} {a:?}");
             }
             // Plain clicks, typing, keys and scrolls stay free; so does what was free before.
@@ -1173,6 +1382,61 @@ mod tests {
         ] {
             assert_eq!(screen_taint(name, bundle), want, "{name} {bundle}");
         }
+    }
+
+    #[test]
+    fn what_hope_does_on_windows_too() {
+        assert!(Action::PasswordFill.windows_too() && Action::BrowserRead.windows_too() && Action::ShortcutsRun.windows_too());
+        // Only ever some of what isn't on every system; the Mac's own apps stay the Mac's.
+        assert!(Action::ALL.iter().all(|a| !a.windows_too() || a.mac_only()));
+        assert!(!Action::NotesRead.windows_too() && !Action::MessagesRead.windows_too());
+    }
+
+    #[test]
+    fn windows_apps_are_known_by_their_program() {
+        // The name Windows gives (or the browser's own), and the program's file.
+        for (name, program, sends, look) in [
+            ("olk", "olk.exe", "Mail", Some(Taint::ScreenEmail)),
+            ("OUTLOOK", "OUTLOOK.EXE", "Mail", Some(Taint::ScreenEmail)),
+            ("thunderbird", "thunderbird.exe", "Mail", Some(Taint::ScreenEmail)),
+            ("PhoneExperienceHost", "PhoneExperienceHost.exe", "Messages", Some(Taint::ScreenMessages)),
+            ("WhatsApp", "WhatsApp.exe", "Messages", Some(Taint::ScreenMessages)),
+            ("ms-teams", "ms-teams.exe", "Messages", Some(Taint::ScreenMessages)),
+            ("slack", "slack.exe", "Messages", Some(Taint::ScreenMessages)),
+            // The usual browsers, even when the app didn't say so (`|web`, from Windows' own list).
+            ("Google Chrome", "chrome.exe", "", Some(Taint::ScreenWeb)),
+            ("msedge", "msedge.exe", "", Some(Taint::ScreenWeb)),
+            ("Firefox", "Firefox.exe", "", Some(Taint::ScreenWeb)),
+            // A program only named like one: its file decides.
+            ("Mail", "mailmerge.exe", "", None),
+            ("Messages", "notepad.exe", "", None),
+            ("notepad", "notepad.exe", "", None),
+        ] {
+            assert_eq!(sends_like(name, program), sends, "{program}");
+            assert_eq!(screen_taint(name, program), look, "{program}");
+        }
+        // On a Mac, the name is what decides, as before.
+        assert_eq!(sends_like("Messages", "com.apple.MobileSMS"), "Messages");
+        assert_eq!(sends_like("Mail", ""), "Mail");
+        assert_eq!(sends_like("Safari", "com.apple.Safari"), "");
+    }
+
+    #[test]
+    fn on_windows_ctrl_enter_sends_too() {
+        for (front, key, mods, says) in [
+            ("Mail", "enter", vec!["ctrl"], Some("Sending email")),
+            ("Mail", "s", vec!["option"], Some("Sending email")),
+            ("Messages", "enter", vec!["ctrl"], Some("Sending a message")),
+            ("Messages", "enter", vec![], Some("Sending a message")),
+            ("Messages", "s", vec!["option"], None),
+            ("Mail", "s", vec!["ctrl"], None),
+            ("", "enter", vec!["ctrl"], None),
+        ] {
+            assert_eq!(keys_kind_on(front, key, &mods, false), says.map_or(Kind::Undoable, Kind::last), "{front} {mods:?}+{key}");
+        }
+        // A Mac's ⌃Return sends nothing there, and ⌥S types a letter.
+        assert_eq!(keys_kind_on("Messages", "return", &["ctrl"], true), Kind::Undoable);
+        assert_eq!(keys_kind_on("Mail", "s", &["option"], true), Kind::Undoable);
     }
 
     #[test]
@@ -1229,15 +1493,15 @@ mod tests {
             assert_eq!(click_kind(l), Kind::Undoable, "{l}");
         }
         // Return in Messages or Mail sends.
-        assert_eq!(keys_kind("Messages", "Return", &[]), Kind::last("Sending a message"));
-        assert_eq!(keys_kind("Messages", "return", &["cmd"]), Kind::last("Sending a message"));
-        assert_eq!(keys_kind("Messages", "Enter", &[]), Kind::last("Sending a message"));
-        assert_eq!(keys_kind("Mail", "Return", &["cmd"]), Kind::last("Sending email"));
-        assert_eq!(keys_kind("Mail", "Return", &[]), Kind::last("Sending email"));
-        assert_eq!(keys_kind("Mail", "d", &["cmd", "shift"]), Kind::last("Sending email"));
+        assert_eq!(keys_kind_on("Messages", "Return", &[], true), Kind::last("Sending a message"));
+        assert_eq!(keys_kind_on("Messages", "return", &["cmd"], true), Kind::last("Sending a message"));
+        assert_eq!(keys_kind_on("Messages", "Enter", &[], true), Kind::last("Sending a message"));
+        assert_eq!(keys_kind_on("Mail", "Return", &["cmd"], true), Kind::last("Sending email"));
+        assert_eq!(keys_kind_on("Mail", "Return", &[], true), Kind::last("Sending email"));
+        assert_eq!(keys_kind_on("Mail", "d", &["cmd", "shift"], true), Kind::last("Sending email"));
         for (front, key, mods) in [("Messages", "Return", vec!["shift"]), ("Messages", "Tab", vec![]), ("Safari", "Return", vec![]), ("Notes", "Return", vec!["cmd"]),
                                     ("Mail", "d", vec!["cmd"]), ("", "Return", vec![]), ("Messages", "Return", vec!["option"])] {
-            assert_eq!(keys_kind(front, key, &mods), Kind::Undoable, "{front} {mods:?}+{key}");
+            assert_eq!(keys_kind_on(front, key, &mods, true), Kind::Undoable, "{front} {mods:?}+{key}");
         }
         assert_eq!(typing_kind("Messages", "see you at 6\n"), Kind::last("Sending a message"));
         assert_eq!(typing_kind("Messages", "see you at 6"), Kind::Undoable);
@@ -1278,8 +1542,9 @@ mod tests {
         assert_eq!(d(Action::SlackWrite, &crate::connectors::vendor::change_kind(crate::asked::Source::Slack, "slack_send_message")), cd("Posting in Slack"));
         assert_eq!(d(Action::XPost, &crate::connectors::vendor::change_kind(crate::asked::Source::X, "create_post")), cd("Posting on X"));
         assert_eq!(d(Action::ShortcutsRun, &Kind::of(Action::ShortcutsRun)), cd("Running a shortcut"), "Hope can't see what a shortcut does");
-        // Drafts and notes on this Mac, and Outlook drafts and events with nobody invited, never reach anyone.
-        for a in [Action::NotesWrite, Action::MailDraft, Action::AppleCalendarWrite, Action::RemindersWrite, Action::OutlookMailWrite, Action::OutlookCalendarWrite, Action::DocumentsRead] {
+        // Drafts and notes on this Mac, Outlook drafts and events with nobody invited, and the user's own
+        // To Do tasks and OneNote pages never reach anyone.
+        for a in [Action::NotesWrite, Action::MailDraft, Action::AppleCalendarWrite, Action::RemindersWrite, Action::OutlookMailWrite, Action::OutlookCalendarWrite, Action::TodoWrite, Action::OnenoteWrite, Action::DocumentsRead] {
             assert_eq!(d(a, &Kind::of(a)), Verdict::Do, "{a:?}");
         }
 
@@ -1290,10 +1555,13 @@ mod tests {
             d(Action::RunCommand, &command_kind(&look, reach))
         };
         if cfg!(windows) {
-            // On Windows every command asks for now (lookonly::check), so each one counts down.
-            for c in ["ls -la", "rm old.md", "python3 -c 'print(1)'"] {
-                assert_eq!(cmd(c), cd("Running a command"), "{c}");
-            }
+            // cmd's own commands (lookonly/cmd.rs): the same words for the same kinds of thing.
+            assert_eq!(cmd("dir"), Verdict::Do);
+            assert_eq!(cmd("del old.md"), cd("Deleting files"));
+            assert_eq!(cmd("move old.md older.md"), cd("Changing files"));
+            assert_eq!(cmd("python -c 'print(1)'"), cd("Running code"));
+            assert_eq!(cmd("echo hi > out.txt"), cd("Saving a file"));
+            assert_eq!(cmd("ls -la"), cd("Running a command"));
         } else {
             assert_eq!(cmd("ls -la"), Verdict::Do);
             assert_eq!(cmd("rm old.md"), cd("Deleting files"), "rm outside Hope's own folders: no copy is kept");

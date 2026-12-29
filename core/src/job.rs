@@ -61,6 +61,7 @@ const TOOLS: &[(&str, Option<&str>)] = &[
     ("create_note", Some(DAY)),
     ("list_shortcuts", Some(WORK)),
     ("run_shortcut", Some(WORK)),
+    ("run_flow", Some(WORK)),
     ("read_browser_tab", None),
     // remind.rs
     ("set_quick_reminder", Some(DAY)),
@@ -79,6 +80,8 @@ const ACCOUNTS: &[(&str, Option<&str>)] = &[
     ("slack_", Some(DAY)),
     ("notion_", Some(DAY)),
     ("onedrive_", Some(WORK)),
+    ("todo_", Some(DAY)),
+    ("onenote_", Some(DAY)),
     ("x_", None),
 ];
 
@@ -100,7 +103,7 @@ pub fn of_tool(name: &str) -> Option<&'static str> {
 const DAY_WORDS: &[&str] = &[
     "calendar", "meeting", "meetings", "appointment", "appointments", "agenda", "birthday", "remind", "reminder", "reminders",
     "mail", "mails", "email", "emails", "inbox", "gmail", "outlook", "message", "messages", "imessage", "slack", "note", "notes",
-    "notion", "today", "tomorrow", "tonight",
+    "notion", "onenote", "today", "tomorrow", "tonight",
 ];
 
 /// The starting guess, from the words of a chat's first message: the day's if it names one of the
@@ -148,7 +151,7 @@ mod tests {
         }
         // and nothing in the table that Hope no longer offers (some are listed only where the system
         // has them, or once an account is connected)
-        let conditional = ["click", "scroll", "drag", "type_text", "press_keys", "fill_login", "connected_accounts", "messages_status"];
+        let conditional = ["click", "scroll", "drag", "type_text", "press_keys", "fill_login", "run_flow", "connected_accounts", "messages_status"];
         for (n, _) in TOOLS {
             assert!(names.iter().any(|m| m == n) || conditional.contains(n), "{n} is no tool of Hope's any more");
         }
@@ -165,6 +168,8 @@ mod tests {
         assert_eq!(of_tool("apple_calendar_events"), Some(DAY));
         assert_eq!(of_tool("outlook_search_mail"), Some(DAY));
         assert_eq!(of_tool("onedrive_read"), Some(WORK));
+        assert_eq!(of_tool("todo_tasks"), Some(DAY));
+        assert_eq!(of_tool("onenote_read"), Some(DAY));
         assert_eq!(of_tool("gmail_create_draft"), Some(DAY));
         assert_eq!(of_tool("look_at_screen"), None);
         assert_eq!(of_tool("x_post"), None);

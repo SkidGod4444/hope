@@ -4,6 +4,8 @@
 // touched is decided by the hooks: main.mjs passes its checks (never Hope's own windows or
 // keyboard); scripts/check_input_live.mjs drives a test window of its own on CI.
 
+import path from "node:path";
+
 /**
  * @param {object} h
  * @param {() => any} h.addon the native addon (pointerGlide, pointerPress, pointerButton, scrollAt, keyText, keyCode)
@@ -19,6 +21,7 @@
  * @param {(appDir: string) => Promise<string>} [h.bundleOf] an app's bundle id from its folder (macOS)
  * @param {number} [h.hopePid] Hope's own process
  * @param {(dir: string) => Promise<boolean>} [h.isBrowser] whether the app in that folder is a web browser (browsers.mjs)
+ * @param {(file: string) => Promise<string>} [h.browserName] the browser a program is, by name, or "" (Windows; browsers.mjs)
  * @param {() => number | null} [h.cameFrom] the app the user was in before Hope's bar took the keyboard
  */
 export function createInput(h) {
@@ -365,10 +368,11 @@ export function createInput(h) {
    * "|web" after it when it's a web browser,
    * before Return is pressed there (policy::keys_kind) and after a look at the screen
    * (policy::screen_taint). Hope itself in front (its bar has the keyboard): the app the user came
-   * from. "" when unknown (other systems, or it doesn't answer quickly). */
+   * from. "" when unknown (Linux, or it doesn't answer quickly). */
   async function frontApp() {
     // A stand-in run can say what's in front (HOPE_INPUT_STUB=front:<name>|<bundle id>|web); it presses nothing.
-    if (h.stub() || !mac) return { log: "front app: not known here", note: /^front:(.+)$/.exec(String(h.stub() || ""))?.[1] ?? "" };
+    if (h.stub() || !(mac || platform === "win32")) return { log: "front app: not known here", note: /^front:(.+)$/.exec(String(h.stub() || ""))?.[1] ?? "" };
+    if (platform === "win32") return frontProgram();
     let pid = h.addon()?.frontmostPid?.();
     if (pid > 0 && pid === h.hopePid) pid = h.cameFrom?.() ?? -1;
     if (!(pid > 0) || typeof h.appOfPid !== "function") return { log: "front app: unknown", note: "" };
@@ -383,6 +387,23 @@ export function createInput(h) {
     }
   }
 
+  /** `frontApp` on Windows, where apps have no bundle id: the program's file is its id ("olk|olk.exe").
+   * A browser goes by its own name ("Google Chrome|chrome.exe|web"). */
+  async function frontProgram() {
+    const unknown = { log: "front app: unknown", note: "" };
+    try {
+      const said = await Promise.race([h.addon()?.frontProgram?.(), wait(1000).then(() => "")]);
+      const { pid, path: at } = JSON.parse(said || "{}");
+      const file = path.win32.basename(String(at ?? ""));
+      if (!(pid > 0) || pid === h.hopePid || !file || /[|\p{Cc}]/u.test(file)) return unknown;
+      const web = typeof h.browserName === "function" ? await Promise.race([h.browserName(at).catch(() => ""), wait(1000).then(() => "")]) : "";
+      const name = String(web || path.win32.basename(file, path.win32.extname(file))).replace(/[|\p{Cc}]/gu, " ");
+      return { log: "looked at the app in front", note: `${name}|${file}${web ? "|web" : ""}` };
+    } catch {
+      return unknown;
+    }
+  }
+
   /** How many normal (not private) Safari windows on the screen have exactly this name, asked before
    * Safari's front tab is read (macapps/browser.rs safari_is_normal). Only the count goes back. */
   async function safariWindows({ title }) {
@@ -393,7 +414,24 @@ export function createInput(h) {
     return { log: "counted Safari's normal windows", note: String(n) };
   }
 
-  return { nativePoint, clickAt, scrollAt, dragFrom, typeText, pressKeys, keyCodeOf, elementOf, frontApp, safariWindows };
+  /** Windows: the browsers there are, for the core to pick one (macapps/browser.rs). The app the user came
+   * from counts as in front when Hope's bar is. */
+  async function browsersHere() {
+    const list = platform === "win32" && typeof h.webBrowsers === "function" ? await Promise.race([h.webBrowsers().catch(() => null), wait(3000).then(() => null)]) : null;
+    if (!Array.isArray(list)) throw new Error("Hope can't tell which browsers are open right now. Ask the user to paste the address.");
+    return { log: "looked at which browsers are open", data: { apps: list } };
+  }
+
+  /** Windows: the address and title of the front tab of the browser whose program this is, never of a
+   * private window (native/src/tab.rs). Neither ever goes in the log. */
+  async function frontTab({ program }) {
+    const f = h.addon()?.frontTab;
+    const said = platform === "win32" && typeof f === "function" ? await Promise.race([f(String(program ?? ""), WAKING), wait(WAKING + 3000).then(() => "")]) : "";
+    if (!said) throw new Error("Hope can't tell whether the browser's window is private right now, so it wasn't read. Ask the user to paste the address.");
+    return { log: "looked at the browser's front tab", data: JSON.parse(said) };
+  }
+
+  return { nativePoint, clickAt, scrollAt, dragFrom, typeText, pressKeys, keyCodeOf, elementOf, frontApp, safariWindows, browsersHere, frontTab };
 }
 
 /** An app's name from its program's path: the outermost `.app` ("/System/Applications/Messages.app/…"
