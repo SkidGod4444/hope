@@ -151,8 +151,8 @@ on it too.
 ## What agents may do
 
 Agents act only through Hope's tools. Each has a setting in **Permissions**: Auto (commands
-only), Ask, Always or Never. Hope just does it; a step that can't be undone (sending or posting to
-other people, deleting in an account, running a shortcut, a risky command) waits 3 seconds in the
+only), Ask, Always or Never. Hope just does it; a step it knows can't be undone (sending or posting to
+other people, deleting in an account, paying, running a shortcut, a risky command) waits 3 seconds in the
 pill first, and **Ask** brings back the OK card. Once Hope has read text from outside in a turn (a
 web page, an email or message, a downloaded file or document), that turn's commands, clicks,
 typing and steps that can't be undone ask first, and the card says why.

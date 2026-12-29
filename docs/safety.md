@@ -11,9 +11,9 @@ from your password manager ([below](#signing-in-with-your-password-manager)). Ea
 
 | | When | What happens |
 |---|---|---|
-| **Refuse** | the permission is **Never**; or it reaches an off-limits place (below), a password or a payment | not done; the agent is told not to try another way |
+| **Refuse** | the permission is **Never**; or it reaches an off-limits place (below) or a password | not done; the agent is told not to try another way |
 | **Ask** | every fill from your password manager; where you set **Ask** in Permissions; scheduled chats' commands, files, screen, clicks, typing and every step that can't be undone; and after outside text (below) | the OK card, as before |
-| **Count down** | a step that can't be undone: sending or posting to other people (Gmail, Slack, X, invitations), deleting in an account, running a shortcut, connector changes, a risky command (deleting, running code, sending data online, installs, git, admin, other apps), a click on Buy or Send (below), Return in Messages or Mail | the pill says "Sending email in 3… Esc to stop" and ticks 3, 2, 1; then it runs |
+| **Count down** | a step that can't be undone: sending or posting to other people (Gmail, Slack, X, invitations), deleting in an account, running a shortcut, connector changes, a risky command (deleting, running code, sending data online, installs, git, admin, other apps), a click on Buy or Send (below), Return in Messages or Mail, a step the agent says spends money | the pill says "Sending email in 3… Esc to stop" and ticks 3, 2, 1; then it runs |
 | **Do** | everything else: reading, a file written or changed (its old copy is kept for Undo), notes, drafts, events and reminders added, a command that only looks | done at once |
 
 Stopping a countdown: **Esc twice** or the pill's **Stop** stops Hope's whole turn (and any
@@ -89,9 +89,19 @@ the name is read, never what a field holds. Return or ⌘Return with Messages in
 ⌘Return or ⇧⌘D with Mail in front, count down too, as does typing a new line into Messages
 (`policy::keys_kind`, `typing_kind`).
 
-Not covered, said plainly: a button that names itself some other way ("Get it now", "Start trial",
-"Pay in 4 payments of $5") or in another language, one drawn on a canvas or with no accessible name,
-and every click on Linux (the name isn't read there) are clicks, done at once. On Windows, Enter,
+What the agent says of its own step is a second clue (`policy::said_kind`), for a name that's unclear,
+in another language or can't be read (a canvas, Linux). `click`, `press_keys` and `type_text` each ask it
+whether the step spends money (`pays`): yes counts down as "Paying", Return on a checkout form included,
+whatever app is in front. So do its words for a click ("the Pay now button"), when they name one of the
+buttons above that pay or subscribe. It only ever adds a pause: a button whose own name is on the list
+counts down whatever the agent says. In a browser Hope has just looked at, all of these show the OK
+card instead ([below](#a-card-after-outside-text)).
+
+Not covered, said plainly: Hope can't see that a page is a checkout; only the agent has seen the
+picture. If the agent doesn't say a step pays, a button that names itself some other way ("Get it now",
+"Start trial", "Pay in 4 payments of $5") or in another language, one with no name to read, every click
+on Linux, and Return on a checkout form are done at once. **Ask** for clicks and for typing in
+Permissions puts a card before every one. On Windows, Enter,
 Ctrl+Enter or Alt+S in a mail app, and Enter in a chat app, count down only in the apps on Hope's list
 (Outlook, Thunderbird, Phone Link, WhatsApp, Teams, Slack, Telegram, Signal, Discord). A new line typed
 into Mail is a line in the message, done at once. Run under **Always** rather than Auto, a risky command
@@ -99,7 +109,7 @@ counts down but isn't checked for off-limits places. Tools an engine brings itse
 invisible to all of this: Hope's API engine has only Hope's tools; Claude Code and Codex run in
 codemax's `mcp-only` policy, and whether that also turns off their own web fetch and search is
 codemax's to say. A click's name is looked up just before it; when the lookup doesn't answer in
-time, the click is done at once.
+time, only the agent's word is left; without it, the click is done at once.
 
 ## Beta
 

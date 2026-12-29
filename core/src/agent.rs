@@ -287,7 +287,7 @@ pub(crate) fn shared_instructions() -> String {
          Use them to do what the user asks. To look at files and folders (what's in a folder, how many files, how big, \
          the largest ones) use list_folder (deep: true counts the subfolders too) and read_file: they never ask the user. \
          Use run_command only when those can't do it. search_chats finds the user's earlier Hope chats: use it when they \
-         refer to something that isn't in this chat.{click}{web}{accounts} A step that can't be undone (sending, posting, deleting, \
+         refer to something that isn't in this chat.{click}{web}{accounts} A step that can't be undone (sending, posting, deleting, paying, \
          running something risky) waits a few seconds first so the user can stop it; some ask the user first. If the user \
          stops or declines a step, don't retry it unless they ask; say what you'd need instead. When a request needs these tools, first write one short line saying what you're \
          doing, ending with a full stop (\"Sure, checking the weather where you are.\"): it's shown and read aloud at once, \
@@ -804,6 +804,8 @@ async fn echo_turn(app: &Arc<App>, thread: &Thread, text: &str, turn: &mut Turn)
         }
         return ("done", None);
     }
+    // `pays click …`, `pays keys …`, `pays type …`: the step as an agent that says it spends money.
+    let (pays, text) = text.strip_prefix("pays ").map_or((false, text), |t| (true, t));
     let (head, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
     let rest = rest.trim();
     let call = match head.to_lowercase().as_str() {
@@ -1007,13 +1009,16 @@ async fn echo_turn(app: &Arc<App>, thread: &Thread, text: &str, turn: &mut Turn)
         }
         _ => None,
     };
-    let Some((tool, args)) = call else {
+    let Some((tool, mut args)) = call else {
         say(turn, &format!(
             "Echo: {text}\n\nI'm the test agent, no AI. Try `run echo hi`, `ls ~`, `read <file>`, `search <words>`, `look`, or `write <file>` then a new line and the content."
         ))
         .await;
         return ("done", None);
     };
+    if pays {
+        args["pays"] = json!(true);
+    }
     say(turn, "On it.").await;
     let (out, is_error, _) = mcp::run_tool(app, thread, tool, &args).await;
     if app.cancelled.lock().unwrap().contains(&thread.id) {

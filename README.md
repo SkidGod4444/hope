@@ -6,7 +6,8 @@ An assistant for your own computer. Ask from a small bar, or hold a key and talk
 already use (Claude Code, Codex, Cursor, OpenCode, Grok or Antigravity) does the work on your
 computer, not in a cloud box. The answer is typed out in a small cloud by your pointer (and read
 aloud too, if you turn that on), and every action goes through one gate: Hope just does it, and a
-step that can't be undone (sending, posting, deleting) waits 3 seconds in the pill so you can stop it.
+step it knows can't be undone (sending, posting, deleting, paying) waits 3 seconds in the pill so you
+can stop it.
 
 [![CI](https://github.com/SkidGod4444/hope/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SkidGod4444/hope/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/SkidGod4444/hope?include_prereleases&label=release)](https://github.com/SkidGod4444/hope/releases)
@@ -45,10 +46,11 @@ step that can't be undone (sending, posting, deleting) waits 3 seconds in the pi
   own Anthropic or OpenAI API key in Settings › AI, and Hope runs the agent itself: on Claude, Opus
   5.5 for your main agent and your chats, Sonnet 5.5 or Haiku 5.5 for your bots.
 - **Does it, and lets you stop what can't be undone.** No OK cards in normal use: a send, a post,
-  a delete or a risky command shows "Sending email in 3… Esc to stop" in the pill first. Off-limits
-  places, passwords and payments are refused. After Hope reads a web page, an email or a downloaded
-  file, that turn's risky steps ask first and say why. Each kind of action is Auto, Ask, Always or
-  Never; Ask brings the card back ([Safety](docs/safety.md)).
+  a delete, a risky command or a pay button Hope recognizes shows "Sending email in 3… Esc to stop" in
+  the pill first (on a web page, an OK card). Off-limits places and passwords are refused. Paying
+  isn't: a pay button Hope doesn't recognize is clicked like any other. After Hope reads a web page,
+  an email or a downloaded file, that turn's risky steps ask first and say why. Each kind of action is
+  Auto, Ask, Always or Never; Ask brings the card back ([Safety](docs/safety.md)).
 - **Knows your Mac.** Apple Notes, Mail, Calendar, Reminders, Shortcuts, your browser's front tab
   and, if you turn it on, Messages. Each is read only when your own words name it.
 - **And your PC.** Your browser's front tab, Power Automate flows you name, and Outlook, To Do and
@@ -142,7 +144,7 @@ Every detail, including the keys' alternatives when another app uses ⌥⌘: [Us
 ## What agents may do
 
 Agents act only through Hope's tools. Each kind of action has a setting in **Permissions**:
-Auto (commands only), Ask, Always or Never. Hope just does it; a step that can't be undone waits
+Auto (commands only), Ask, Always or Never. Hope just does it; a step it knows can't be undone waits
 3 seconds in the pill first ("Sending email in 3… Esc to stop"); **Ask** brings back the OK card,
 as does outside text read in that turn ([Safety](docs/safety.md#a-card-after-outside-text)).
 

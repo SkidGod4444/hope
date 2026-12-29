@@ -125,6 +125,8 @@ pub fn list() -> Value {
     if cfg!(any(target_os = "macos", target_os = "windows", target_os = "linux")) {
         let list = tools.as_array_mut().expect("a list");
         let px = |which: &str| json!({ "type": "number", "description": format!("Pixels from the {which} of the latest look_at_screen picture") });
+        // A second clue beside the button's own name (policy::said_kind).
+        let pays = |step: &str| json!({ "type": "boolean", "description": format!("true if this {step} spends the user's money or commits them to it: it pays, places an order, subscribes, or starts a trial that turns into a paid plan, whatever the button is called and in any language. The user then gets a moment to stop it. false for everything else, adding to a cart or opening a checkout page included.") });
         list.push(json!({
             "name": "click",
             "description": "Click something on the user's screen for them (a tab, a button, a link, a text field before typing): the pointer glides there as a person's hand would, clicks, and stays there. If the user moves the mouse on the way it stops without clicking. Take a picture with look_at_screen first, then give the point in that picture's pixels. It never asks the user (a scheduled chat asks). Use it, never run_command (osascript, cliclick, xdotool, PowerShell), to click: those wait for the user every time. It never clicks Hope's own bar, card or window. Look at the screen again before the next click: the picture is used up. When the user says to click, click: never a shortcut in its place. Aim at the middle of what you mean, away from icons or buttons inside or beside it (a browser's address bar often has a site-info button at its left end). The answer says what was under the pointer (on macOS): if it isn't what you meant, the click missed.",
@@ -135,9 +137,10 @@ pub fn list() -> Value {
                     "y": px("top"),
                     "what": { "type": "string", "description": "What you're clicking, in a few words (\"the Career page design tab\")" },
                     "button": { "type": "string", "enum": ["left", "right"], "description": "Default left" },
-                    "double": { "type": "boolean", "description": "A double click (default false)" }
+                    "double": { "type": "boolean", "description": "A double click (default false)" },
+                    "pays": pays("click")
                 },
-                "required": ["x", "y", "what"]
+                "required": ["x", "y", "what", "pays"]
             }
         }));
         list.push(json!({
@@ -175,9 +178,10 @@ pub fn list() -> Value {
                 "type": "object",
                 "properties": {
                     "text": { "type": "string", "description": "What to type (up to 2000 characters)" },
-                    "what": { "type": "string", "description": "Where it goes, in a few words (\"the search field\")" }
+                    "what": { "type": "string", "description": "Where it goes, in a few words (\"the search field\")" },
+                    "pays": pays("typing")
                 },
-                "required": ["text", "what"]
+                "required": ["text", "what", "pays"]
             }
         }));
         list.push(json!({
@@ -188,9 +192,10 @@ pub fn list() -> Value {
                 "properties": {
                     "keys": { "type": "string", "description": "One key or shortcut, with + between (\"cmd+t\")" },
                     "times": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Press it this many times (default 1)" },
-                    "what": { "type": "string", "description": "What it's for, in a few words (\"open a new tab\")" }
+                    "what": { "type": "string", "description": "What it's for, in a few words (\"open a new tab\")" },
+                    "pays": pays("key")
                 },
-                "required": ["keys", "what"]
+                "required": ["keys", "what", "pays"]
             }
         }));
     }
@@ -411,6 +416,11 @@ pub fn recorded_args(name: &str, args: &Value) -> Value {
     kept
 }
 
+/// "pays" from the agent: whether it says this step spends money.
+fn says_pays(args: &Value) -> bool {
+    args.get("pays").and_then(Value::as_bool).unwrap_or(false)
+}
+
 /// "what" from the agent, tidied for cards and the ledger.
 fn what_of(args: &Value, otherwise: &str) -> String {
     let w: String = args.get("what").and_then(Value::as_str).unwrap_or("").chars().filter(|c| !c.is_control()).take(80).collect();
@@ -459,8 +469,11 @@ async fn click(app: &App, thread: &Thread, args: &Value) -> Result<String, Strin
     };
     // What's there, as the screen labels it (the app asks the system's accessibility, never a field's
     // contents): Buy, Pay, Send and the like can't be undone, so they count down (policy::click_kind).
+    // The agent's own words are a second clue, for a name that's unclear or can't be read (policy::said_kind).
     let label = if right { String::new() } else { app.input(json!({ "kind": "element", "x": x, "y": y }), 5).await.unwrap_or_default() };
-    app.gate_kind(&thread.id, Action::Click, &what, &format!("{how} at ({px:.0}, {py:.0}) in the picture"), policy::click_kind(&label)).await?;
+    let said = if right { policy::Kind::Undoable } else { policy::said_kind(&what, says_pays(args)) };
+    let kind = policy::click_kind(&label).or(said);
+    app.gate_kind(&thread.id, Action::Click, &what, &format!("{how} at ({px:.0}, {py:.0}) in the picture"), kind).await?;
     forget_shot(app, thread);
     let req = json!({ "kind": "click", "x": x, "y": y, "button": if right { "right" } else { "left" }, "count": if double { 2 } else { 1 } });
     let under = app.input(req, 15).await?;
@@ -546,7 +559,9 @@ async fn type_text(app: &App, thread: &Thread, args: &Value) -> Result<String, S
     let detail = if lines > 0 { format!("{n} characters, pressing Return {lines}×") } else { format!("{n} characters") };
     // A new line typed into Messages sends it: that counts down (policy::typing_kind).
     let front = if lines > 0 { front_app(app).await } else { "" };
-    app.gate_kind(&thread.id, Action::Type, &what, &detail, policy::typing_kind(front, &text)).await?;
+    // So does a new line that sends a checkout form, when the agent says it pays (policy::said_kind).
+    let kind = policy::typing_kind(front, &text).or(policy::said_kind("", says_pays(args)));
+    app.gate_kind(&thread.id, Action::Type, &what, &detail, kind).await?;
     forget_shot(app, thread);
     // The app may add a word the agent needs (Wayland: Caps Lock couldn't be checked).
     let note = app.input(json!({ "kind": "type", "text": text }), 20 + n as u64 / 4).await?;
@@ -662,7 +677,9 @@ async fn press_keys(app: &App, thread: &Thread, args: &Value) -> Result<String, 
     let mod_strs: Vec<&str> = mods.clone();
     let sends = policy::keys_kind("Messages", &key, &mod_strs) != policy::Kind::Undoable || policy::keys_kind("Mail", &key, &mod_strs) != policy::Kind::Undoable;
     let front = if sends { front_app(app).await } else { "" };
-    app.gate_kind(&thread.id, Action::Type, &shown, &what, policy::keys_kind(front, &key, &mod_strs)).await?;
+    // Return on a checkout form pays, and only the agent has seen the page: it says so (policy::said_kind).
+    let kind = policy::keys_kind(front, &key, &mod_strs).or(policy::said_kind("", says_pays(args)));
+    app.gate_kind(&thread.id, Action::Type, &shown, &what, kind).await?;
     forget_shot(app, thread);
     app.input(json!({ "kind": "keys", "key": key, "mods": mods, "times": times }), 15).await?;
     Ok(format!("Pressed {shown}. Look at the screen to check what it did."))

@@ -188,7 +188,7 @@ function Legend({ beta }: { beta: boolean }) {
     <div className="mt-5 rounded-2xl bg-side px-4 py-3 text-[13px] leading-snug">
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         <dt className="font-semibold">Always</dt>
-        <dd className="text-ink/75">Hope just does it. A step that can't be undone (sending, posting, deleting) waits 3 seconds in the pill at the top of the screen first, so you can stop it.</dd>
+        <dd className="text-ink/75">Hope just does it. A step it knows can't be undone (sending, posting, deleting, paying) waits 3 seconds in the pill at the top of the screen first, so you can stop it.</dd>
         <dt className="font-semibold">Ask</dt>
         <dd className="text-ink/75">An OK card comes first.</dd>
         <dt className="font-semibold">Never</dt>
