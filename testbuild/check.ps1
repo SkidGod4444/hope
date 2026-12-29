@@ -66,3 +66,4 @@ Picture 'by-itself'
 Fresh
 if ($script:failed) { Write-Host "$($script:failed) failed"; exit 1 }
 Write-Host 'ALL PASS'
+exit 0 # not the blank start file's own 1, which GitHub would read as this step's
