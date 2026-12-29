@@ -493,6 +493,9 @@ counted, pressed, looked, out = counted_step("click 100 50 the Buy now button", 
 ok(looked == ["element"] and [c["label"] for c in counted] == ["Paying"] and len(pressed) == 1 and pressed[0]["kind"] == "click",
    f"a click on Buy now counts down (\"Paying\"), then clicks ({[c.get('label') for c in counted]}, {looked})")
 look()
+counted, pressed, looked, out = counted_step("click 100 50 the pay button", label="button \u201cPay $12.99\u201d")
+ok([c["label"] for c in counted] == ["Paying"] and len(pressed) == 1, f"so does one that names its price, Pay $12.99 ({[c.get('label') for c in counted]})")
+look()
 counted, pressed, looked, out = counted_step("click 100 50 the Send button", label="button \u201cSend\u201d", stop=True)
 ok([c["label"] for c in counted] == ["Sending"] and not pressed and "The user stopped this" in out, f"stopped during its countdown: nothing is clicked ({out[:80]!r})")
 look()

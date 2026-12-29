@@ -68,22 +68,29 @@ from. Any other app in front, or one Hope can't name (Windows, Linux), doesn't c
 
 ### Buy and Send count down
 
-A click on a button whose accessible name is exactly Buy, Buy now, Pay, Place order, Purchase,
-Checkout, Check out, Confirm payment ("Paying"), Send ("Sending") or Submit ("Submitting"), any
-case, counts down first (`policy::click_kind`). The app reads the name under the point from the
-system just before the click (`elementAt` in the native addon): macOS's accessibility, or Windows'
-UI Automation (`native/src/element.rs`; so far tried only on CI's Windows machine, on a desktop
-window and a page in Edge, Chrome and Firefox). There, the first click in a browser's window
-can wait up to 3 s for the browser to name its parts, and a later click on a part with no name about
-0.6 s; if no name comes, the click is done with no countdown. Only the name is read, never what a field holds. Return or ⌘Return with
-Messages in front, and Return, ⌘Return or ⇧⌘D with Mail in front, count down too, as does typing a
-new line into Messages (`policy::keys_kind`, `typing_kind`).
+A click on a button whose accessible name is exactly one of these, any case, counts down first
+(`policy::click_kind`):
 
-Not covered, said plainly: a button that names itself some other way ("Pay $12.99", "Complete
-purchase", "Order now"), one drawn on a canvas or with no accessible name, and every click on
-Linux (the name isn't read there) are clicks, done at once. On Windows, Return or Ctrl+Return in a
-mail or chat app is done at once too (Hope doesn't know the app in front there). A new line typed
-into Mail is a line in the message, done at once. Run under **Always** rather than Auto, a risky command
+- "Paying": Buy, Buy now, Pay, Pay now, Place order, Place your order, Order now, Purchase, Complete
+  purchase, Complete order, Checkout, Check out, Confirm payment, Confirm and pay; and Pay or Buy with
+  a price after it (Pay $12.99, Buy for $5, Pay 499 INR)
+- "Subscribing": Subscribe. "Sending": Send. "Submitting": Submit.
+
+The app reads the name under the point from the system just before the click (`elementAt` in the
+native addon): macOS's accessibility, or Windows' UI Automation (`native/src/element.rs`; so far tried
+only on CI's Windows machine, on a desktop window and a page in Edge, Chrome and Firefox). There, the
+first click in a browser's window can wait up to 3 s for the browser to name its parts, and a later
+click on a part with no name about 0.6 s; if no name comes, the click is done with no countdown. Only
+the name is read, never what a field holds. Return or ⌘Return with Messages in front, and Return,
+⌘Return or ⇧⌘D with Mail in front, count down too, as does typing a new line into Messages
+(`policy::keys_kind`, `typing_kind`).
+
+Not covered, said plainly: a button that names itself some other way ("Get it now", "Start trial",
+"Pay in 4 payments of $5") or in another language, one drawn on a canvas or with no accessible name,
+and every click on Linux (the name isn't read there) are clicks, done at once. On Windows, Return or
+Ctrl+Return in a mail or chat app is done at once too (Hope doesn't know the app in front there). A
+new line typed into Mail is a line in the message, done at once. Run under **Always** rather than
+Auto, a risky command
 counts down but isn't checked for off-limits places. Tools an engine brings itself (not Hope's) are
 invisible to all of this: Hope's API engine has only Hope's tools; Claude Code and Codex run in
 codemax's `mcp-only` policy, and whether that also turns off their own web fetch and search is

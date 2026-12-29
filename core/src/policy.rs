@@ -499,15 +499,57 @@ fn label_text(label: &str) -> &str {
     }
 }
 
+/// Whether `text` (lower case) starts with an amount of money: "$12.99", "us$ 5", "rs. 499", "12,99 €",
+/// "499 inr". A number alone isn't one ("2 tickets").
+fn starts_with_price(text: &str) -> bool {
+    const CODES: [&str; 32] = [
+        "usd", "eur", "gbp", "inr", "rs", "jpy", "cny", "rmb", "cad", "aud", "nzd", "sgd", "hkd", "chf", "sek", "nok", "dkk", "kr", "pln", "zł",
+        "czk", "kč", "huf", "ron", "try", "brl", "mxn", "zar", "aed", "krw", "thb", "idr",
+    ];
+    let sign = |c: char| matches!(c, '$' | '£' | '¥' | '₠'..='\u{20cf}' | '฿' | '＄' | '￡' | '￥');
+    // A sign ("us$" and "r$" too) or a whole code; what comes after it.
+    let money = |t: &str| -> Option<usize> {
+        let word = t.find(|c: char| !c.is_alphabetic()).unwrap_or(t.len());
+        match t[word..].chars().next() {
+            Some(c) if sign(c) && t[..word].chars().count() <= 3 => Some(word + c.len_utf8()),
+            _ => CODES.contains(&&t[..word]).then_some(word),
+        }
+    };
+    let digit = |t: &str| t.starts_with(|c: char| c.is_ascii_digit());
+    if digit(text) {
+        let end = text.find(|c: char| !(c.is_ascii_digit() || c.is_whitespace() || matches!(c, '.' | ',' | '\''))).unwrap_or(text.len());
+        return money(&text[end..]).is_some();
+    }
+    money(text).is_some_and(|n| digit(text[n..].trim_start_matches(|c: char| c == '.' || c.is_whitespace())))
+}
+
+/// "Pay $12.99", "Buy for $5", "Pay now: £5" (lower case): Pay or Buy, then a price.
+fn pays_a_price(text: &str) -> bool {
+    let Some(mut rest) = text.strip_prefix("pay").or_else(|| text.strip_prefix("buy")) else { return false };
+    if rest.starts_with(char::is_alphanumeric) {
+        return false; // "payment", "buyer"
+    }
+    let between = |c: char| c.is_whitespace() || matches!(c, ':' | '-' | '–' | '—' | '·' | '•' | '|' | '(');
+    rest = rest.trim_start_matches(between);
+    for word in ["now", "for"] {
+        rest = rest.strip_prefix(word).filter(|r| r.starts_with(between)).unwrap_or(rest).trim_start_matches(between);
+    }
+    starts_with_price(rest)
+}
+
 /// The pill's words for a click on a part the screen labels `label` (the addon's `elementAt`:
 /// `button “Buy now”`): buying, paying and sending can't be undone, so they count down. The label's
-/// whole text must be one of the words (any case); anything else is an ordinary click.
+/// whole text must be one of the words (any case), or Pay or Buy with a price after it; anything else
+/// is an ordinary click.
 pub fn click_kind(label: &str) -> Kind {
-    let l = label_text(label).to_lowercase();
+    let l = label_text(label).to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
     match l.as_str() {
-        "buy" | "buy now" | "pay" | "place order" | "purchase" | "checkout" | "check out" | "confirm payment" => Kind::last("Paying"),
+        "buy" | "buy now" | "pay" | "pay now" | "place order" | "place your order" | "order now" | "purchase" | "complete purchase" | "complete order"
+        | "checkout" | "check out" | "confirm payment" | "confirm and pay" | "confirm & pay" => Kind::last("Paying"),
+        "subscribe" => Kind::last("Subscribing"),
         "send" => Kind::last("Sending"),
         "submit" => Kind::last("Submitting"),
+        l if pays_a_price(l) => Kind::last("Paying"),
         _ => Kind::Undoable,
     }
 }
@@ -1167,6 +1209,21 @@ mod tests {
         }
         assert_eq!(click_kind("button “Send”"), Kind::last("Sending"));
         assert_eq!(click_kind("button “submit”"), Kind::last("Submitting"));
+        // Shops' other names for the last button, and a price after Pay or Buy.
+        for l in ["button “Complete purchase”", "button “Complete order”", "button “Order now”", "button “Place your order”", "button “Pay now”",
+                  "button “Confirm and pay”", "button “Confirm & Pay”", "button “Pay $12.99”", "button “Pay ₹499”", "button “Buy for $5”", "button “PAY  US$ 1,299.00”",
+                  "button “Pay €12,99 now”", "button “Pay 12,99 €”", "button “Pay 1 299,00 kr”", "button “Pay 499 INR”", "button “Pay Rs. 499”",
+                  "button “Pay USD 20”", "button “Pay R$ 30”", "button “Pay now: £5”", "button “Buy now – $19”", "button “Pay ($8.50)”", "button “Pay\u{a0}$4”",
+                  "button “Buy now for ¥800”", "text “Pay $12.99”"] {
+            assert_eq!(click_kind(l), paying, "{l}");
+        }
+        assert_eq!(click_kind("button “Subscribe”"), Kind::last("Subscribing"));
+        // Naming a price or a number isn't paying it.
+        for l in ["link “Buyer protection $50”", "link “Payments of $5”", "button “Buy 2 get 1 free”", "button “Buy 2 for $5”", "button “Pay 3 bills”", "button “Pay later”",
+                  "button “Pay in 4 payments of $5”", "button “Buy tickets”", "button “$12.99”", "button “Pay $”", "link “Order now and save”", "button “Subscribed”",
+                  "button “Complete”", "link “How to pay $5”", "button “Pay 5 rsvps”"] {
+            assert_eq!(click_kind(l), Kind::Undoable, "{l}");
+        }
         // The whole label only, and an unknown one is an ordinary click.
         for l in ["button “Buy one get one free”", "link “Payment methods”", "button “Send feedback later”", "text field “Send to”", "button “Add to cart”", "", "group"] {
             assert_eq!(click_kind(l), Kind::Undoable, "{l}");
