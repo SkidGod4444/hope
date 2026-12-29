@@ -48,7 +48,7 @@ Ok (Said 'hope-server: on (hope-server.example)' 5) 'and the server address'
 Ok (Said 'sign-in: window opened (packaged)' 60) 'and opens the sign-in window first'
 Start-Sleep 6
 $titles = @(Get-Process Hope -ErrorAction SilentlyContinue | ForEach-Object MainWindowTitle | Where-Object { $_ })
-Ok ($titles -contains 'Sign in to Hope') "the window on the screen is the sign-in ($($titles -join ', '))"
+Ok ($titles -contains 'Hope account') "the window on the screen is the sign-in ($($titles -join ', '))"
 Ok (-not (Running 'hope-core')) 'nothing else of Hope runs before someone signs in'
 Picture 'sign-in'
 Write-Host '--- its log'; Get-Content $log | Select-Object -First 25
